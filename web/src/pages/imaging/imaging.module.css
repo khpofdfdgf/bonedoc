@@ -1,0 +1,32 @@
+.drop { border: 2px dashed var(--border); border-radius: var(--radius); padding: 14px; background: var(--surface-2); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.drop.over { border-color: var(--brand); background: var(--brand-soft); }
+.drop button { min-height: 44px; }
+.hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.bar { height: 10px; border-radius: 5px; background: var(--border-soft); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--brand); transition: width .2s; }
+.bar.err > i { background: var(--bad); }
+.items { max-height: 320px; overflow-y: auto; margin-top: 8px; border-top: 1px solid var(--border-soft); }
+.item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 2px; border-bottom: 1px solid var(--border-soft); font-size: 13px; align-items: center; }
+.item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .sub { grid-column: 1 / -1; }
+.err { color: var(--bad); }
+.warn { color: var(--warn-text); }
+.cases { display: grid; gap: 10px; }
+.case { border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--surface); padding: 12px; display: grid; gap: 4px; cursor: pointer; text-align: left; width: 100%; font: inherit; color: inherit; }
+.case:hover { border-color: var(--brand); }
+.case header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 10px; margin: 0; }
+.kv dt { color: var(--muted); font-size: 12px; }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.alert { padding: 10px 12px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-text); border: 1px solid #e6c670; margin: 8px 0; }
+.alert.bad { background: var(--bad-bg); color: #7f1d17; border-color: #e5a29c; }
+.twocol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.viewer { margin-top: 8px; }
+.sticky { position: sticky; bottom: 0; background: var(--surface); padding: 10px 0; display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border-soft); z-index: 2; }
+.sticky button { min-height: 44px; flex: 1 1 140px; }
+.files td, .files th { white-space: nowrap; }
+@media (max-width: 899px) {
+  .twocol { grid-template-columns: 1fr; }
+  .kv { grid-template-columns: 110px minmax(0, 1fr); }
+  .cases button, .drop button { min-height: 44px; }
+}

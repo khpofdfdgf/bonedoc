@@ -1,24 +1,30 @@
-// Trình xem ảnh chẩn đoán trên canvas: ảnh PNG/JPEG/WebP/GIF hoặc DICOM không nén (chỉnh WC/WW),
+// Trình xem ảnh chẩn đoán trên canvas: ảnh PNG/JPEG/WebP/GIF hoặc DICOM (không nén, RLE, JPEG baseline; nhiều khung; chỉnh WC/WW, đảo màu),
 // kèm vẽ chú thích (nét tự do, chữ) lên ảnh. Chú thích chỉ nằm trên máy này: có thể lưu thành PNG, không ghi vào bệnh án.
 // Tệp ảnh tải bằng fetch có header X-Requested-With và cookie phiên (không đặt thẳng vào src).
 import { useEffect, useRef, useState } from 'react';
 import { saveFile } from '../../lib/download.js';
 import { Button, Muted } from '../../ui/index.js';
 import { A } from './common.js';
-import { parseDicom } from './dicom.js';
+import { renderFrame } from '../../ui/dicom/render.js';
+import { readImage } from './dicom.js';
 
+const EMPTY = { strokes: [], labels: [] };
 const COLORS = { '#ff3b30': 'Đỏ', '#007aff': 'Xanh dương', '#34c759': 'Xanh lá', '#ffcc00': 'Vàng' };
 
 export default function ImageViewer({ attId }) {
-  const [m, setM] = useState({ state: 'loading' });   // { state: 'loading'|'error'|'ok', msg, kind: 'raster'|'dicom', w, h, dicom }
+  const [m, setM] = useState({ state: 'loading' });   // { state: 'loading'|'error'|'ok', msg, n (số khung), mono }
+  const [fi, setFi] = useState(0);                     // khung đang xem
+  const [invert, setInvert] = useState(false);
   const [wc, setWc] = useState(0);
   const [ww, setWw] = useState(1);
-  const [ann, setAnn] = useState({ strokes: [], labels: [] });
+  const [anns, setAnns] = useState({});             // chú thích theo khung
+  const ann = anns[fi] || EMPTY;
+  const setAnn = (fn) => setAnns((a) => ({ ...a, [fi]: fn(a[fi] || EMPTY) }));
   const [color, setColor] = useState('#ff3b30');
   const [label, setLabel] = useState('');
   const cv = useRef(null);
   const base = useRef(null);      // canvas ngoài màn hình chứa ảnh gốc (đã áp WC/WW)
-  const bitmap = useRef(null);
+  const frames = useRef([]);
   const annRef = useRef(ann);
   annRef.current = ann;
   const cur = useRef(null);
@@ -48,55 +54,44 @@ export default function ImageViewer({ attId }) {
   // Tải tệp
   useEffect(() => {
     let live = true;
-    setM({ state: 'loading' }); setAnn({ strokes: [], labels: [] });
+    setM({ state: 'loading' }); setAnns({}); setFi(0); setInvert(false);
     (async () => {
       try {
         const res = await fetch(`${A}/attachments/${attId}/download`, { headers: { 'X-Requested-With': 'clinic' }, credentials: 'same-origin' });
         if (!res.ok) { if (live) setM({ state: 'error', msg: 'Không tải được tệp.' }); return; }
         const buf = await res.arrayBuffer(), type = res.headers.get('content-type') || '';
         if (!live) return;
-        if (/^image\/(png|jpeg|webp|gif)/.test(type)) {
-          const bmp = await createImageBitmap(new Blob([buf], { type }));
-          if (!live) { bmp.close(); return; }
-          bitmap.current = bmp;
-          const b = document.createElement('canvas'); b.width = bmp.width; b.height = bmp.height;
-          b.getContext('2d').drawImage(bmp, 0, 0);
-          base.current = b;
-          setM({ state: 'ok', kind: 'raster', w: bmp.width, h: bmp.height });
-          return;
-        }
-        const img = parseDicom(buf);
+        const img = await readImage(buf, type);
+        if (!live) return;
         if (img.error) { setM({ state: 'error', msg: img.error }); return; }
-        const b = document.createElement('canvas'); b.width = img.cols; b.height = img.rows;
-        base.current = b;
-        setWc(img.wc); setWw(img.ww);
-        setM({ state: 'ok', kind: 'dicom', w: img.cols, h: img.rows, dicom: img });
+        frames.current = img.frames;
+        base.current = document.createElement('canvas');
+        const f = img.frames[0];
+        if (f.kind === 'mono') { setWc(f.wc); setWw(f.ww); }
+        setM({ state: 'ok', n: img.frames.length, mono: f.kind === 'mono' });
       } catch (e) { if (live) setM({ state: 'error', msg: e?.message || 'Không hiển thị được ảnh.' }); }
     })();
-    return () => { live = false; base.current = null; if (bitmap.current) { bitmap.current.close(); bitmap.current = null; } };
+    return () => { live = false; base.current = null; frames.current = []; };
   }, [attId]);
 
-  // DICOM: tính lại ảnh gốc khi đổi cửa sổ
+  // Áp cửa sổ WC/WW lên ảnh gốc khi đổi khung, cửa sổ hoặc đảo màu
   useEffect(() => {
-    if (m.state !== 'ok' || m.kind !== 'dicom' || !base.current) return;
-    const img = m.dicom, b = base.current, ctx = b.getContext('2d'), out = ctx.createImageData(img.cols, img.rows), lo = wc - ww / 2;
-    for (let i = 0; i < img.px.length; i++) {
-      let v = (img.px[i] * img.slope + img.icpt - lo) / ww;
-      v = v < 0 ? 0 : v > 1 ? 1 : v;
-      if (img.inv) v = 1 - v;
-      const g = v * 255;
-      out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = g;
-      out.data[i * 4 + 3] = 255;
-    }
+    const f = frames.current[fi];
+    if (m.state !== 'ok' || !f || !base.current) return;
+    const b = base.current;
+    if (b.width !== f.cols || b.height !== f.rows) { b.width = f.cols; b.height = f.rows; }
+    const ctx = b.getContext('2d'), out = ctx.createImageData(f.cols, f.rows);
+    renderFrame(f, wc, ww, invert, out.data);
     ctx.putImageData(out, 0, 0);
+    if (cv.current) { cv.current.width = f.cols; cv.current.height = f.rows; }
     paint();
-  }, [m, wc, ww]);
-
+  }, [m, fi, wc, ww, invert]);
   useEffect(() => { paint(); }, [m, ann]);
 
   const pt = (ev) => {
     const r = cv.current.getBoundingClientRect();
-    return [((ev.clientX - r.left) / r.width) * m.w, ((ev.clientY - r.top) / r.height) * m.h];
+    const f = frames.current[fi];
+    return [((ev.clientX - r.left) / r.width) * f.cols, ((ev.clientY - r.top) / r.height) * f.rows];
   };
   const down = (ev) => {
     try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* sự kiện giả lập (kiểm thử) không có con trỏ thật */ }
@@ -124,14 +119,16 @@ export default function ImageViewer({ attId }) {
 
   if (m.state === 'loading') return <p className="muted" role="status">Đang tải ảnh…</p>;
   if (m.state === 'error') return <p className="muted">{m.msg}</p>;
-  const d = m.dicom;
+  const f = frames.current[fi], lo = f?.min ?? 0, hi = f?.max ?? 1;
   return (
     <div style={{ marginTop: 8 }}>
-      {m.kind === 'dicom' && (
+      {(m.mono || m.n > 1) && (
         <div className="toolbar">
-          <label>Độ sáng (WC)<input type="range" min={d.min} max={d.max} value={wc} onChange={(e) => setWc(Number(e.target.value))} /></label>
-          <label>Tương phản (WW)<input type="range" min={1} max={Math.max(2, d.max - d.min)} value={ww} onChange={(e) => setWw(Number(e.target.value))} /></label>
-          <span className="muted">{d.rows} x {d.cols}</span>
+          {m.mono && <label>Độ sáng (WC)<input type="range" min={Math.floor(lo)} max={Math.ceil(hi)} step="any" value={wc} onChange={(e) => setWc(Number(e.target.value))} /></label>}
+          {m.mono && <label>Tương phản (WW)<input type="range" min={1} max={Math.max(2, hi - lo)} step="any" value={ww} onChange={(e) => setWw(Number(e.target.value))} /></label>}
+          {m.n > 1 && <label>Khung {fi + 1}/{m.n}<input type="range" min={0} max={m.n - 1} value={fi} onChange={(e) => setFi(Number(e.target.value))} aria-label="Chọn khung ảnh" /></label>}
+          <Button variant="ghost" onClick={() => setInvert((v) => !v)} aria-pressed={invert}>Đảo màu</Button>
+          {f && <span className="muted">{f.rows} x {f.cols}</span>}
         </div>
       )}
       <div className="toolbar">
@@ -144,9 +141,9 @@ export default function ImageViewer({ attId }) {
       </div>
       <canvas
         ref={cv}
-        width={m.w}
-        height={m.h}
-        aria-label={m.kind === 'dicom' ? 'Ảnh DICOM' : 'Ảnh chẩn đoán'}
+        width={f?.cols}
+        height={f?.rows}
+        aria-label="Ảnh chẩn đoán"
         style={{ maxWidth: '100%', maxHeight: 560, background: '#000', touchAction: 'none', cursor: 'crosshair' }}
         onPointerDown={down}
         onPointerMove={move}

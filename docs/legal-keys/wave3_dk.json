@@ -1,0 +1,19 @@
+﻿{
+  "module": "pa_booking / patient_booking (nhóm DK, Đợt 3)",
+  "note": "Đọc bằng ctx.legal.get().patient_app_booking?.<khóa> (phòng khám) hoặc require('core/legal').get().patient_app_booking?.<khóa> (nền tảng). KHÔNG sửa config/legal-params.json; pháp chế/luật sư cần duyệt các mục dưới. Mốc luật lấy từ báo chí, chưa đối chiếu văn bản gốc.",
+  "keys_to_add": [
+    { "key": "patient_app_booking.book_rate_limit", "default": 10, "basis": "chính sách chống lạm dụng: số lần đặt/10 phút/tài khoản", "status": "chính sách" },
+    { "key": "patient_app_booking.ics_alarm_minutes", "default": [1440, 120], "basis": "chính sách: nhắc trước 1 ngày và 2 giờ trong tệp .ics", "status": "chính sách" },
+    { "key": "patient_app_booking.ics_tz_offset_minutes", "default": 420, "basis": "múi giờ Việt Nam UTC+7 (không có giờ mùa hè)", "status": "chính sách" }
+  ],
+  "reuse": [
+    { "key": "public_booking.max_open_per_phone", "default": 3, "basis": "giới hạn lịch chưa khám theo SĐT (chung với đặt online)" },
+    { "key": "data_protection.consent_text / consent_version", "basis": "nội dung đồng ý xử lý dữ liệu khi đặt lịch (Luật BVDLCN 91/2025/QH15, hiệu lực 01/01/2026, chưa đối chiếu văn bản gốc): hiển thị trên app, lưu phiên bản + thời điểm đồng ý ở lịch hẹn", "status": "[C] luật sư duyệt nội dung" }
+  ],
+  "review_needed": [
+    "Đặt lịch cho người nhà/trẻ em: app dùng SĐT chủ tài khoản và hồ sơ người nhà đã xác nhận người giám hộ; cần luật sư xem đồng ý của người giám hộ (Luật BVDLCN: trẻ em).",
+    "Lý do khám và triệu chứng là dữ liệu sức khỏe: chỉ lưu ở CSDL phòng khám (mã hóa theo core/db.js), không gửi qua tin nhắn.",
+    "Tệp .ics và thông báo chỉ ghi 'Lịch khám tại <phòng khám>', không ghi bác sĩ, lý do.",
+    "Liên kết hồ sơ khi check-in (cách C) chỉ khi ngày sinh khớp; mức M1 chỉ khi tiếp tân xác nhận đã đối chiếu giấy tờ."
+  ]
+}

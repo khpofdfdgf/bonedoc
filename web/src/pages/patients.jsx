@@ -9,6 +9,7 @@ import { printHtml } from '../lib/print.js';
 import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Select, Table, Tag, Toolbar, confirmBox, promptBox, toast } from '../ui/index.js';
 import QrScan from './reception/QrScan.jsx';
+import AppLinkPanel from './reception/AppLinkPanel.jsx';
 import { Capture, ServerSvg, canWriteReception, sizeSvg } from './reception/common.jsx';
 
 const DRAFT = 'reception.patient_draft';
@@ -130,6 +131,8 @@ function PatientDetail({ id, canWrite, onOpen, onRegister }) {
               <p>Địa chỉ: {p.address} · Giám hộ: {p.guardian_name} {p.guardian_phone}</p>
               {d.insurance && <p className="muted">Đồng ý xử lý dữ liệu: {p.consent_at ? `v${p.consent_version} (${date(p.consent_at)})` : 'chưa có'}</p>}
             </Card>
+
+            {d.insurance && <AppLinkPanel patient={p} />}
 
             {d.insurance && (
               <Card title="Thẻ BHYT">

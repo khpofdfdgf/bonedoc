@@ -30,6 +30,14 @@ out.push(['Nền tảng', 'sysadmin', 'Admin hệ thống']);
 
 if (!p.tenants.rowOf('PK001')) p.createTenant({ code: 'PK001', name: 'Phòng khám Đa khoa Mẫu', plan_code: 'pro', owner_username: 'chu_pk', owner_password: PW });
 
+// Dịch vụ CT, MRI mẫu (gửi trung tâm CĐHA đối tác). Giá tự trả là giá mẫu; giá BHYT để trống, phòng khám tự nhập theo quy định.
+function imagingServices(db) {
+  if (!db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'services'")) return;
+  for (const [code, name, price] of [['CT01', 'Chụp CT sọ não không cản quang', 900000], ['CT02', 'Chụp CT ngực liều thấp', 1200000],
+    ['MR01', 'Chụp MRI cột sống thắt lưng', 2500000], ['MR02', 'Chụp MRI khớp gối', 2300000]])
+    if (!db.get('SELECT 1 FROM services WHERE code = ?', code)) db.run("INSERT INTO services(code, name, category, price) VALUES (?, ?, 'imaging', ?)", code, name, price);
+}
+
 function seedClinic(code, build) {
   p.tenants.withTenantDb(code, (db) => {
     const user = (username, full_name, roles, branch_id = 1, extra = {}) => {
@@ -90,6 +98,7 @@ seedClinic('PK001', (db, user) => {
   const cdha = partnerRow('DT-CDHA', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'Đối tác chẩn đoán hình ảnh: CT, MRI (mẫu)');
   if (cdha) db.run("UPDATE ph_partners SET types = 'imaging', address = COALESCE(address, '25 Lý Thường Kiệt, Hà Nội'), phone = COALESCE(phone, '0243000111') WHERE id = ?", cdha);
   user('doitac_cdha', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'imaging', partner_id: cdha });
+  imagingServices(db);
   out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển'], ['PK001', 'doitac_cdha', 'Đối tác chẩn đoán hình ảnh (CT, MRI)']);
 });
 
@@ -97,6 +106,7 @@ if (!p.tenants.rowOf('PK002')) p.createTenant({ code: 'PK002', name: 'Phòng kh�
 seedClinic('PK002', (db, user) => {
   user('bacsi_pk2', 'BS. Phòng khám 2', 'doctor', 1, { license: 'CCHN-PK2-001' });
   user('tieptan_pk2', 'Tiếp tân Phòng khám 2', 'receptionist', 1);
+  imagingServices(db);
   out.push(['PK002', 'chu_pk2', 'Chủ phòng khám'], ['PK002', 'bacsi_pk2, tieptan_pk2', 'Nhân viên']);
 });
 

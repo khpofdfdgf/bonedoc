@@ -1,0 +1,20 @@
+/* Nhóm CS (chia sẻ giữa các phòng khám) của app bệnh nhân. Chỉ dùng biến màu có sẵn trong patient.css. */
+.cs-intro { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--radius); background: var(--brand-soft, var(--surface)); border: 1px solid var(--border-soft); }
+.cs-intro p { margin: 4px 0 0; font-size: 14.5px; }
+.cs-text { max-height: 38vh; overflow: auto; padding: 12px; border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--surface); white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
+.cs-draft { display: inline-block; margin: 6px 0; }
+.cs-checks { display: flex; flex-direction: column; gap: 2px; }
+.cs-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cs-req { display: flex; flex-direction: column; gap: 8px; padding: 14px; background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); box-shadow: var(--shadow); }
+.cs-req.pending { border-left: 4px solid var(--warn); }
+.cs-req h3 { margin: 0; font-size: 17px; }
+.cs-req .cs-reason { margin: 0; padding: 8px 10px; background: var(--surface-2, var(--border-soft)); border-radius: 10px; font-size: 14.5px; overflow-wrap: anywhere; }
+.cs-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-actions .pa-btn { flex: 1 1 140px; }
+.cs-day { margin: 14px 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.cs-log { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); }
+.cs-log.high { border-left: 4px solid var(--bad); }
+.cs-log b { font-weight: 700; }
+.cs-log small { color: var(--muted); font-size: 13px; }
+.cs-clinics { display: flex; flex-direction: column; gap: 6px; }
+.cs-off { color: var(--muted); font-size: 13px; }

@@ -24,6 +24,7 @@ async function login(B, base, phone, person = { full_name: 'Bệnh Nhân Kịch 
   await B.goto(base + '/app');
   await api(B, 'POST', '/api/patient/auth/logout', {});
   await B.goto(base + '/app#home');
+  await reload(B);   // B.goto cùng địa chỉ chỉ đổi #: tải lại để app thấy đã đăng xuất
   if (!(await B.waitFor("document.querySelector('.pa-login input[type=tel]')", 15000))) throw new Error('Không thấy màn hình đăng nhập app');
   await B.type('.pa-login input[type=tel]', phone);
   await B.click('.pa-login button[type=submit]');

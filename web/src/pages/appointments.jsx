@@ -5,11 +5,12 @@ import { formData } from '../lib/form.js';
 import { qs, today } from '../lib/format.js';
 import { useAction, useApi } from '../lib/hooks.js';
 import { useSession } from '../lib/session.js';
-import { Button, Card, Empty, Field, FormGrid, Modal, Select, Table, Tag, Toolbar, promptBox, toast } from '../ui/index.js';
+import { Button, Card, Empty, Field, FormGrid, Modal, Select, Table, Tag, Toolbar, confirmBox, promptBox, toast } from '../ui/index.js';
 import QrScan from './reception/QrScan.jsx';
 import { ServerSvg, canWriteReception } from './reception/common.jsx';
 
 const ST = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', arrived: 'Đã đến', in_progress: 'Đang khám', done: 'Hoàn tất', cancelled: 'Đã huỷ', no_show: 'Vắng mặt' };
+const SRC = { app: 'App', zalo: 'Zalo' };   // nguồn đặt lịch của app bệnh nhân (nhóm DK)
 const CANCEL = { patient_busy: 'Bệnh nhân bận', doctor_off: 'Bác sĩ nghỉ', other: 'Khác' };
 
 export default function Appointments() {
@@ -34,6 +35,7 @@ export default function Appointments() {
     if (!r.ok) { setScanOut({ error: r.data.error || 'Không check-in được' }); return undefined; }
     setScanOut(r.data);
     toast('Đã check-in, số ' + r.data.display_no);
+    if (r.data.app_link) toast(r.data.app_link.message || (r.data.app_link.linked ? 'Đã liên kết hồ sơ với tài khoản app' : 'Chưa liên kết tài khoản app'), !r.data.app_link.linked);
     list.reload();
     return r.data;
   };
@@ -47,8 +49,10 @@ export default function Appointments() {
         if (!pid) return null;
         body.patient_id = pid;
       }
+      if (x.source === 'app') body.id_checked = await confirmBox('Đã đối chiếu giấy tờ tùy thân (CCCD/hộ chiếu) của người đến khám với thông tin đặt trên app?');
       const r = await api(`/api/reception/appointments/${x.id}/checkin`, 'POST', body);
       toast('Số: ' + r.display_no);
+      if (r.app_link) toast(r.app_link.message || (r.app_link.linked ? 'Đã liên kết hồ sơ với tài khoản app' : 'Chưa liên kết tài khoản app'), !r.app_link.linked);
     } else if (a === 'mv') {
       const s = await promptBox('Giờ mới (YYYY-MM-DDTHH:mm):', { type: 'datetime-local', required: true, value: String(x.start_at).slice(0, 16) });
       if (!s) return null;
@@ -64,7 +68,7 @@ export default function Appointments() {
 
   const columns = [
     { key: 'time', label: 'Giờ', render: (a) => String(a.start_at).slice(11) },
-    { key: 'patient_name', label: 'Bệnh nhân', render: (a) => <>{a.patient_name} {a.source === 'online' && <Tag>online</Tag>}</> },
+    { key: 'patient_name', label: 'Bệnh nhân', render: (a) => <>{a.patient_name} {a.source === 'online' && <Tag>online</Tag>} {SRC[a.source] && <Tag tone="info">{SRC[a.source]}</Tag>}</> },
     { key: 'doctor_name', label: 'Bác sĩ' },
     { key: 'status', label: 'Trạng thái', render: (a) => <Tag tone={a.status === 'cancelled' || a.status === 'no_show' ? 'bad' : 'ok'}>{ST[a.status] || a.status}</Tag> },
     { key: 'code', label: 'Mã hẹn' },

@@ -511,7 +511,7 @@ module.exports = {
       requireAccess(q, visitOf(e.visit_id), true, e);
       const prepared = prepareItems(q, q.body, e);
       const p = db.get('SELECT * FROM patients WHERE id = ?', e.patient_id);
-      return { warnings: [...computeWarnings(e, p, prepared.map(x => x.drug), existingVisitDrugs(e.visit_id)), ...ext.doseWarnings(H, e, p, prepared)] };
+      return { warnings: [...computeWarnings(e, p, prepared.map(x => x.drug), [...existingVisitDrugs(e.visit_id), ...(() => { try { return ctx.services.pa_share?.externalDrugs?.(p.id) || []; } catch { return []; } })()]), ...ext.doseWarnings(H, e, p, prepared)] };
     });
 
     r.post('/api/clinical/encounters/:id/prescribe', ['doctor'], (q) => {
@@ -528,7 +528,7 @@ module.exports = {
       if (q.body.followup_date !== undefined && q.body.followup_date !== null && q.body.followup_date !== '')
         must(q, isDate(q.body.followup_date) && q.body.followup_date >= today(), 'Ngày tái khám không hợp lệ (YYYY-MM-DD, không trong quá khứ)');
 
-      const warnings = [...computeWarnings(e, patient, prepared.map(x => x.drug), existingVisitDrugs(e.visit_id)), ...ext.doseWarnings(H, e, patient, prepared)];
+      const warnings = [...computeWarnings(e, patient, prepared.map(x => x.drug), [...existingVisitDrugs(e.visit_id), ...(() => { try { return ctx.services.pa_share?.externalDrugs?.(patient.id) || []; } catch { return []; } })()]), ...ext.doseWarnings(H, e, patient, prepared)];
       const reasons = q.body.override_reasons || {};
       const missing = warnings.filter(w => w.blocking && !(typeof reasons[w.key] === 'string' && reasons[w.key].trim()));
       if (missing.length) return { ok: false, needs_confirmation: true, required_keys: missing.map(w => w.key), warnings };

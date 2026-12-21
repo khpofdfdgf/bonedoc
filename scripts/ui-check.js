@@ -39,7 +39,7 @@ const ROOT = path.join(__dirname, '..');
 const A = parseArgs(process.argv.slice(2));
 const PW = process.env.DEMO_PASSWORD || 'Demo@12345';
 const DEFAULT_USERS = ['chu_pk', 'admin_kv1', 'quanly_kv1', 'bacsi_kv1', 'dieuduong_kv1', 'ktv_kv1', 'tieptan_kv1', 'duocsi_kv1',
-  'thungan_kv1', 'ketoan_kv1', 'nhansu_kv1', 'giaohang_kv1', 'doitac_nhathuoc', 'doitac_vanchuyen'];
+  'thungan_kv1', 'ketoan_kv1', 'nhansu_kv1', 'giaohang_kv1', 'doitac_nhathuoc', 'doitac_vanchuyen', 'doitac_cdha'];
 const list = (v) => (v && v !== true ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');

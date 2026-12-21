@@ -109,6 +109,12 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Đào tạo (`hr_training`) | hr |  |  | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] |  |  |
 | Nghỉ việc (`hr_offboard`) | hr |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  |  |
 | KPI (`hr_kpi`) | hr |  |  | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] |  |  |
+| CĐHA gửi đối tác (`img_orders`) | imaging |  |  | [x] | [x] | [x] | [x] | [x] |  |  | [x] |  |  |  |  |
+| Ca chụp (`img_ptl_orders`) | imaging |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| Đối soát ca chụp (`img_ptl_stats`) | imaging |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| Liên kết app bệnh nhân (`pa_links`) | pa_link |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| Kết quả trên app bệnh nhân (`pa_results`) | pa_records |  |  | [x] | [x] |  | [x] |  |  |  |  |  |  |  |  |
+| Cài đặt app bệnh nhân (`pa_settings`) | pa_records |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | Danh mục thuốc (`ph_drugs`) | pharmacy |  |  | [x] | [x] |  |  |  | [x] |  |  |  |  |  |  |
 | Kho thuốc (`ph_stock`) | pharmacy |  |  | [x] |  |  |  |  | [x] |  | [x] |  |  |  |  |
 | Phát thuốc (`ph_dispense`) | pharmacy |  |  |  |  |  |  |  | [x] |  |  |  |  |  |  |
@@ -137,6 +143,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Kiosk & màn hình TV (`queue_kiosks`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | Nhập/xuất hồ sơ (`patients_import`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `reception.import_patients`, `reception.export_patients` |
 | Thuê bao & thanh toán (`sub_billing`) | subscription | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Zalo OA & chatbot (`zalo_bot`) | zalobot |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
 
 ## Ma trận route x vai trò (theo tiền tố /api/<x>/)
 
@@ -891,6 +898,36 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/i18n/:lang` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/i18n/fold` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 
+### /api/imaging/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/imaging/candidates` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| GET | `/api/imaging/config` |  |  | [x] | [x] | [x] | [x] | [x] |  |  | [x] |  |  |  |  |
+| GET | `/api/imaging/files/:id/download` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| GET | `/api/imaging/orders` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| POST | `/api/imaging/orders` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| GET | `/api/imaging/orders/:id` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| POST | `/api/imaging/orders/:id/accept` |  |  |  | [x] |  | [x] |  |  |  |  |  |  |  |  |
+| POST | `/api/imaging/orders/:id/cancel` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| GET | `/api/imaging/orders/:id/series` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| GET | `/api/imaging/orders/:id/slip` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| GET | `/api/imaging/partners` |  |  | [x] | [x] | [x] | [x] | [x] |  |  | [x] |  |  |  |  |
+| POST | `/api/imaging/ptl/files/:id/complete` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| POST | `/api/imaging/ptl/files/:id/delete` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/files/:id/download` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| PUT | `/api/imaging/ptl/files/:id/parts/:n` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/lookup` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/orders` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/orders/:id` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| POST | `/api/imaging/ptl/orders/:id/files` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| POST | `/api/imaging/ptl/orders/:id/report` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/orders/:id/series` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| POST | `/api/imaging/ptl/orders/:id/status` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| POST | `/api/imaging/ptl/orders/:id/submit` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/stats` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/reconcile` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
+
 ### /api/legal/
 
 | Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
@@ -912,6 +949,42 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/open/v1/openapi.json` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/open/v1/patients/lookup` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/open/v1/results` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
+
+### /api/pa-link/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/pa-link/overview` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| GET | `/api/pa-link/patients/:id` |  |  | [x] |  |  |  | [x] |  | [x] |  |  |  |  |  |
+| POST | `/api/pa-link/patients/:id/claim-slip` |  |  | [x] |  |  |  | [x] |  | [x] |  |  |  |  |  |
+| POST | `/api/pa-link/patients/:id/request` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| POST | `/api/pa-link/patients/:id/unlink` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/pa-link/requests` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| POST | `/api/pa-link/requests/:id/cancel` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+
+### /api/pa-records/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/pa-records/results` |  |  | [x] | [x] |  | [x] |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-records/results/:kind/:id/hold` |  |  | [x] | [x] |  | [x] |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-records/results/:kind/:id/publish` |  |  | [x] | [x] |  | [x] |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-records/results/:kind/:id/release` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/pa-records/settings` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| PUT | `/api/pa-records/settings` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+
+### /api/pa-share/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/pa-share/patients/:id/external-meds` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-share/patients/:id/external-meds/:medId/stop` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/pa-share/requests/:id` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
+| GET | `/api/pa-share/requests/:id/record` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-share/visits/:visitId/emergency` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  | quyền hạn `clinical.break_glass` |
+| GET | `/api/pa-share/visits/:visitId/external` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-share/visits/:visitId/import` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
+| POST | `/api/pa-share/visits/:visitId/request` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
 
 ### /api/permissions/
 
@@ -1288,4 +1361,20 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/users/:id/regions` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
 | PUT | `/api/users/:id/regions` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/users/lookup` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+
+### /api/zalobot/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/zalobot/conversations` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| GET | `/api/zalobot/conversations/:uid` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| POST | `/api/zalobot/conversations/:uid/close` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| POST | `/api/zalobot/conversations/:uid/reply` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| GET | `/api/zalobot/settings` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| PUT | `/api/zalobot/settings` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/api/zalobot/simulate` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| GET | `/api/zalobot/templates` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| PUT | `/api/zalobot/templates` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/api/zalobot/templates/:key/test` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| POST | `/api/zalobot/webhook` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 

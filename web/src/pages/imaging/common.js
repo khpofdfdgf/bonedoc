@@ -1,0 +1,22 @@
+// Dùng chung cho các trang CĐHA đối tác (nhóm HA): nhãn, định dạng, hàm tải ảnh cho DicomViewer.
+import { clinic } from '../../lib/api.js';
+
+export const MODALITIES = { CT: 'CT (cắt lớp vi tính)', MR: 'MRI (cộng hưởng từ)', XR: 'X-quang', US: 'Siêu âm', MG: 'Nhũ ảnh', OT: 'Khác' };
+export const PRIORITIES = { routine: 'Thường', urgent: 'Ưu tiên', stat: 'Khẩn' };
+export const STATUS = {
+  sent: ['warn', 'Đã gửi'], scheduled: ['warn', 'Đã hẹn'], in_progress: ['warn', 'Đang chụp'], submitted: ['ok', 'Đã nộp kết quả'], completed: ['ok', 'Đã nhận kết quả'], cancelled: ['bad', 'Đã hủy'],
+};
+export const MATCH = { ok: 'Khớp hồ sơ', mismatch: 'LỆCH hồ sơ', unknown: 'Không có thông tin để đối chiếu' };
+
+export const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
+export const stamp = (s) => (s ? String(s).slice(0, 16).replace('T', ' ') : '');
+
+// Tải tệp ảnh có cookie phiên (DicomViewer gọi để lấy ArrayBuffer)
+export async function loadBuffer(url) {
+  const h = { 'X-Requested-With': 'clinic' };
+  const c = clinic();
+  if (c) h['X-Clinic'] = c;
+  const r = await fetch(url, { credentials: 'same-origin', headers: h });
+  if (!r.ok) throw new Error(`Không tải được ảnh (${r.status})`);
+  return r.arrayBuffer();
+}

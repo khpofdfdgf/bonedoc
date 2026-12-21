@@ -1,6 +1,7 @@
 # Phần mềm quản lý phòng khám
 
 Nhiều phòng khám trên một nền tảng. Mỗi phòng khám có CSDL SQLite riêng (`data/tenants/<MÃ>/clinic.db`) và khóa dữ liệu riêng.
+Bệnh nhân dùng chung một **app bệnh nhân** (`/app`) cho mọi phòng khám trên nền tảng. Đối tác chẩn đoán hình ảnh có cổng riêng để tải ảnh CT, MRI.
 
 | Phần | Công nghệ | Thư viện ngoài |
 |---|---|---|
@@ -15,14 +16,32 @@ node server.js
 ```
 
 - Phòng khám: http://127.0.0.1:3000 (mã phòng khám + tên đăng nhập + mật khẩu, thêm mã 2FA nếu đã bật).
+- App bệnh nhân: http://127.0.0.1:3000/app (số điện thoại + mã OTP). Khi chưa chạy thật, OTP ở chế độ mô phỏng: mã hiện ngay trên màn hình.
 - Cổng quản trị nền tảng: http://127.0.0.1:3000/platform (tài khoản `sysadmin`).
 - Lần đầu, mật khẩu `sysadmin` nằm trong `data/sysadmin-initial-password.txt`. Đăng nhập, đổi mật khẩu, bật 2FA, rồi xóa tệp đó.
 - Dữ liệu mẫu (chỉ để chạy thử, dừng máy chủ trước): `node scripts/seed-platform-demo.js`. Mật khẩu chung `Demo@12345`.
-  - PK001: `chu_pk` (chủ), `admin_kv1..3`, `bacsi_kv1..3`, `tieptan_kv1..3`, `duocsi_kv1..3`, `thungan_kv1..3`, `giaohang_kv1..3`, `ktv_kv1`, `dieuduong_kv1`, `quanly_kv1`, `ketoan_kv1`, `nhansu_kv1`, `doitac_nhathuoc`, `doitac_vanchuyen`.
+  - PK001: `chu_pk` (chủ), `admin_kv1..3`, `bacsi_kv1..3`, `tieptan_kv1..3`, `duocsi_kv1..3`, `thungan_kv1..3`, `giaohang_kv1..3`, `ktv_kv1`, `dieuduong_kv1`, `quanly_kv1`, `ketoan_kv1`, `nhansu_kv1`, `doitac_nhathuoc`, `doitac_vanchuyen`, `doitac_cdha` (trung tâm chẩn đoán hình ảnh).
   - PK002: `chu_pk2`, `bacsi_pk2`, `tieptan_pk2`.
+  - Bảng giá mẫu có thêm dịch vụ CT, MRI (`CT01`, `CT02`, `MR01`, `MR02`) để thử gửi ca cho đối tác.
 - Quên mật khẩu: `node scripts/reset-password.js <tên> --clinic PK001` (hoặc `--platform` cho sysadmin).
 
-Máy chủ phục vụ giao diện đã dựng trong `web/dist/`. Thư mục này có sẵn trong bản giao. Sửa giao diện thì dựng lại (mục dưới).
+Máy chủ phục vụ giao diện đã dựng trong `web/dist/`. Thư mục này không có trong git: sau khi tải mã về, dựng giao diện một lần (mục dưới).
+Chưa dựng thì trang chủ báo cách dựng.
+
+## App bệnh nhân và cổng đối tác
+
+| Việc | Ở đâu |
+|---|---|
+| Đặt khám, lịch hẹn, số thứ tự, tái khám | App `/app`, tab Đặt khám, Trang chủ |
+| Hồ sơ khám, kết quả, ảnh, đơn thuốc | App, tab Hồ sơ (kết quả hiện theo cài đặt của phòng khám) |
+| Thuốc đang dùng, nhắc uống thuốc (.ics) | App, tab Thuốc |
+| Liên kết hồ sơ phòng khám với app | Bệnh nhân quét QR trên phiếu/đơn thuốc; hoặc tiếp tân bấm "Liên kết tài khoản app" ở trang Bệnh nhân; hoặc tự liên kết khi check-in lịch đặt trên app |
+| Chia sẻ tiền sử, thuốc đang dùng giữa phòng khám | App, Tài khoản > Chia sẻ (mặc định tắt). Bác sĩ thấy khung "Từ phòng khám khác" ở màn hình khám |
+| Phát hành kết quả, cài đặt app | Trang nhân viên "Kết quả trên app bệnh nhân", "Cài đặt app bệnh nhân" |
+| Gửi ca CT/MRI cho đối tác, nhận kết quả | Trang "CĐHA gửi đối tác"; đối tác đăng nhập như nhân viên, vào "Ca chụp" |
+| Zalo OA chatbot (mô phỏng) | Trang "Zalo OA & chatbot" (thử chat, hội thoại, cấu hình, mẫu tin) |
+
+Thiết kế và hợp đồng giữa các phần: `docs/WAVE3_BRIEF.md`, báo cáo từng nhóm `docs/wave3/*.md`, kế hoạch `docs/KE_HOACH_APP_BENH_NHAN.md`.
 
 ## Giao diện React (`web/`)
 
@@ -42,6 +61,9 @@ npm.cmd run dev         # chạy thử khi sửa: http://127.0.0.1:5173, chuyể
 | `web/src/ui/` | Thành phần dùng chung (nút, bảng, hộp thoại, thẻ, icon...) |
 | `web/src/pages/<khóa>.jsx` | Mỗi mục menu một trang; thư mục con là mã dùng chung của nhóm trang |
 | `web/src/platform/` | Cổng quản trị nền tảng `/platform` |
+| `web/src/patient/` + `web/patient.html` | App bệnh nhân `/app`: màn hình `screens/<khóa>.jsx` (mở bằng `#<khóa>`), thẻ trang chủ `cards/<khóa>.jsx` |
+| `web/public/` | Tệp tĩnh: biểu tượng, tệp kê khai và service worker của app bệnh nhân (cài như ứng dụng) |
+| `web/src/ui/dicom/` | Bộ đọc và trình xem ảnh DICOM (không thư viện) |
 | `web/src/standalone/` + `web/modules/*.html` | Trang công khai: kiosk, theo dõi lượt, TV hàng chờ, đặt lịch online |
 
 Thêm trang: tạo `web/src/pages/<khóa>.jsx` (khóa = `key` trong `menu` của module máy chủ). Khung tự nạp theo khóa.
@@ -50,10 +72,14 @@ Hướng dẫn viết trang và bảng đổi từ giao diện cũ: `docs/REACT_
 ## Kiểm thử
 
 ```powershell
+node scripts/test-all.js                                                            # TẤT CẢ: kiểm thử máy chủ, mọi trang, điện thoại, mọi kịch bản
 $f = Get-ChildItem tests\*.test.js | % FullName; node --test --no-warnings @f      # máy chủ + hàm giao diện
 node scripts/ui-check.js --build --platform                                         # mở mọi trang bằng Chrome không đầu
 node scripts/ui-check.js --build --users none --flow scripts/ui-flows/auth.js        # một kịch bản thao tác
 ```
+
+Kiểm thử app bệnh nhân (chế độ nền tảng, OTP mô phỏng): `tests/pa_helper.js`. Kịch bản app bệnh nhân dùng `scripts/ui-flows/_lib/patient.js`.
+Tệp DICOM thử: `tests/fixtures/dicom.js`.
 
 `scripts/ui-check.js` dựng giao diện vào thư mục tạm, chạy máy chủ tạm với dữ liệu mẫu riêng, đăng nhập từng vai trò,
 mở từng mục menu, ghi lỗi (console, API, trang hỏng) và chụp ảnh. Không đụng `data/` thật. Tham số: đầu tệp.
@@ -74,6 +100,14 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | Quản trị, báo cáo, dữ liệu cá nhân, sao lưu | `modules/admin.js` | `docs/modules/admin.md` |
 | Khách hàng (CRM) | `modules/crm.js` | `docs/modules/crm.md` |
 | Thuê bao của chủ phòng khám | `modules/subscription.js` | `docs/modules/platform.md` |
+| Tài khoản bệnh nhân (lõi): OTP, phiên, hồ sơ người nhà, thông báo | `platform/modules/patient.js` | `docs/WAVE3_BRIEF.md` mục 4 |
+| Liên kết hồ sơ, xuất/xóa dữ liệu | `platform/modules/patient_link.js`, `modules/pa_link.js` | `docs/modules/pa_link.md` |
+| Đặt khám qua app, số thứ tự, tái khám | `platform/modules/patient_booking.js`, `modules/pa_booking.js` | `docs/modules/pa_booking.md` |
+| Hồ sơ, kết quả, phát hành kết quả | `platform/modules/patient_records.js`, `modules/pa_records.js` | `docs/modules/pa_records.md` |
+| Thuốc, nhắc uống thuốc | `platform/modules/patient_meds.js`, `modules/pa_meds.js` | `docs/modules/pa_meds.md` |
+| Chia sẻ giữa phòng khám | `platform/modules/patient_share.js`, `modules/pa_share.js` | `docs/modules/pa_share.md` |
+| Đối tác chẩn đoán hình ảnh (CT, MRI) | `modules/imaging.js` | `docs/modules/imaging.md` |
+| Zalo OA chatbot | `modules/zalobot.js` | `docs/modules/zalobot.md` |
 
 ## Biến môi trường khi chạy thật
 
@@ -93,8 +127,11 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `MAX_BODY_BYTES` | Giới hạn thân yêu cầu (mặc định 2 MB) |
 | `FINANCE_PAYGATE_SECRET`, `FINANCE_PAYGATE_MODE=live` | Khóa ký cổng thanh toán; `live` tắt chế độ giả lập |
 | `FINANCE_BANK_WEBHOOK_SECRET` | Khóa xác thực thông báo chuyển khoản từ ngân hàng |
-| `ZALO_WEBHOOK_SECRET` | Khóa xác thực webhook Zalo OA |
+| `ZALO_WEBHOOK_SECRET` | Khóa xác thực webhook Zalo OA (CRM) |
+| `ZALO_OA_SECRET_<MÃ>`, `ZALO_OA_APP_ID_<MÃ>`, `ZALO_OA_TOKEN_<MÃ>` | Chatbot Zalo OA của từng phòng khám: khóa ký webhook, app id, token gửi tin (chế độ live). Không lưu trong CSDL |
 | `OTP_PROVIDER` | Nhà cung cấp gửi mã OTP giao thuốc (chưa đặt: mô phỏng) |
+| `PATIENT_SESSION_DAYS`, `PATIENT_IDLE_DAYS` | Phiên app bệnh nhân (mặc định 30 ngày, hết khi không dùng 7 ngày) |
+| `PATIENT_OTP_MOCK=1` | Cho phép OTP mô phỏng khi chạy thật (chỉ để thử). Chạy thật phải cấu hình nhà cung cấp SMS/Zalo, nếu không đăng nhập app bị chặn |
 
 Bắt buộc đặt máy chủ sau HTTPS (nginx, Caddy, IIS...). Không mở cổng Node trực tiếp ra Internet.
 
@@ -104,6 +141,8 @@ Trước khi dùng thật: xóa tài khoản mẫu, xóa `data/*-initial-passwor
 
 - **Cột được mã hóa** (AES-256-GCM, khai báo ở `core/db.js` `ENCRYPTED`): CCCD; SĐT và SĐT người giám hộ; dị ứng; tiền sử bệnh; bệnh sử và dị ứng ghi thêm trong lượt khám; SĐT trong lịch hẹn online, tin nhắc, danh sách không gọi; bản chụp hồ sơ khi gộp. Trigger tự mã hóa khi ghi; `db.all`/`db.get` tự giải mã khi đọc.
 - **Tìm theo SĐT** dùng mã băm có khóa (`phone_hash = ph_hash(?)`), chỉ khớp SĐT đầy đủ.
+- **App bệnh nhân**: SĐT, họ tên, ngày sinh, thông báo, thuốc tự khai trên `platform.db` mã hóa bằng khóa chủ; mã OTP và mã liên kết chỉ lưu băm. Bệnh án không chép lên nền tảng.
+- **Ảnh CĐHA của đối tác** lưu theo phần dạng BLOB mã hóa AES-256-GCM bằng khóa của phòng khám.
 - **Tài khoản**: mỗi phòng khám có đúng một chủ. Quản trị khu vực chỉ quản lý khu vực mình. Đối tác do quản trị tạo, chỉ thấy cổng đối tác.
 - **Quyền hạn**: mỗi tài khoản có nhiều vai trò và nhiều quyền hạn, cấp thêm hoặc thu hồi riêng, có hạn dùng. Danh sách quyền: `docs/phan-quyen.md`.
 - **Liên khu vực**: chủ lập nhóm khu vực dùng chung từng phần (bệnh nhân, bệnh án, kho thuốc, nhân sự, báo cáo). Không bắc cầu.
@@ -126,6 +165,8 @@ Trước khi dùng thật: xóa tài khoản mẫu, xóa `data/*-initial-passwor
 - Ký số bệnh án và đơn thuốc cần chứng thư số của tổ chức cung cấp dịch vụ chứng thực. Hiện chỉ lưu mã băm.
 - Cơ sở phải tự làm các thủ tục bảo vệ dữ liệu cá nhân: hồ sơ đánh giá tác động, người phụ trách, nội dung đồng ý. Phần mềm chỉ hỗ trợ ghi nhận.
 - Giao thuốc kê đơn tận nhà: cần pháp chế xác nhận trước khi bật.
+- App bệnh nhân: điều khoản sử dụng, văn bản đồng ý chia sẻ giữa phòng khám, văn bản đồng ý gửi thông tin cho đối tác CĐHA là bản nháp, cần luật sư duyệt.
+  Khóa pháp lý mới của đợt 3 (mặc định đang nằm trong mã): `docs/legal-keys/wave3_*.json`.
 
 ## Ghép khóa pháp lý mới
 

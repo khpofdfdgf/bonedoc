@@ -216,13 +216,20 @@ function routes(pr, pctx) {
 
   // ---------- Thông báo trong app ----------
   // { account_id, profile_id?, tenant_code?, kind, title, body?, ref? }. Không đưa chẩn đoán/kết quả chi tiết vào tiêu đề.
+  // ref dạng '#màn_hình?...' được gắn thêm profile_id để app mở đúng hồ sơ người (bản thân/người nhà) khi bấm thông báo.
+  const withProfile = (ref, profileId) => {
+    const r = ref == null ? null : String(ref);
+    if (!r || !r.startsWith('#') || profileId == null || /[?&]profile_id=/.test(r)) return r;
+    return r + (r.includes('?') ? '&' : '?') + 'profile_id=' + Number(profileId);
+  };
   function notify(n = {}) {
     let acc = n.account_id;
     if (acc == null && n.profile_id != null) acc = pdb.get('SELECT account_id FROM pa_profiles WHERE id = ?', Number(n.profile_id))?.account_id;
     if (acc == null || !n.kind || !n.title) return null;
+    const ref = withProfile(n.ref, n.profile_id);
     return pdb.run('INSERT INTO pa_notifications(account_id, profile_id, at, kind, title_enc, body_enc, tenant_code, ref) VALUES (?,?,?,?,?,?,?,?)',
       Number(acc), n.profile_id ?? null, now(), String(n.kind).slice(0, 40), PC.encrypt(String(n.title).slice(0, 200)), n.body ? PC.encrypt(String(n.body).slice(0, 2000)) : null,
-      n.tenant_code ?? null, n.ref == null ? null : String(n.ref).slice(0, 200)).id;
+      n.tenant_code ?? null, ref == null ? null : ref.slice(0, 240)).id;
   }
 
   // ---------- Phiên ----------
@@ -282,7 +289,23 @@ function routes(pr, pctx) {
 
   // ---------- Dùng chung cho các mô-đun patient_* (xem docs/WAVE3_BRIEF.md mục 4) ----------
   const meExtras = [];
+  // Quyền của chủ thể dữ liệu: mỗi mô-đun đăng ký phần dữ liệu của mình cho bản xuất và việc xóa tài khoản
+  // (mô-đun patient_link gọi khi người dùng xuất/xóa). export: (accountId) => ({ tên: dữ_liệu }); delete: (accountId) => void.
+  const dsrHooks = { export: [], delete: [] };
+  // Xóa tài khoản: dọn dữ liệu riêng của các mô-đun patient_* (bảng nào có thì dọn). Đồng ý chia sẻ chuyển 'withdrawn',
+  // yêu cầu đang chờ chuyển 'cancelled' (giữ dòng để chứng minh lịch sử). Nhật ký truy cập/thao tác giữ theo nghĩa vụ giải trình.
+  dsrHooks.delete.push((accountId) => {
+    const has = (t) => !!pdb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t);
+    const profs = pdb.all('SELECT id FROM pa_profiles WHERE account_id = ?', Number(accountId)).map(r => r.id);
+    const inP = profs.length ? `(${profs.map(() => '?').join(',')})` : '(NULL)', t = now();
+    if (has('pa_med_doses') && has('pa_med_reminders')) pdb.run(`DELETE FROM pa_med_doses WHERE reminder_id IN (SELECT id FROM pa_med_reminders WHERE profile_id IN ${inP})`, ...profs);
+    for (const tb of ['pa_med_reminders', 'pa_self_meds', 'pa_share_notices']) if (has(tb)) pdb.run(`DELETE FROM ${tb} WHERE profile_id IN ${inP}`, ...profs);
+    if (has('pa_bookings')) pdb.run('DELETE FROM pa_bookings WHERE account_id = ?', Number(accountId));
+    if (has('pa_consents')) pdb.run(`UPDATE pa_consents SET status = 'withdrawn', withdrawn_at = ? WHERE status = 'active' AND profile_id IN ${inP}`, t, ...profs);
+    if (has('pa_share_requests')) pdb.run(`UPDATE pa_share_requests SET status = 'cancelled', decided_at = ? WHERE status = 'pending' AND profile_id IN ${inP}`, t, ...profs);
+  });
   pctx.patient = {
+    dsrHooks,
     PC, PHONE_RE, RELATIONS, normPhone, phoneHash, maskPhone, now, later, enc, dec,
     otp: { send: otpSend, verify: otpVerify, providers },
     accountByPhone, profilesOf, profile, ownProfile, profileFromQ, requireElevated,

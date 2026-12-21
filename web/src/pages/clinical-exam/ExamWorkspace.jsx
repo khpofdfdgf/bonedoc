@@ -8,6 +8,7 @@ import { A, VITALS, draftKey, numOrNull } from './common.js';
 import { DiagnosisCard, SystemsCard, TemplateCard } from './ExamTemplateDx.jsx';
 import { FootBar, RevisionsCard } from './FootRevisions.jsx';
 import { AttachCard, DocsCard, OrdersCard } from './OrdersDocsFiles.jsx';
+import ExternalSummary from './ExternalSummary.jsx';
 import PatientCard from './PatientCard.jsx';
 import PrescriptionCard from './Prescription.jsx';
 import { ConclusionCard, HistoryCard, VitalsCard } from './VitalsHistory.jsx';
@@ -134,6 +135,7 @@ function Exam({ d, lists, reload, onChanged }) {
       {showRev && <RevisionsCard encId={id} onClose={() => setShowRev(false)} />}
       <PatientCard d={d} patient={patient} lock={lock} onHistory={() => setShowRev(true)} onReviewed={reload}
         onAllergy={(allergy) => setPatient((p) => ({ ...p, allergy }))} />
+      <ExternalSummary visitId={e.visit_id} lock={lock} onImported={refresh} />
       <VitalsCard lock={lock} vit={vit} setVit={setVit} saved={savedVit} female={female} pregnancy={doc.pregnancy} setPregnancy={(v) => patch({ pregnancy: v })} onSave={saveVitals} busy={vbusy} />
       <HistoryCard lock={lock} doc={doc} patch={patch} />
       <SystemsCard lock={lock} sys={lists.sys} exam={doc.exam} setExam={(exam) => patch({ exam })} />

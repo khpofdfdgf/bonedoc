@@ -1,0 +1,26 @@
+{
+  "module": "zalobot",
+  "section": "zalo_bot",
+  "note": "Khóa đề xuất thêm vào config/legal-params.json mục zalo_bot (không sửa file đó trong Đợt 3). Mã đọc bằng ctx.legal.get().zalo_bot?.<khóa> ?? mặc định ghi dưới đây. Tất cả là giá trị ĐỀ XUẤT, cần luật sư/pháp chế duyệt. Mốc luật lấy từ báo chí, chưa đối chiếu văn bản gốc.",
+  "keys": [
+    { "path": "zalo_bot.idle_minutes", "default": 30, "used_in": "modules/zalobot/engine.js receive", "meaning": "Im lặng quá số phút này thì hội thoại về menu (xóa dữ liệu đang nhập dở như họ tên, SĐT)" },
+    { "path": "zalo_bot.replay_window_sec", "default": 300, "used_in": "modules/zalobot.js webhook", "meaning": "Webhook lệch giờ tối đa (giây) và thời gian chống phát lại; theo thông lệ webhook, cần đối chiếu tài liệu Zalo" },
+    { "path": "zalo_bot.verify_ttl_min", "default": 30, "used_in": "modules/zalobot/engine.js verifiedPhone", "meaning": "Xác minh SĐT bằng OTP trên Zalo có hiệu lực bấy nhiêu phút trước khi xem/hủy lịch, số thứ tự (tài khoản Zalo có thể dùng chung thiết bị)" },
+    { "path": "zalo_bot.rate_limit_per_min", "default": 30, "used_in": "modules/zalobot/engine.js receive", "meaning": "Số tin vào tối đa mỗi phút cho một người dùng Zalo (chống lạm dụng, tốn chi phí)" },
+    { "path": "zalo_bot.message_retention_days", "default": 365, "used_in": "modules/zalobot/engine.js purgeOld", "meaning": "Số ngày lưu nội dung hội thoại (mã hóa) rồi xóa; tối thiểu 30. Cần pháp chế chốt theo nguyên tắc lưu trữ tối thiểu của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15" },
+    { "path": "zalo_bot.booking_days", "default": 7, "used_in": "modules/zalobot/engine.js askDate", "meaning": "Chỉ cho đặt lịch qua Zalo trong N ngày tới (tối đa 14)" },
+    { "path": "zalo_bot.extra_health_terms", "default": [], "used_in": "modules/zalobot/engine.js healthHit", "meaning": "Từ khóa bổ sung bị chặn trong tin do nhân viên soạn và mẫu tin (ngoài danh sách chẩn đoán/kết quả/thuốc có sẵn trong mã và tên thuốc trong danh mục thuốc của phòng khám)" }
+  ],
+  "env": [
+    { "name": "ZALO_OA_SECRET_<MÃ>", "meaning": "Khóa bí mật OA dùng kiểm tra chữ ký webhook (mỗi phòng khám một khóa). Thiếu thì webhook trả 503" },
+    { "name": "ZALO_OA_APP_ID_<MÃ>", "meaning": "Mã ứng dụng Zalo (có thể thay bằng cài đặt app_id vì không bí mật)" },
+    { "name": "ZALO_OA_TOKEN_<MÃ>", "meaning": "Access token OA; chỉ khi có biến này và chế độ 'live' mới gọi API Zalo OA. Không lưu CSDL" }
+  ],
+  "legal_review": [
+    "Công thức chữ ký X-ZEvent-Signature = mac=sha256(appId + body + timestamp + OASecretKey) lấy từ mô tả cộng đồng/SDK; developers.zalo.me không truy cập được khi làm: CẦN ĐỐI CHIẾU TÀI LIỆU ZALO.",
+    "Đồng ý xử lý dữ liệu khi đặt lịch qua chat: dùng nội dung/phiên bản đồng ý của phòng khám (booking.consent), bot chỉ tóm tắt mục đích; cần pháp chế duyệt câu chữ tóm tắt.",
+    "Tin ra không chứa chẩn đoán, kết quả, tên thuốc, lý do khám (Luật BVDLCN 91/2025/QH15, Luật KBCB 15/2023/QH15 về bảo mật hồ sơ).",
+    "Tin chăm sóc tách khỏi quảng cáo; mẫu quảng cáo bắt buộc nhãn [QC] và hướng dẫn từ chối (NĐ 91/2020/NĐ-CP); gửi quảng cáo thật cần đồng ý riêng qua CRM, module này chỉ cho gửi thử mô phỏng.",
+    "Hội thoại Zalo (có SĐT, họ tên, năm sinh) là dữ liệu cá nhân: lưu mã hóa, có thời hạn lưu, nhân viên xem được ghi nhật ký."
+  ]
+}

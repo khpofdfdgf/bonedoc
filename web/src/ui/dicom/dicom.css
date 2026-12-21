@@ -1,0 +1,50 @@
+/* Trình xem DICOM: giao diện tối riêng (xem ảnh y khoa), không phụ thuộc chủ đề của ứng dụng. Tiền tố dcm-. */
+.dcm { display: flex; flex-direction: column; min-height: 240px; max-width: 100%; background: #0b0d10; color: #e6e8ea; border-radius: 8px; overflow: hidden; font-size: 14px; box-sizing: border-box; }
+.dcm-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 8px; background: #161a1f; border-bottom: 1px solid #262c33; }
+.dcm-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.dcm-btn, .dcm-sel { min-height: 36px; padding: 4px 10px; border: 1px solid #3a424b; border-radius: 6px; background: #20262d; color: #e6e8ea; font: inherit; cursor: pointer; }
+.dcm-btn:hover, .dcm-sel:hover { background: #2a323b; }
+.dcm-btn[aria-pressed='true'] { background: #1d5fd1; border-color: #5b9bff; color: #fff; }
+.dcm-btn:focus-visible, .dcm-sel:focus-visible, .dcm-series:focus-visible, .dcm-stage:focus-visible, .dcm input:focus-visible { outline: 2px solid #ffd60a; outline-offset: 1px; }
+.dcm-win { gap: 4px 16px; }
+.dcm-win label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #b8c0c8; flex: 1 1 200px; min-width: 0; }
+.dcm-win input[type='range'] { flex: 1; min-width: 80px; }
+.dcm-main { display: flex; flex: 1; min-height: 0; }
+.dcm-list { list-style: none; margin: 0; padding: 4px; width: 160px; flex: none; overflow-y: auto; background: #12161a; border-right: 1px solid #262c33; }
+.dcm-series { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 44px; margin-bottom: 4px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #e6e8ea; font: inherit; text-align: left; cursor: pointer; }
+.dcm-series span { font-size: 12px; color: #98a2ad; }
+.dcm-series[aria-current='true'] { background: #1f2a3a; border-color: #3d6bb3; }
+.dcm-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.dcm-stage { position: relative; flex: 1; min-height: 160px; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.dcm-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dcm-tool-wl { cursor: ns-resize; }
+.dcm-tool-pan { cursor: grab; }
+.dcm-tool-zoom { cursor: zoom-in; }
+.dcm-tool-scroll { cursor: row-resize; }
+.dcm-tool-measure { cursor: crosshair; }
+.dcm-ov { position: absolute; padding: 2px 8px; font-size: 12px; line-height: 1.4; color: #ffe27a; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcm-tl { top: 4px; left: 4px; }
+.dcm-tr { top: 4px; right: 4px; text-align: right; display: flex; gap: 8px; }
+.dcm-bl { bottom: 4px; left: 4px; }
+.dcm-br { bottom: 4px; right: 4px; }
+.dcm-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; color: #c9d1d9; }
+.dcm > .dcm-msg { position: static; flex: 1; }
+.dcm-msg p { margin: 0; }
+.dcm-foot { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #161a1f; border-top: 1px solid #262c33; }
+.dcm-foot input[type='range'] { flex: 1; min-height: 32px; }
+.dcm-count { min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; color: #b8c0c8; }
+
+@media (max-width: 640px) {
+  .dcm > .dcm-bar:first-child { flex-wrap: nowrap; overflow-x: auto; }
+  .dcm > .dcm-bar:first-child .dcm-group { flex-wrap: nowrap; flex: none; }
+  .dcm-win label { flex-basis: 100%; }
+  .dcm-main { flex-direction: column; }
+  .dcm-list { display: flex; gap: 4px; width: auto; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid #262c33; }
+  .dcm-list li { flex: none; }
+  .dcm-series { width: auto; min-width: 110px; margin-bottom: 0; }
+}
+@media (pointer: coarse) {
+  .dcm-btn, .dcm-sel { min-height: 44px; }
+  .dcm-foot input[type='range'] { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .dcm * { transition: none !important; animation: none !important; } }

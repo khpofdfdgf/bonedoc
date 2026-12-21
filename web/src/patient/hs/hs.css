@@ -1,0 +1,41 @@
+/* Nhóm HS: hồ sơ khám và kết quả trên app bệnh nhân (lớp tiền tố hs-) */
+.hs-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.hs-chips .pa-chip { flex: none; }
+.hs-hero { display: flex; flex-direction: column; gap: 4px; }
+.hs-hero h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.hs-sub { color: var(--muted); font-size: 14px; }
+.hs-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.hs-dx { font-size: 17px; font-weight: 700; margin: 0; }
+.hs-note { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hs-fine { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--info-bg); color: var(--info); font-size: 13.5px; }
+
+/* Bảng chỉ số dạng thẻ dòng (đọc được ở 390 px) */
+.hs-vals { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); overflow: hidden; }
+.hs-val { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); align-items: center; }
+.hs-val:last-child { border-bottom: 0; }
+.hs-val-name { font-weight: 600; overflow-wrap: anywhere; }
+.hs-val-res { font-size: 17px; font-weight: 700; text-align: right; display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.hs-val-res small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.hs-val-ref { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.hs-val.f-H, .hs-val.f-L, .hs-val.f-A { background: var(--warn-bg); }
+.hs-val.f-HH, .hs-val.f-LL { background: var(--bad-bg); }
+.hs-val.f-H .hs-val-res, .hs-val.f-L .hs-val-res, .hs-val.f-A .hs-val-res { color: var(--warn-text); }
+.hs-val.f-HH .hs-val-res, .hs-val.f-LL .hs-val-res { color: var(--bad); }
+
+/* Ảnh */
+.hs-img-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.hs-img { position: relative; min-height: 44px; border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; background: #000; padding: 0; cursor: pointer; }
+.hs-img img { display: block; width: 100%; height: 100%; object-fit: cover; aspect-ratio: 1; }
+.hs-img.big { grid-column: 1 / -1; }
+.hs-img.big img { object-fit: contain; aspect-ratio: auto; max-height: 70vh; }
+.hs-img-ph { display: grid; place-items: center; aspect-ratio: 1; color: #ccc; font-size: 13px; }
+.hs-viewer { border-radius: 10px; overflow: hidden; background: #000; }
+.hs-docs { display: flex; flex-direction: column; gap: 8px; }
+.hs-rx { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border-soft); }
+.hs-rx:last-child { border-bottom: 0; }
+.hs-rx b { overflow-wrap: anywhere; }
+.hs-rx span { color: var(--muted); font-size: 13.5px; }
+.hs-rec { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-soft); }
+.hs-rec:last-child { border-bottom: 0; }
+.hs-rec span:last-child { text-align: right; white-space: nowrap; }
+.hs-newcard { display: flex; flex-direction: column; gap: 6px; }

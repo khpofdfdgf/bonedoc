@@ -8,6 +8,7 @@ import { useAction, useApi } from '../lib/hooks.js';
 import { Async, Button, Card, Empty, Field, Icon, Stat, Stats, Table, Tag, confirmBox } from '../ui/index.js';
 import { A } from './clinical/common.js';
 import ImageViewer from './clinical/ImageViewer.jsx';
+import ViewerPanel from './imaging/ViewerPanel.jsx';
 
 const ST = { pending: ['warn', 'Chờ đọc'], draft: ['warn', 'Nháp'], approved: ['ok', 'Đã duyệt'] };
 
@@ -71,6 +72,7 @@ function DetailBody({ id, d, templates, reload, onBack }) {
   const [text, setText] = useState({ description: r?.description || '', conclusion: r?.conclusion || '' });
   const [tplKey, setTplKey] = useState('');
   const [view, setView] = useState(null);
+  const [partner, setPartner] = useState(null);
   const body = () => ({ template_key: tplKey || undefined, description: text.description, conclusion: text.conclusion });
 
   const [saveDraft, saving] = useAction(() => api(`${A}/imaging/${id}/report`, 'POST', body()), { ok: 'Đã lưu nháp', after: reload });
@@ -127,9 +129,10 @@ function DetailBody({ id, d, templates, reload, onBack }) {
       <Card title="Ảnh và PACS" icon="camera">
         {d.studies.length ? (
           <Table rows={d.studies} columns={[
-            { key: 'kind', label: 'Loại', render: (s) => (s.kind === 'pacs' ? 'PACS' : 'Tệp đính kèm') },
-            { key: 'study_uid', label: 'Mã', render: (s) => s.study_uid || `Tệp #${s.attachment_id}` },
+            { key: 'kind', label: 'Loại', render: (s) => (s.kind === 'pacs' ? 'PACS' : s.kind === 'partner' ? `Đối tác: ${s.partner_name || ''}` : 'Tệp đính kèm') },
+            { key: 'study_uid', label: 'Mã', render: (s) => (s.kind === 'partner' ? s.accession : s.study_uid || `Tệp #${s.attachment_id}`) },
             { key: 'act', label: '', render: (s) => {
+              if (s.kind === 'partner') return s.ext_order_id ? <Button icon="eye" iconSize={14} onClick={() => setPartner(partner === s.ext_order_id ? null : s.ext_order_id)}>Xem ảnh đối tác</Button> : <span className="muted">Không còn dữ liệu</span>;
               if (s.kind !== 'pacs') return <Button icon="eye" iconSize={14} onClick={() => setView(s.attachment_id)}>Xem ảnh</Button>;
               return s.open_url && /^https?:\/\//i.test(s.open_url)
                 ? <a href={s.open_url} target="_blank" rel="noopener noreferrer"><Button icon="external" iconSize={14}>Mở trên PACS</Button></a>
@@ -143,6 +146,7 @@ function DetailBody({ id, d, templates, reload, onBack }) {
           <Button type="submit" icon="link" iconSize={14} busy={linking}>Liên kết ảnh</Button>
         </form>
         {view != null && <ImageViewer attId={view} />}
+        {partner != null && <ViewerPanel url={`/api/imaging/orders/${partner}/series`} height={480} />}
       </Card>
     </>
   );

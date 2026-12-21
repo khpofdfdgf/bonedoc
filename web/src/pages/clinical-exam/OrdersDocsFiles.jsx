@@ -5,6 +5,7 @@ import { formData, readAsDataUrl } from '../../lib/form.js';
 import { money } from '../../lib/format.js';
 import { Button, Card, Field, Icon, Table, Tag, confirmBox, promptBox, toast } from '../../ui/index.js';
 import { A, useSearch } from './common.js';
+import ImageViewer from '../clinical/ImageViewer.jsx';
 
 const ORDER_ST = { ordered: 'Đã chỉ định', done: 'Có kết quả', cancelled: 'Đã hủy' };
 
@@ -132,8 +133,12 @@ export function DocsCard({ encId, documents, hasDx, refresh }) {
 // ---- Tệp đính kèm: tải lên theo từng phần (base64) như trang cũ
 const partB64 = async (blob) => String(await readAsDataUrl(blob)).split(',')[1];
 
+// Ảnh xem được ngay trên trình xem tích hợp (DICOM, JPG, PNG, WebP, GIF)
+const VIEWABLE = /(^|\.)(dcm|jpe?g|png|webp|gif)$/i;
+
 export function AttachCard({ encId, attachments, refresh }) {
   const [file, setFile] = useState(null);
+  const [view, setView] = useState(null);
   const [progress, setProgress] = useState('');
   const [busy, setBusy] = useState(false);
   const upload = async () => {
@@ -162,11 +167,15 @@ export function AttachCard({ encId, attachments, refresh }) {
         { key: 'size', label: 'Dung lượng', num: true, render: (a) => `${(a.size / 1048576).toFixed(2)} MB` },
         { key: 'act', label: '', render: (a) => (
           <>
+            {VIEWABLE.test(a.ext || a.name || '') && (
+              <Button variant="ghost" icon="eye" iconSize={14} onClick={() => setView(view === a.id ? null : a.id)}>{view === a.id ? 'Đóng ảnh' : 'Xem ảnh'}</Button>
+            )}{' '}
             <a href={`${A}/attachments/${a.id}/download`}><Icon name="download" size={14} /> Tải về</a>{' '}
             <Button variant="ghost" icon="trash" iconSize={14} onClick={() => del(a)}>Xóa</Button>
           </>
         ) },
       ]} />
+      {view != null && <ImageViewer key={view} attId={view} />}
       <div className="toolbar">
         <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.dcm,.txt,.csv,.docx,.xlsx" aria-label="Chọn tệp đính kèm" onChange={(ev) => setFile(ev.target.files[0] || null)} />
         <Button icon="upload" busy={busy} onClick={upload}>Tải lên</Button>

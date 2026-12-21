@@ -11,7 +11,7 @@ import { onAuthEvent } from '../lib/api.js';
 import { ErrorBoundary } from '../ui/Async.jsx';
 import { Toaster } from '../ui/Toaster.jsx';
 import { Icon } from '../ui/Icon.jsx';
-import { PatientCtx, papi, useRoute, useStored, cx } from './lib.js';
+import { PatientCtx, papi, useRoute, useStored, setParams, cx } from './lib.js';
 import { AskHost, Empty, Sheet, Spinner, Item } from './ui.jsx';
 import Login from './Login.jsx';
 import Onboard from './Onboard.jsx';
@@ -49,7 +49,11 @@ function Main({ me, reloadMe }) {
   const [pid, setPid] = useStored('pa_profile', null);
   const [pick, setPick] = useState(false);
   const profiles = me.profiles || [];
-  const profile = profiles.find((p) => p.id === pid) || profiles.find((p) => p.is_self) || profiles[0] || null;
+  // Địa chỉ có profile_id (vd. bấm thông báo của người nhà): mở đúng hồ sơ đó và nhớ lựa chọn.
+  const routePid = Number(route.params.profile_id) || null;
+  const fromRoute = routePid ? profiles.find((p) => p.id === routePid) : null;
+  useEffect(() => { if (fromRoute && fromRoute.id !== pid) setPid(fromRoute.id); }, [fromRoute, pid, setPid]);
+  const profile = fromRoute || profiles.find((p) => p.id === pid) || profiles.find((p) => p.is_self) || profiles[0] || null;
   const ctx = useMemo(() => ({ me, reloadMe, profile, profiles, setProfileId: setPid }), [me, reloadMe, profile, profiles, setPid]);
   const tab = mod?.tab || (TABS.some((t) => t.key === key) ? key : null);
   const Screen = mod?.default;
@@ -86,7 +90,8 @@ function Main({ me, reloadMe }) {
         <Sheet open={pick} title="Xem hồ sơ của" onClose={() => setPick(false)}>
           {profiles.map((p) => (
             <Item key={p.id} icon={p.is_self ? 'user' : 'users'} title={p.full_name} sub={p.relation_label + (p.dob ? ' · ' + String(p.dob).slice(0, 4) : '')}
-              right={p.id === profile?.id ? <Icon name="check" size={18} /> : null} onClick={() => { setPid(p.id); setPick(false); }} />
+              right={p.id === profile?.id ? <Icon name="check" size={18} /> : null}
+              onClick={() => { setPid(p.id); setPick(false); if (route.params.profile_id) setParams({ ...route.params, profile_id: undefined }); }} />
           ))}
           <Item icon="user-plus" title="Thêm hồ sơ người nhà" href="#profiles" />
         </Sheet>

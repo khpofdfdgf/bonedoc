@@ -1,0 +1,14 @@
+{
+  "section": "patient_share",
+  "note": "Khóa đề xuất cho chia sẻ liên phòng khám (nhóm CS, đợt 3). Chưa thêm vào config/legal-params.json. Mọi giá trị và văn bản CẦN LUẬT SƯ/PHÁP CHẾ DUYỆT; mốc luật lấy từ báo, chưa đối chiếu văn bản gốc.",
+  "keys": {
+    "consent_text_version": { "default": "0.1-nhap", "meaning": "Phiên bản văn bản đồng ý; đổi khi sửa văn bản để bệnh nhân đọc lại", "source": "Luật BVDLCN 91/2025/QH15 (đồng ý rõ ràng theo mục đích), NĐ 356/2025", "needs_legal_review": true },
+    "consent_text": { "default": "platform/modules/patient_share/text.js (bản nháp)", "meaning": "Nội dung văn bản đồng ý chia sẻ", "source": "Luật BVDLCN 91/2025/QH15; Luật KBCB 15/2023/QH15", "needs_legal_review": true },
+    "summary_hours_after_visit": { "default": 24, "meaning": "Số giờ sau khi lượt khám xong mà phòng khám vẫn xem được tóm tắt", "source": "Yêu cầu sản phẩm (kế hoạch mục 5)", "needs_legal_review": true },
+    "full_access_hours": { "default": 4, "meaning": "Hiệu lực quyền xem hồ sơ đầy đủ sau khi bệnh nhân duyệt", "source": "Yêu cầu sản phẩm", "needs_legal_review": true },
+    "request_ttl_hours": { "default": 24, "meaning": "Yêu cầu chờ duyệt tự hết hạn sau số giờ này", "source": "Yêu cầu sản phẩm", "needs_legal_review": false },
+    "emergency_min_reason": { "default": 10, "meaning": "Độ dài tối thiểu lý do truy cập khẩn cấp", "source": "Yêu cầu sản phẩm; xử lý không cần đồng ý để bảo vệ tính mạng (cần đối chiếu điều khoản)", "needs_legal_review": true },
+    "full_record_months": { "default": 36, "meaning": "Số tháng lịch sử khám trả về ở hồ sơ đầy đủ", "source": "Yêu cầu sản phẩm; nguyên tắc tối thiểu hóa dữ liệu", "needs_legal_review": true },
+    "summary_log_dedup_minutes": { "default": 10, "meaning": "Tóm tắt tải lặp trong khoảng này chỉ ghi một dòng nhật ký truy cập", "source": "Kỹ thuật", "needs_legal_review": true }
+  }
+}

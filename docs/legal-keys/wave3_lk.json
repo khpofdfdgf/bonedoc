@@ -1,0 +1,16 @@
+{
+  "_ghi_chu": "Nhóm LK (Đợt 3). Đặt vào config/legal-params.json mục patient_app_link khi pháp chế duyệt; chưa có thì dùng mặc định trong mã. Mốc luật lấy từ báo chí, CHƯA đối chiếu văn bản gốc. Cần luật sư/pháp chế duyệt.",
+  "patient_app_link": {
+    "my_code_minutes": { "default": 10, "dung_o": "platform/modules/patient_link.js", "y_nghia": "Hạn mã 'Mã của tôi' (cách B)", "can_duyet": true },
+    "staff_request_minutes": { "default": 30, "dung_o": "platform/modules/patient_link.js", "y_nghia": "Hạn yêu cầu liên kết nhân viên gửi, chờ bệnh nhân đồng ý", "can_duyet": true },
+    "claim_session_minutes": { "default": 15, "dung_o": "platform/modules/patient_link.js", "y_nghia": "Hạn một phiên nhận hồ sơ (cách A) sau khi nhập mã", "can_duyet": true },
+    "claim_max_attempts": { "default": 5, "dung_o": "platform/modules/patient_link.js; modules/pa_link.js", "y_nghia": "Số lần nhập sai ngày sinh/OTP trước khi hủy mã nhận hồ sơ", "can_duyet": true },
+    "request_pending_cap": { "default": 3, "dung_o": "platform/modules/patient_link.js", "y_nghia": "Số yêu cầu chờ tối đa từ một phòng khám tới một tài khoản", "can_duyet": true }
+  },
+  "can_can_phap_ly": [
+    "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026), Nghị định 356/2025: quyền xem, xuất, xóa dữ liệu (màn hình privacy), rút đồng ý; chưa đối chiếu văn bản gốc",
+    "Luật Khám bệnh, chữa bệnh 15/2023/QH15: xóa tài khoản app không xóa bệnh án, phòng khám giữ hồ sơ theo thời hạn lưu trữ; chưa đối chiếu văn bản gốc",
+    "Mức xác minh M0 (OTP tới SĐT phòng khám lưu + ngày sinh) có đủ để cho xem dữ liệu sức khỏe không: cần pháp chế/an toàn thông tin duyệt; M1 cần nhân viên đối chiếu giấy tờ",
+    "Xóa tài khoản: nhật ký pa_audit và nhật ký truy cập được GIỮ (không xóa); thời hạn giữ cần pháp chế chốt"
+  ]
+}

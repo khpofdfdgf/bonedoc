@@ -1,0 +1,31 @@
+/* Nhóm LK (liên kết hồ sơ & tài khoản) - lớp tiền tố lk-. Dùng biến màu của patient.css. */
+.lk-code { display: block; text-align: center; font: 700 40px/1.1 ui-monospace, "SFMono-Regular", Consolas, monospace; letter-spacing: .18em; color: var(--brand-dark); padding: 6px 0; user-select: all; }
+.lk-code.sm { font-size: 22px; letter-spacing: .08em; }
+.lk-qr { width: min(260px, 70vw); margin: 0 auto; padding: 10px; background: #fff; border: 1px solid var(--border-soft); border-radius: var(--radius); }
+.lk-qr svg { display: block; width: 100%; height: auto; }
+.lk-timer { text-align: center; color: var(--muted); font-size: 14px; margin: 0; }
+.lk-timer.low { color: var(--bad); font-weight: 600; }
+.lk-cam { position: relative; border-radius: var(--radius); overflow: hidden; background: #000; }
+.lk-cam video { display: block; width: 100%; max-height: 300px; object-fit: cover; }
+.lk-cam .lk-cam-x { position: absolute; top: 8px; right: 8px; }
+.lk-steps { display: flex; gap: 6px; justify-content: center; margin: 0 0 4px; padding: 0; list-style: none; }
+.lk-steps li { width: 28px; height: 6px; border-radius: 3px; background: var(--border); }
+.lk-steps li.on { background: var(--brand); }
+.lk-hint { padding: 10px 12px; border-radius: 10px; background: var(--info-bg); color: var(--info); font-size: 14px; margin: 0; }
+.lk-hint.warn { background: var(--warn-bg); color: var(--warn-text); }
+.lk-hint.bad { background: var(--bad-bg); color: var(--bad); }
+.lk-dev { font-size: 13px; color: var(--muted); text-align: center; margin: 0; }
+.lk-who { text-align: center; margin: 0; font-size: 17px; }
+.lk-who b { display: block; font-size: 22px; letter-spacing: .04em; margin-top: 2px; }
+.lk-done { text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 18px 0; }
+.lk-done .ic { color: var(--ok); }
+.lk-req { display: flex; flex-direction: column; gap: 10px; }
+.lk-req h3 { margin: 0; font-size: 17px; }
+.lk-account { display: flex; align-items: center; gap: 12px; }
+.lk-avatar { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; font-size: 20px; flex: none; }
+.lk-notif .pa-item-t { font-weight: 600; }
+.lk-notif.read .pa-item-t { font-weight: 400; color: var(--muted); }
+.lk-notif .pa-item-s { white-space: normal; }
+.lk-unread { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); flex: none; }
+.lk-danger-zone { border: 1px solid #f2b8b2; background: var(--bad-bg); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lk-scroll { max-height: 56vh; overflow: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.55; padding: 12px; background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); }

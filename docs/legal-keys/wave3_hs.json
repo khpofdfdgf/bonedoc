@@ -1,0 +1,13 @@
+{
+  "_note": "Khóa đề xuất cho config/legal-params.json, mục patient_app_records (nhóm HS, Đợt 3). Mã dùng giá trị mặc định khi khóa chưa có. Chưa xác minh pháp lý: cần luật sư/pháp chế duyệt. Mốc luật lấy từ báo chí, chưa đối chiếu văn bản gốc.",
+  "keys": [
+    { "path": "patient_app_records.max_delay_hours", "default": 168, "used_in": "modules/pa_records/core.js policy", "meaning": "Trần độ trễ hiện kết quả trên app (giờ). Cài đặt patientapp.results_delay_hours bị cắt về mức này. Cân nhắc quyền của người bệnh được biết kết quả của mình (Luật Khám bệnh, chữa bệnh 15/2023/QH15) so với việc để bác sĩ báo trực tiếp trước." },
+    { "path": "patient_app_records.notify_window_days", "default": 7, "used_in": "modules/pa_records/core.js sweep", "meaning": "Chỉ báo 'Có kết quả mới' cho kết quả hiện trong N ngày gần đây, tránh báo dồn kết quả cũ. Không phải yêu cầu pháp lý." }
+  ],
+  "review": [
+    "Giữ kết quả nguy kịch đến khi bác sĩ báo bệnh nhân (patientapp.critical_hold, mặc định bật): cần pháp chế xác nhận không vi phạm quyền được cung cấp thông tin của người bệnh và nghĩa vụ báo kết quả nguy kịch kịp thời.",
+    "Bệnh nhân là trẻ em/người được giám hộ: kết quả hiện cho tài khoản của người giám hộ đã liên kết; cần đối chiếu Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025.",
+    "Chẩn đoán, kết quả, phiếu thu hiển thị trên app là dữ liệu sức khỏe nhạy cảm: mọi lần xem ghi audit_log (username patient_app, detail có account_id); thời hạn lưu nhật ký theo quy định lưu hồ sơ bệnh án (>= 10 năm, cần đối chiếu).",
+    "Tin nhắn ngoài app không chứa kết quả; thông báo trong app chỉ ghi 'Có kết quả mới tại <phòng khám>'."
+  ]
+}

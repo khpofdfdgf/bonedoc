@@ -1,0 +1,27 @@
+/* Nhóm TH (thuốc, nhắc uống thuốc) của app bệnh nhân. Chỉ dùng biến màu có sẵn trong patient.css. */
+.th-note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-text); font-size: 14.5px; }
+.th-note b { display: block; }
+.th-note p { margin: 2px 0 0; }
+.th-doses { display: flex; flex-direction: column; gap: 8px; }
+.th-dose { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; text-align: left; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); box-shadow: var(--shadow); }
+.th-dose .th-box { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; color: transparent; background: var(--surface); }
+.th-dose.done { background: var(--ok-bg); border-color: transparent; }
+.th-dose.done .th-box { background: var(--ok); border-color: var(--ok); color: #fff; }
+.th-dose.done .th-name { text-decoration: line-through; color: var(--muted); }
+.th-dose .th-time { flex: none; min-width: 54px; font-weight: 800; font-size: 18px; color: var(--brand-dark); font-variant-numeric: tabular-nums; }
+.th-dose .th-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.th-dose:disabled { opacity: .6; cursor: default; }
+.th-progress { height: 8px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
+.th-progress i { display: block; height: 100%; background: var(--ok); border-radius: 999px; transition: width .25s ease; }
+@media (prefers-reduced-motion: reduce) { .th-progress i { transition: none; } }
+.th-times { display: flex; flex-direction: column; gap: 8px; }
+.th-time-row { display: flex; gap: 8px; align-items: center; }
+.th-time-row input { flex: 1; min-height: 46px; }
+.th-x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; color: var(--bad); }
+.th-med { display: flex; flex-direction: column; gap: 10px; }
+.th-med h3 { margin: 0; font-size: 17px; }
+.th-sub { color: var(--muted); font-size: 14px; margin: 0; }
+.th-card { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); }
+.th-rem { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.th-ics { display: flex; flex-direction: column; gap: 10px; }

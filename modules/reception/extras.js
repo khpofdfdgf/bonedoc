@@ -7,7 +7,7 @@ const xlsx = require('./xlsx');
 
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const KIOSK_SESSION_MS = 120e3;
-const SOURCES = { counter: 'Quầy', online: 'Online', appointment: 'Lịch hẹn (quầy)', kiosk: 'Kiosk' };
+const SOURCES = { counter: 'Quầy', online: 'Online', appointment: 'Lịch hẹn (quầy)', kiosk: 'Kiosk', app: 'App bệnh nhân', zalo: 'Zalo' };
 const CB_RESULTS = { no_answer: 'Không nghe máy', rescheduled: 'Hẹn lại', refused: 'Từ chối' };
 // Mã ICD-10 coi là bệnh nặng khi bỏ tái khám. CẦN bác sĩ/chuyên gia xác nhận; đổi bằng khóa pháp lý followup.severe_icd_prefixes.
 const SEVERE_ICD = ['C', 'I20', 'I21', 'I22', 'I60', 'I61', 'I63', 'I64', 'J96', 'N17', 'N18', 'K70', 'K74'];

@@ -1,0 +1,32 @@
+// Hộp thư thông báo trong app. Bấm một thông báo: đánh dấu đã đọc, nếu có đường dẫn (#...) thì mở đúng màn hình đó.
+import { papi, usePapi } from '../lib.js';
+import { Btn, Empty, Item, Load, Screen } from '../ui.jsx';
+import { dtLocal } from '../lk/util.js';
+import '../lk/lk.css';
+
+export const tab = 'account';
+const ICON = { link: 'link', link_request: 'inbox', security: 'shield', result: 'file-medical', appointment: 'calendar' };
+
+export default function Notifications({ reloadMe }) {
+  const st = usePapi('/notifications');
+  const open = async (n) => {
+    if (!n.read) { try { await papi('/notifications/read', 'POST', { ids: [n.id] }, { quiet: true }); await reloadMe(); } catch { /* không đánh dấu được: vẫn mở */ } }
+    if (typeof n.ref === 'string' && /^#[a-z_]+(\?[\w=&%.\-]*)?$/.test(n.ref)) location.hash = n.ref; else st.reload();
+  };
+  const readAll = async () => { try { await papi('/notifications/read', 'POST', {}); await reloadMe(); st.reload(); } catch { /* đã có thông báo lỗi */ } };
+  return (
+    <Screen title="Thông báo" back="account" actions={st.data?.unread ? <Btn kind="ghost" onClick={readAll}>Đọc hết</Btn> : null}>
+      <Load s={st} empty={(d) => !d.items.length} emptyView={<Empty icon="bell" title="Chưa có thông báo" text="Thông báo về lịch khám, kết quả, liên kết hồ sơ sẽ hiện ở đây." />}>
+        {(d) => (
+          <div className="pa-list">
+            {d.items.map((n) => (
+              <Item key={n.id} className={'lk-notif' + (n.read ? ' read' : '')} icon={ICON[n.kind] || 'bell'} title={n.title}
+                sub={[n.body, [n.tenant_name, dtLocal(n.at)].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}
+                right={n.read ? null : <span className="lk-unread" aria-label="Chưa đọc" />} onClick={() => open(n)} />
+            ))}
+          </div>
+        )}
+      </Load>
+    </Screen>
+  );
+}

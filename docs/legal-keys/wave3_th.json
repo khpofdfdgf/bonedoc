@@ -1,0 +1,16 @@
+{
+  "_comment": "Nhóm TH, Đợt 3. Mục patient_app_meds đọc bằng q.legal.patient_app_meds?.<khóa> ?? mặc định (không sửa config/legal-params.json). CẦN LUẬT SƯ/PHÁP CHẾ DUYỆT.",
+  "section": "patient_app_meds",
+  "keys": {
+    "rx_lookback_days": { "default": 180, "used_by": "modules/pa_meds.js", "meaning": "Số ngày gần đây của đơn thuốc hiển thị là thuốc đang dùng/đơn gần đây trên app", "source": "Yêu cầu nghiệp vụ Đợt 3 (mục 5.4); không phải mốc luật", "needs_legal_review": true },
+    "self_med_max": { "default": 50, "used_by": "platform/modules/patient_meds.js", "meaning": "Số thuốc tự khai tối đa mỗi hồ sơ", "source": "Giới hạn kỹ thuật", "needs_legal_review": false },
+    "reminder_max": { "default": 60, "used_by": "platform/modules/patient_meds.js", "meaning": "Số lời nhắc tối đa mỗi hồ sơ", "source": "Giới hạn kỹ thuật", "needs_legal_review": false },
+    "reminder_max_span_days": { "default": 365, "used_by": "platform/modules/patient_meds.js", "meaning": "Số ngày tối đa của một lời nhắc", "source": "Giới hạn kỹ thuật", "needs_legal_review": false }
+  },
+  "notes": [
+    "Dữ liệu thuốc là dữ liệu sức khỏe nhạy cảm (Luật BVDLCN 91/2025/QH15, Nghị định 356/2025; chưa đối chiếu văn bản gốc): thuốc tự khai và lời nhắc mã hóa bằng khóa chủ; xem đơn qua app ghi audit_log của phòng khám.",
+    "Tệp .ics mặc định không ghi tên thuốc vì lịch điện thoại thường đồng bộ đám mây hoặc chia sẻ; người dùng tự chọn ghi tên. Cần pháp chế xác nhận nội dung cảnh báo.",
+    "Không bán thuốc kê đơn qua app (quy định về bán lẻ/kê đơn thuốc, TT 26/2025/TT-BYT về đơn thuốc điện tử: mốc lấy từ báo, chưa đối chiếu văn bản gốc).",
+    "Nội dung 'Không tự ý đổi liều' là lời nhắc an toàn chung, cần dược sĩ/bác sĩ duyệt câu chữ."
+  ]
+}

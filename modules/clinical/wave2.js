@@ -670,5 +670,12 @@ function studiesOf(h, vsId) {
     id: s.id, kind: s.kind, study_uid: s.study_uid, accession: s.accession, modality: s.modality, attachment_id: s.attachment_id,
     open_url: s.kind === 'pacs' && tpl ? tpl.replace('{study_uid}', encodeURIComponent(s.study_uid)).replace('{accession}', encodeURIComponent(s.accession ?? '')) : null,
     viewer_url: s.kind === 'attachment' ? `/api/clinical/attachments/${s.attachment_id}/download` : null,
-    pacs_configured: !!tpl }));
+    pacs_configured: !!tpl,
+    ...(s.kind === 'partner' ? partnerStudy(h.db, s) : {}) }));
+}
+// Ca chụp của đối tác CĐHA (nhóm HA, modules/imaging.js): study.accession = mã ca; trang xem ảnh gọi /api/imaging/orders/:id/series.
+function partnerStudy(db, s) {
+  let o = null;
+  try { o = db.get('SELECT o.id, o.code, o.status, o.critical, pa.name AS partner_name FROM img_ext_orders o JOIN ph_partners pa ON pa.id = o.partner_id WHERE o.code = ?', s.accession); } catch { /* chưa có bảng CĐHA đối tác */ }
+  return o ? { ext_order_id: o.id, partner_name: o.partner_name, ext_status: o.status, critical: !!o.critical, viewer_url: `/api/imaging/orders/${o.id}/series` } : {};
 }

@@ -45,7 +45,7 @@ function Report({ r }) {
       <div className="grid">
         <Card title="Theo nguồn đăng ký">
           <Table rowKey="k" rows={Object.entries(R.by_source).map(([k, n]) => ({ k, n }))} empty="Chưa có dữ liệu" columns={[
-            { key: 'k', label: 'Nguồn', render: (x) => r.sources[x.k] || x.k },
+            { key: 'k', label: 'Nguồn', render: (x) => r.sources[x.k] || { app: 'App bệnh nhân', zalo: 'Zalo' }[x.k] || x.k },
             { key: 'n', label: 'Lượt', num: true },
           ]} />
         </Card>

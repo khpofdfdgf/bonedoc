@@ -1,0 +1,10 @@
+{
+  "_ghi_chu": "Khóa pháp lý mới của nhóm HA (CĐHA đối tác), đọc bằng q.legal.imaging_partner?.<khóa> ?? mặc định. KHÔNG sửa config/legal-params.json. Mọi giá trị cần luật sư/pháp chế duyệt.",
+  "imaging_partner": {
+    "max_file_mb": { "default": 100, "dung_o": "modules/imaging.js, khởi tạo tải tệp (413 nếu vượt)", "nguon": "Giới hạn kỹ thuật tự đặt (một lát cắt DICOM thường < 1 MB, loạt đa khung/ảnh siêu âm lớn hơn)", "can_duyet": "Không có căn cứ luật; chủ phòng khám chỉnh theo hạ tầng" },
+    "max_order_mb": { "default": 2048, "dung_o": "modules/imaging.js, tổng dung lượng tệp của một ca", "nguon": "Tự đặt", "can_duyet": "Không có căn cứ luật" },
+    "retention_years": { "default": 10, "dung_o": "chỉ hiển thị ở /api/imaging/config; chưa có tác vụ xóa tự động", "nguon": "Luật Khám bệnh, chữa bệnh 15/2023/QH15: lưu trữ hồ sơ bệnh án (mốc lấy từ báo chí, chưa đối chiếu văn bản gốc); thời hạn lưu phim ảnh cần đối chiếu quy định BYT", "can_duyet": "Cần luật sư/pháp chế duyệt" }
+  },
+  "van_ban_dong_y": { "version": "cdha-1", "noi_dung": "Người bệnh đồng ý để phòng khám gửi họ tên, ngày sinh, giới tính, chỉ định chụp và thông tin lâm sàng ngắn cho đơn vị chẩn đoán hình ảnh đối tác nhằm thực hiện và đọc kết quả chụp; đơn vị đối tác chỉ được dùng cho mục đích này.", "nguon": "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 + NĐ 356/2025 (đồng ý rõ ràng theo mục đích; chưa đối chiếu văn bản gốc)", "can_duyet": "Cần luật sư/pháp chế duyệt; cần hợp đồng xử lý dữ liệu với từng đối tác" },
+  "cai_dat_phong_kham": { "imaging.share_phone": "bảng settings, '1' = cho đối tác thấy SĐT bệnh nhân (mặc định tắt)" }
+}
