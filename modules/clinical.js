@@ -625,8 +625,13 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
 <table><tr><th>#</th><th>Hoạt chất / hàm lượng</th><th>Số lượng</th><th>Đường dùng</th><th>Liều, cách dùng</th></tr>${rows}</table>
 <div style="float:right" title="Mã QR tra cứu đơn">${ext.qrSvg(ext.rxQrText(rx), 3)}</div><div>Lời dặn: ${esc(rx.advice)}</div>${rx.followup_date ? `<div>Ngày tái khám: <b>${esc(rx.followup_date)}</b></div>` : ''}
 <div class="sign">Ngày ${esc(String(rx.issued_at).slice(0, 10))}<br>Bác sĩ khám bệnh/kê đơn<br><br><br><b>${esc(doctor?.full_name)}</b><br>Số CCHN: ${esc(doctor?.practice_license_no)}</div>${keep}
-<p class="muted">Khám lại xin mang theo đơn này. Số lần in: ${prior + 1}.</p>`), 'text/html; charset=utf-8');
+<p class="muted">Khám lại xin mang theo đơn này. Số lần in: ${prior + 1}.</p>${appClaimBlock(q, rx.patient_id)}`), 'text/html; charset=utf-8');
     });
+    // Khối "Nhận hồ sơ trên app bệnh nhân" (mã QR dùng một lần) khi bệnh nhân chưa liên kết app. Module pa_link tạo HTML (đã thoát ký tự).
+    function appClaimBlock(q, patientId) {
+      try { const h = ctx.services.pa_link?.claimBlock?.({ patientId, user: q.user, headers: q.headers, via: 'prescription' }); return typeof h === 'string' ? h : ''; }
+      catch { return ''; }
+    }
 
     // ---------- Chỉ định cận lâm sàng ----------
     r.post('/api/clinical/encounters/:id/orders', ['doctor'], (q) => {

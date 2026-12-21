@@ -11,7 +11,7 @@ const QR = require('./qr');
 const { SCOPES, SCOPE_LABELS } = require('./scope');
 
 const PARTNER_TYPES = {
-  buyer: 'Đối tác mua thuốc', insurer: 'Bảo hiểm', lab: 'Xét nghiệm', corporate: 'Công ty hợp đồng',
+  buyer: 'Đối tác mua thuốc', insurer: 'Bảo hiểm', lab: 'Xét nghiệm', imaging: 'Chẩn đoán hình ảnh (CT, MRI, X-quang)', corporate: 'Công ty hợp đồng',
   logistics: 'Vận chuyển', supplier: 'Nhà cung cấp', other: 'Khác',
 };
 const NOT_BY_ADMIN = new Set(['owner', 'admin', 'partner']);   // admin khu vực không cấp được

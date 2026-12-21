@@ -19,15 +19,20 @@ const QR = require('./qr');
 const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUBLIC, WEB_DIST } = require('./app');
 
 const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 30);
+// Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
+const STATIC_ALIAS = { '/platform': '/platform.html', '/app': '/patient.html', '/app/': '/patient.html' };
 const CODE_RE = /^[A-Z0-9]{3,12}$/;
 // Tính năng theo gói. Hóa đơn điện tử có ở MỌI gói: bán dịch vụ phải xuất hóa đơn điện tử theo quy định.
 const DEFAULT_PLANS = [
-  { code: 'trial', name: 'Dùng thử 30 ngày', price_month: 0, price_year: 0, max_regions: 1, max_users: 10, max_partners: 2, sort: 0, features: ['einvoice', 'crm', 'delivery', 'reports'] },
+  { code: 'trial', name: 'Dùng thử 30 ngày', price_month: 0, price_year: 0, max_regions: 1, max_users: 10, max_partners: 2, sort: 0, features: ['einvoice', 'crm', 'delivery', 'reports', 'patient_app'] },
   { code: 'basic', name: 'Cơ bản', price_month: 790000, price_year: 7900000, max_regions: 1, max_users: 10, max_partners: 2, sort: 1, features: ['einvoice'] },
-  { code: 'standard', name: 'Chuẩn', price_month: 1990000, price_year: 19900000, max_regions: 3, max_users: 30, max_partners: 10, sort: 2, features: ['einvoice', 'crm', 'delivery', 'reports'] },
-  { code: 'pro', name: 'Chuyên nghiệp', price_month: 4990000, price_year: 49900000, max_regions: 10, max_users: 100, max_partners: null, sort: 3, features: ['einvoice', 'crm', 'delivery', 'reports', 'region_links', 'partner_sales', 'api'] },
+  { code: 'standard', name: 'Chuẩn', price_month: 1990000, price_year: 19900000, max_regions: 3, max_users: 30, max_partners: 10, sort: 2, features: ['einvoice', 'crm', 'delivery', 'reports', 'patient_app'] },
+  { code: 'pro', name: 'Chuyên nghiệp', price_month: 4990000, price_year: 49900000, max_regions: 10, max_users: 100, max_partners: null, sort: 3, features: ['einvoice', 'crm', 'delivery', 'reports', 'region_links', 'partner_sales', 'api', 'patient_app'] },
 ];
-const FEATURES = { einvoice: 'Hóa đơn điện tử', crm: 'Khách hàng (CRM)', delivery: 'Giao thuốc', reports: 'Báo cáo quản trị', region_links: 'Liên khu vực', partner_sales: 'Cổng đối tác mua thuốc', api: 'API tích hợp' };
+const FEATURES = { einvoice: 'Hóa đơn điện tử', crm: 'Khách hàng (CRM)', delivery: 'Giao thuốc', reports: 'Báo cáo quản trị', region_links: 'Liên khu vực', partner_sales: 'Cổng đối tác mua thuốc', api: 'API tích hợp',
+  patient_app: 'App bệnh nhân & Zalo' };
+// Tính năng thêm sau khi gói đã có trong CSDL: thêm một lần vào các gói mặc định (admin hệ thống vẫn bỏ được sau đó).
+const FEATURE_MIGRATIONS = [{ key: 'feature_patient_app_v1', feature: 'patient_app', plans: ['trial', 'standard', 'pro'] }];
 const STATUSES = { trial: 'Dùng thử', active: 'Đang hoạt động', grace: 'Ân hạn thanh toán', restricted: 'Hạn chế (quá hạn)', read_only: 'Chỉ đọc (quá hạn)', suspended: 'Tạm khóa', closed: 'Đã chấm dứt' };
 
 function openPlatformDb(file) {
@@ -68,8 +73,20 @@ function openPlatformDb(file) {
     id INTEGER PRIMARY KEY, tenant_code TEXT NOT NULL, granted_by INTEGER NOT NULL, scope TEXT NOT NULL DEFAULT 'config',
     reason TEXT, expires_at TEXT NOT NULL, revoked_at TEXT, used_by INTEGER, used_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   `);
+  db.exec('CREATE TABLE IF NOT EXISTS platform_meta(key TEXT PRIMARY KEY, value TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP)');
+  const fresh = !db.get('SELECT 1 FROM plans LIMIT 1');
   for (const p of DEFAULT_PLANS) db.run('INSERT OR IGNORE INTO plans(code, name, price_month, price_year, max_regions, max_users, max_partners, features, sort) VALUES (?,?,?,?,?,?,?,?,?)',
     p.code, p.name, p.price_month, p.price_year, p.max_regions, p.max_users, p.max_partners, JSON.stringify(p.features), p.sort);
+  for (const m of FEATURE_MIGRATIONS) {
+    if (db.get('SELECT 1 FROM platform_meta WHERE key = ?', m.key)) continue;
+    if (!fresh) for (const code of m.plans) {
+      const row = db.get('SELECT features FROM plans WHERE code = ?', code);
+      if (!row) continue;
+      const f = JSON.parse(row.features || '[]');
+      if (!f.includes(m.feature)) db.run('UPDATE plans SET features = ? WHERE code = ?', JSON.stringify([...f, m.feature]), code);
+    }
+    db.run('INSERT INTO platform_meta(key, value) VALUES (?, ?)', m.key, JSON.stringify(m.plans));
+  }
   return db;
 }
 
@@ -83,6 +100,16 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     admin?.id ?? null, admin?.username ?? null, ip ?? null, action, tenantCode ?? null, detail == null ? null : JSON.stringify(detail));
   const passwordOk = (pw) => typeof pw === 'string' && pw.length >= 10 && pw.length <= 200 && /[a-z]/i.test(pw) && /\d/.test(pw);
   const tempPassword = () => { let p; do p = C.randomToken().replace(/[-_]/g, '').slice(0, 14); while (!/[a-z]/i.test(p) || !/\d/.test(p) || p.length < 14); return p; };
+  // Dịch vụ nền tảng cho phòng khám gọi lúc xử lý yêu cầu (ctx.platform.services trong module phòng khám), vd.
+  //   pservices.patients.links.fromBooking(...)  (mô-đun nền tảng patient_link đăng ký)
+  // Mô-đun nền tảng điền vào lúc nạp; phòng khám chỉ gọi lúc chạy, luôn dùng ?. vì mô-đun có thể chưa có.
+  const pservices = {};
+  // Nhóm phiên ngoài admin hệ thống: realms.patient = { cookie, maxAgeSec, resolve(tokenHash, info) -> người dùng | null, guard(người dùng, path) -> null | { status, body } }
+  // Route nền tảng có đường dẫn /api/patient/* thuộc nhóm 'patient' (cookie riêng, không dùng phiên admin hệ thống).
+  const realms = {};
+  // Bộ mã hóa gắn cố định với KHÓA CHỦ: dữ liệu ở platform.db (tài khoản bệnh nhân...) luôn mã hóa bằng khóa này,
+  // kể cả khi hàm được gọi từ trong ngữ cảnh một phòng khám (lúc đó C.encrypt dùng khóa của phòng khám, KHÔNG dùng được).
+  const PC = C.forKey(C.defaultKey());
 
   // ---------- Gói và thông tin phòng khám ----------
   const planOf = (code) => { const p = pdb.get('SELECT * FROM plans WHERE code = ?', code); return p && { ...p, features: JSON.parse(p.features || '[]') }; };
@@ -104,7 +131,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     let e = cache.get(row.code);
     if (e) { Object.assign(e.info, infoOf(row)); return e; }
     const key = C.unwrapKey(row.dek_wrapped), info = infoOf(row);
-    const app = createApp({ dbFile: dbPathOf(row), key, tenant: info, platform: { code: row.code, db: pdb }, modulesDir, publicDir, webDir, log, bootstrapOwner: false });
+    const app = createApp({ dbFile: dbPathOf(row), key, tenant: info, platform: { code: row.code, db: pdb, services: pservices }, modulesDir, publicDir, webDir, log, bootstrapOwner: false });
     cache.set(row.code, (e = { app, info, key }));
     return e;
   }
@@ -180,7 +207,10 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const routes = [];
   const add = (method) => (p, roles, fn, ro = {}) => {
     const keys = [], re = new RegExp('^' + p.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-    routes.push({ method, re, keys, roles, fn, path: p, maxBody: ro.maxBody || 1e6 });
+    if (typeof fn !== 'function') throw new Error(`route nền tảng ${method} ${p}: thiếu handler`);
+    if (![PUBLIC, 'sysadmin', 'patient'].includes(roles)) throw new Error(`route nền tảng ${method} ${p}: roles phải là 'sysadmin', 'patient' hoặc PUBLIC`);
+    if (roles === 'patient' && !p.startsWith('/api/patient/')) throw new Error(`route nền tảng ${method} ${p}: route của bệnh nhân phải bắt đầu bằng /api/patient/`);
+    routes.push({ method, re, keys, roles, fn, path: p, maxBody: Math.min(Number(ro.maxBody) || 1e6, 30e6) });
   };
   const pr = { get: add('GET'), post: add('POST'), put: add('PUT'), del: add('DELETE'), PUBLIC };
   const rl = rateLimiter();
@@ -329,23 +359,53 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   pr.get('/api/platform/audit', 'sysadmin', (q) => pdb.all('SELECT * FROM platform_audit WHERE (? IS NULL OR tenant_code = ?) ORDER BY id DESC LIMIT 500', q.query.tenant ?? null, q.query.tenant ?? null));
 
   // Mô-đun nền tảng (thuê bao, hóa đơn...)
-  const tenants = { open, refresh, rowOf, infoOf, usageOf, withTenantDb, createTenant, createOwner, list: () => pdb.all('SELECT * FROM tenants ORDER BY id') };
-  const pctx = { pdb, fail, audit: paudit, tenants, C, T, QR, planOf, FEATURES, STATUSES, log };
+  // call(code, fn): chạy fn(services, db, e) trong ngữ cảnh khóa của phòng khám; services = ctx.services của phòng khám đó.
+  const call = (code, fn) => withTenantDb(code, (db, e) => fn(e.app.ctx.services, db, e));
+  const tenants = { open, refresh, rowOf, infoOf, usageOf, withTenantDb, call, createTenant, createOwner, list: () => pdb.all('SELECT * FROM tenants ORDER BY id') };
+  const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD };
   if (fs.existsSync(platformModulesDir)) for (const f of fs.readdirSync(platformModulesDir).filter(f => f.endsWith('.js')).sort()) {
     const m = require(path.join(platformModulesDir, f));
     try { m.migrate?.(pdb, pctx); m.routes?.(pr, pctx); } catch (e) { e.message = `[platform module ${f}] ${e.message}`; throw e; }
   }
 
   // ---------- HTTP ----------
-  const json = (res, code, obj, headers = {}) => { if (res.headersSent) return res.end(); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC, ...headers }); res.end(JSON.stringify(obj)); };
+  const json = (res, code, obj, headers = {}) => {
+    if (res.headersSent) return res.end();
+    // Kết quả dạng tệp (q.file): ics, PDF, ảnh... Mặc định tải về (attachment); inline: true để trình duyệt mở.
+    if (obj && obj.__raw) {
+      const h = { 'Content-Type': obj.type, 'Cache-Control': 'no-store', ...SEC, ...headers };
+      if (obj.filename) h['Content-Disposition'] = `${obj.inline ? 'inline' : 'attachment'}; filename="${String(obj.filename).replace(/[^\w.\-]/g, '_')}"`;
+      res.writeHead(code, h); return res.end(obj.body);
+    }
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC, ...headers }); res.end(JSON.stringify(obj));
+  };
+  // /api/patient/* thuộc nhóm phiên 'patient' (app bệnh nhân); còn lại là cổng admin hệ thống.
+  const realmOf = (p) => (p.startsWith('/api/patient/') ? 'patient' : 'admin');
   async function platformHandle(req, res, url) {
     const ip = clientIp(req); let cookie = null;
     const secure = PROD || req.headers['x-forwarded-proto'] === 'https';
-    const send = (code, obj) => json(res, code, obj, cookie === null ? {} : { 'Set-Cookie': `psid=${cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${cookie ? SESSION_HOURS * 3600 : 0}${secure ? '; Secure' : ''}` });
+    const realm = realmOf(url.pathname), R = realm === 'patient' ? realms.patient : null;
+    const cookieName = realm === 'patient' ? (R?.cookie || 'pt') : 'psid';
+    const maxAge = realm === 'patient' ? (R?.maxAgeSec || 30 * 86400) : SESSION_HOURS * 3600;
+    const send = (code, obj) => json(res, code, obj, cookie === null ? {} : { 'Set-Cookie': `${cookieName}=${cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${cookie ? maxAge : 0}${secure ? '; Secure' : ''}` });
     const route = routes.find(x => x.method === req.method && x.re.test(url.pathname));
     if (!route) return send(404, { error: 'Không có API này' });
-    if (req.method !== 'GET' && route.roles !== PUBLIC && req.headers['x-requested-with'] !== 'clinic') return send(403, { error: 'Thiếu header bảo vệ CSRF' });
-    const sid = /(?:^|;\s*)psid=([^;]+)/.exec(req.headers.cookie || '')?.[1], tokenHash = sid ? C.sha256(sid) : null;
+    // App bệnh nhân: mọi yêu cầu ghi (kể cả đăng nhập OTP) phải có header chống CSRF.
+    if (req.method !== 'GET' && (route.roles !== PUBLIC || realm === 'patient') && req.headers['x-requested-with'] !== 'clinic') return send(403, { error: 'Thiếu header bảo vệ CSRF' });
+    const sid = new RegExp(`(?:^|;\\s*)${cookieName}=([^;]+)`).exec(req.headers.cookie || '')?.[1], tokenHash = sid ? C.sha256(sid) : null;
+    const ua = String(req.headers['user-agent'] || '').slice(0, 300);
+    if (realm === 'patient') {
+      let patient = null;
+      if (tokenHash && R?.resolve) patient = R.resolve(tokenHash, { ip, ua });
+      if (route.roles !== PUBLIC && route.roles !== 'patient') return send(404, { error: 'Không có API này' });
+      if (route.roles === 'patient') {
+        if (!patient) return send(401, { error: 'Chưa đăng nhập', need_login: true });
+        const g = R?.guard ? R.guard(patient, route.path) : null;
+        if (g) return send(g.status, g.body);
+      }
+      return runPlatformRoute(req, res, url, route, send, { patient, tokenHash, ip, ua, setCookie: (t) => { cookie = t; } });
+    }
+    if (route.roles === 'patient') return send(404, { error: 'Không có API này' });
     let admin = null;
     if (tokenHash) {
       const now = new Date(), s = pdb.get('SELECT * FROM platform_sessions WHERE token_hash = ? AND expires_at > ?', tokenHash, now.toISOString());
@@ -361,14 +421,22 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
       if (require2fa() && !admin.totp_enabled && !['/api/platform/me', '/api/platform/logout', '/api/platform/password', '/api/platform/2fa/setup', '/api/platform/2fa/enable'].includes(route.path))
         return send(403, { error: 'Cần bật xác thực 2 lớp (2FA) trước', must_setup_2fa: true });
     }
-    const limit = route.roles === PUBLIC ? 32e3 : route.maxBody;
+    return runPlatformRoute(req, res, url, route, send, { admin, tokenHash, ip, ua, setCookie: (t) => { cookie = t; } });
+  }
+  // Đọc thân yêu cầu (JSON) rồi gọi handler. q = { admin | patient, body, params, query, ip, ua, headers, tokenHash, fail, setCookie, file }
+  async function runPlatformRoute(req, res, url, route, send, base) {
+    const limit = route.roles === PUBLIC ? Math.min(32e3, route.maxBody) : route.maxBody;
+    if (Number(req.headers['content-length'] || 0) > limit) return send(413, { error: 'Dữ liệu quá lớn' });
     const chunks = []; let size = 0;
     for await (const c of req) { size += c.length; if (size > limit) return send(413, { error: 'Dữ liệu quá lớn' }); chunks.push(c); }
-    let body = {}; try { const raw = Buffer.concat(chunks).toString('utf8'); body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'JSON không hợp lệ' }); }
+    const raw = Buffer.concat(chunks).toString('utf8');
+    let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'JSON không hợp lệ' }); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'Dữ liệu phải là đối tượng JSON' });
     const m = url.pathname.match(route.re), params = {};
     for (let i = 0; i < route.keys.length; i++) { try { params[route.keys[i]] = decodeURIComponent(m[i + 1]); } catch { return send(400, { error: 'Đường dẫn không hợp lệ' }); } }
-    const q = { admin, body, params, query: Object.fromEntries(url.searchParams), ip, tokenHash, fail, setCookie: (t) => { cookie = t; } };
+    const q = { admin: null, patient: null, ...base, body, rawBody: raw, params, query: Object.fromEntries(url.searchParams), fail,
+      headers: { host: req.headers.host, origin: req.headers.origin, 'x-forwarded-proto': req.headers['x-forwarded-proto'] },
+      file: (b, type, filename, o = {}) => ({ __raw: true, body: b, type, filename, inline: !!o.inline }) };
     try { send(200, await route.fn(q)); }
     catch (e) {
       if (e instanceof HttpError) return send(e.status, { ...(e.extra || {}), error: e.message });
@@ -386,8 +454,8 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const unknownRl = rateLimiter();
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname.startsWith('/api/platform/')) return platformHandle(req, res, url);
-    if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname === '/platform' ? '/platform.html' : url.pathname, res, staticDirs, req);
+    if (url.pathname.startsWith('/api/platform/') || url.pathname.startsWith('/api/patient/')) return platformHandle(req, res, url);
+    if (!url.pathname.startsWith('/api/')) return serveStatic(STATIC_ALIAS[url.pathname] || url.pathname, res, staticDirs, req);
     const ip = clientIp(req);
     if (unknownRl.count('u:' + ip) >= 30) return json(res, 429, { error: 'Thử quá nhiều lần. Thử lại sau 15 phút.' });
     const code = codeOf(req, url), e = code ? open(code) : null;

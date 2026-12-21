@@ -57,8 +57,23 @@ function make(getKey) {
   const phoneHash = (v) => { const p = normPhone(decField(v)); return p ? crypto.createHmac('sha256', getKey()).update('phone:' + p).digest('hex') : null; };
   // Băm có khóa để tìm trùng mà không lưu số gốc.
   const blindHash = (text) => text ? crypto.createHmac('sha256', getKey()).update(String(text).trim()).digest('hex') : null;
-  return { encrypt, decrypt, encField, decField, phoneHash, blindHash };
+  // Mã hóa dữ liệu NHỊ PHÂN (ảnh DICOM, PDF...) để lưu vào cột BLOB: 'B1' + iv(12) + tag(16) + bản mã. Không phình như base64.
+  function encryptBuffer(buf) {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', getKey(), iv);
+    const enc = Buffer.concat([c.update(buf), c.final()]);
+    return Buffer.concat([BUF_MAGIC, iv, c.getAuthTag(), enc]);
+  }
+  function decryptBuffer(blob) {
+    const b = Buffer.isBuffer(blob) ? blob : Buffer.from(blob);
+    if (b.length < 30 || !b.subarray(0, 2).equals(BUF_MAGIC)) throw new Error('Dữ liệu mã hóa nhị phân không hợp lệ');
+    const d = crypto.createDecipheriv('aes-256-gcm', getKey(), b.subarray(2, 14));
+    d.setAuthTag(b.subarray(14, 30));
+    return Buffer.concat([d.update(b.subarray(30)), d.final()]);
+  }
+  return { encrypt, decrypt, encField, decField, phoneHash, blindHash, encryptBuffer, decryptBuffer };
 }
+const BUF_MAGIC = Buffer.from('B1', 'latin1');
 
 // Bọc / mở khóa dữ liệu của phòng khám bằng khóa chủ.
 function wrapKey(dek, kek = defaultKey()) {

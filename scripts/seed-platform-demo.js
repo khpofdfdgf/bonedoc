@@ -5,7 +5,7 @@
 //   - Admin hệ thống: sysadmin (cổng /platform)
 //   - PK001 (phòng khám hiện có, data/clinic.db): chủ chu_pk; khu vực KV1-KV3, mỗi khu vực 1 chi nhánh,
 //     admin_kv1..3, nhân viên từng khu vực; liên khu vực mẫu 1-2 (bệnh nhân, bệnh án) và 2-3 (kho thuốc);
-//     đối tác: doitac_nhathuoc (mua thuốc), doitac_vanchuyen (vận chuyển)
+//     đối tác: doitac_nhathuoc (mua thuốc), doitac_vanchuyen (vận chuyển), doitac_cdha (chẩn đoán hình ảnh: CT, MRI)
 //   - PK002: phòng khám thứ hai (gói Chuẩn), chủ chu_pk2, để thử tách dữ liệu
 // Mật khẩu chung: Demo@12345 (đổi bằng DEMO_PASSWORD).
 const path = require('node:path');
@@ -86,7 +86,11 @@ seedClinic('PK001', (db, user) => {
   };
   user('doitac_nhathuoc', 'Nhà thuốc Minh An (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'buyer', partner_id: partnerRow('DT-NTMA', 'Nhà thuốc Minh An (mẫu)', 'Đối tác mua thuốc (mẫu)') });
   user('doitac_vanchuyen', 'Giao hàng Nhanh (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'logistics', partner_id: partnerRow('DT-GHN', 'Giao hàng Nhanh (mẫu)', 'Đối tác vận chuyển (mẫu)') });
-  out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển']);
+  // Trung tâm chẩn đoán hình ảnh: nhận ca chụp CT/MRI do phòng khám gửi, tải ảnh DICOM và kết quả đọc lên cổng đối tác.
+  const cdha = partnerRow('DT-CDHA', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'Đối tác chẩn đoán hình ảnh: CT, MRI (mẫu)');
+  if (cdha) db.run("UPDATE ph_partners SET types = 'imaging', address = COALESCE(address, '25 Lý Thường Kiệt, Hà Nội'), phone = COALESCE(phone, '0243000111') WHERE id = ?", cdha);
+  user('doitac_cdha', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'imaging', partner_id: cdha });
+  out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển'], ['PK001', 'doitac_cdha', 'Đối tác chẩn đoán hình ảnh (CT, MRI)']);
 });
 
 if (!p.tenants.rowOf('PK002')) p.createTenant({ code: 'PK002', name: 'Phòng khám Mẫu 2', plan_code: 'standard', owner_username: 'chu_pk2', owner_password: PW });

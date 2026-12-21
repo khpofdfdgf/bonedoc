@@ -2,7 +2,7 @@
 const U = require('./util');
 const { today, isDate, has } = U;
 
-const TYPES = ['insurance', 'lab', 'hospital', 'other', 'buyer', 'logistics'];   // buyer: đối tác mua thuốc (B2B); logistics: vận chuyển
+const TYPES = ['insurance', 'lab', 'hospital', 'other', 'buyer', 'logistics', 'imaging'];   // buyer: đối tác mua thuốc (B2B); logistics: vận chuyển; imaging: trung tâm CĐHA (CT, MRI...)
 
 function routes(r, ctx) {
   const { db } = ctx;
@@ -19,7 +19,7 @@ function routes(r, ctx) {
   // Danh sách rút gọn (id, tên) cho người chọn đối tác khi lập phiếu xét nghiệm/chuyển tuyến: bác sĩ, kỹ thuật viên không xem hồ sơ pháp lý đối tác.
   r.get('/api/ph/partner-options', ['doctor', 'technician', 'nurse', 'receptionist', 'manager', 'accountant'], (q) => {
     const t = String(q.query.type || '');
-    if (!['lab', 'hospital', 'insurance'].includes(t)) q.fail(400, 'type phải là lab | hospital | insurance');
+    if (!['lab', 'hospital', 'insurance', 'imaging'].includes(t)) q.fail(400, 'type phải là lab | hospital | insurance | imaging');
     return db.all('SELECT id, name, types FROM ph_partners WHERE active = 1 ORDER BY name').filter(p => p.types.split(',').includes(t)).map(p => ({ id: p.id, name: p.name }));
   });
   const cleanTypes = (q, t) => {

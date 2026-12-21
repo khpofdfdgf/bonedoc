@@ -295,7 +295,8 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     const m = url.pathname.match(route.re);
     const params = {};
     for (let i = 0; i < route.keys.length; i++) { const v = safeDecode(m[i + 1]); if (v === null) return send(400, { error: 'Đường dẫn không hợp lệ' }); params[route.keys[i]] = v; }
-    const q = { user, body, params, query: Object.fromEntries(url.searchParams), ip, db, tokenHash, legal: legal.get(), crypto: Cx, tenant,
+    // rawBody: thân yêu cầu gốc (chuỗi) để kiểm tra chữ ký webhook (Zalo...) đúng từng byte.
+    const q = { user, body, rawBody: raw, params, query: Object.fromEntries(url.searchParams), ip, db, tokenHash, legal: legal.get(), crypto: Cx, tenant,
       headers: { host: req.headers.host, origin: req.headers.origin, 'user-agent': req.headers['user-agent'], 'x-forwarded-proto': req.headers['x-forwarded-proto'] },
       audit: audit(user, ip), fail, setCookie: (t) => { cookie = t; }, checkLicense: ctx.checkLicense,
       file: (b, type, filename) => ({ __raw: true, body: b, type, filename }) };
@@ -342,7 +343,7 @@ function serveStatic(p, res, dirs, req) {
     return fs.createReadStream(file).pipe(res);
   }
   // Chưa dựng giao diện (web/dist trống): báo cách dựng thay vì trang 404 trắng.
-  if (p === '/' || p === '/index.html' || p === '/platform.html') {
+  if (p === '/' || p === '/index.html' || p === '/platform.html' || p === '/patient.html') {
     res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC });
     return res.end('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Chưa dựng giao diện</title>'
       + '<body style="font-family:system-ui,sans-serif;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">'

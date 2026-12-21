@@ -24,6 +24,8 @@ const QUEUE_CALL_ROLES = [...QUEUE_ROLES, 'technician'];   // technician: chỉ 
 const ACTIVE = ['pending', 'confirmed', 'arrived', 'in_progress'];
 const ACTIVE_SQL = ACTIVE.map(s => `'${s}'`).join(',');
 const CANCEL_REASONS = { patient_busy: 'Bệnh nhân bận', doctor_off: 'Bác sĩ nghỉ', other: 'Khác' };
+// Nguồn lịch do người bệnh tự đặt (lưu đồng ý xử lý dữ liệu, cờ vắng nhiều lần thì chờ xác nhận): online công khai, app bệnh nhân, Zalo.
+const SELF_SOURCES = new Set(['online', 'app', 'zalo']);
 const PRIORITY_REASONS = { emergency: 'Cấp cứu', pregnant: 'Phụ nữ có thai', disabled: 'Người khuyết tật', veteran: 'Người có công', vip: 'Khách VIP', on_time_appointment: 'Đặt hẹn đúng giờ', child_under_age: 'Trẻ nhỏ', elderly: 'Người cao tuổi' };
 const MERGE_FIELDS = ['full_name', 'dob', 'gender', 'phone', 'email', 'address', 'ethnicity', 'nationality', 'occupation',
   'national_id_enc', 'national_id_hash', 'insurance_no', 'insurance_from', 'insurance_to', 'insurance_place',
@@ -799,14 +801,14 @@ function routes(r, ctx) {
       const { id } = db.run(`INSERT INTO appointments(code, branch_id, service_id, patient_id, guest_name, guest_phone, guest_dob, doctor_id, room, start_at, end_at, duration_min, status, reason, notes, source, followup_id, history, created_by, consent_version, consent_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, branch, sid, b.patient_id ? Number(b.patient_id) : null, b.guest_name ?? null, b.guest_phone ?? null, b.guest_dob ?? null,
         doctorId, room, start, end, duration, b.status ?? (source === 'online' ? 'pending' : 'confirmed'), b.reason ?? null, b.notes ?? null, source, b.followup_id ?? null, hist, user?.id ?? null,
-        source === 'online' ? b.consent_version ?? null : null, source === 'online' && b.consent_version ? new Date().toISOString() : null);
+        SELF_SOURCES.has(source) ? b.consent_version ?? null : null, SELF_SOURCES.has(source) && b.consent_version ? new Date().toISOString() : null);
       const phone = b.guest_phone ?? (b.patient_id ? getPatient(Number(b.patient_id))?.phone : null);
       db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message) VALUES ('booking_confirm', ?, ?, ?, ?, ?)", id, b.patient_id ? Number(b.patient_id) : null, phone ?? null,
         db.get("SELECT value FROM settings WHERE key = 'reception.reminder_channel'")?.value ?? 'zalo', msgBooking(code, start));   // C-10: không đưa ghi chú vào tin
       // TD-22: vắng liên tiếp từ N lần thì cần đặt cọc hoặc xác nhận qua điện thoại
       const pid = b.patient_id ? Number(b.patient_id) : (b.guest_phone ? db.get('SELECT id FROM patients WHERE phone_hash = ph_hash(?) AND merged_into IS NULL AND deleted_at IS NULL', b.guest_phone)?.id : null);
       const ns = consecutiveNoShows(pid), flagged = ns >= noShowFlagAt(q);
-      if (flagged && source === 'online') db.run("UPDATE appointments SET status = 'pending' WHERE id = ?", id);
+      if (flagged && SELF_SOURCES.has(source)) db.run("UPDATE appointments SET status = 'pending' WHERE id = ?", id);
       return { id, code, start_at: start, end_at: end, room, branch_id: branch, ...(flagged ? { flag: 'phone_confirm_required', consecutive_no_shows: ns, flag_note: `Vắng ${ns} lần liên tiếp: cần đặt cọc hoặc xác nhận qua điện thoại` } : {}) };
     });
   }
@@ -968,7 +970,7 @@ function routes(r, ctx) {
         b.reason ?? appointment?.reason ?? null, b.visit_type ?? (appointment?.followup_id ? 'followup' : 'new'), payer, 'waiting', nowLocal(), q.user.id);
       db.run('INSERT INTO reception_queue(visit_id, display_no, seq, cls, priority_reason, priority_note) VALUES (?,?,?,?,?,?)', id, display, queueNo, pr.cls, pr.reason, b.priority_note ?? null);
       // nguồn đăng ký (báo cáo TD-27) và mã theo dõi hết hạn cuối ngày (TD-26)
-      db.run('INSERT INTO reception_visit_meta(visit_id, source, created_by, branch_id) VALUES (?,?,?,?)', id, source ?? (appointment ? (appointment.source === 'online' ? 'online' : 'appointment') : 'counter'), q.user.id ?? null, q.user.branch_id || 1);
+      db.run('INSERT INTO reception_visit_meta(visit_id, source, created_by, branch_id) VALUES (?,?,?,?)', id, source ?? (appointment ? (SELF_SOURCES.has(appointment.source) ? appointment.source : 'appointment') : 'counter'), q.user.id ?? null, q.user.branch_id || 1);
       const token = randomCode(16);
       db.run('INSERT INTO reception_track(token, visit_id, day) VALUES (?,?,?)', token, id, day);
       return { id, code: vcode, display_no: display, queue_no: queueNo, room: roomCode, track_token: token };
@@ -1014,10 +1016,14 @@ function routes(r, ctx) {
     db.run("UPDATE appointments SET status = 'arrived', patient_id = ?, visit_id = ?, history = ? WHERE id = ?", pid, v.id, histPush(a, q.user, 'checkin', { visit_id: v.id, via: opt.via ?? 'button' }), a.id);
     if (a.followup_id) db.run("UPDATE followups SET status = 'attended' WHERE id = ?", a.followup_id);
     q.audit('checkin', 'appointment', a.id, { visit_id: v.id, via: opt.via ?? 'button' });
+    // Lịch đặt trên app bệnh nhân: liên kết hồ sơ với tài khoản app (cách C). Lỗi ở đây không chặn check-in.
+    let appLink;
+    try { appLink = ctx.services.pa_booking?.onCheckin?.({ appointment: a, patientId: pid, visitId: v.id, user: q.user, idChecked: !!body.id_checked }); }
+    catch (e) { appLink = { linked: false, error: e.message }; }
     // TD-11: đến sớm hơn 30 phút hoặc muộn quá 15 phút: cảnh báo để lễ tân xử lý
     const earlyMin = q.legal.appointment?.early_warning_minutes ?? 30, lateMin = q.legal.appointment?.late_warning_minutes ?? 15, diff = (Date.now() - parseTs(a.start_at)) / 60000;
     const timing = diff < -earlyMin ? { timing: 'early', timing_warning: `Đến sớm ${Math.round(-diff)} phút so với giờ hẹn` } : diff > lateMin ? { timing: 'late', timing_warning: `Đến muộn ${Math.round(diff)} phút so với giờ hẹn` } : { timing: 'on_time' };
-    return { ...v, on_time: onTime, ...timing };
+    return { ...v, on_time: onTime, ...timing, ...(appLink ? { app_link: appLink } : {}) };
   }
   r.post('/api/reception/appointments/:id/checkin', RW, (q) => doCheckin(q, ownAppt(q, q.params.id), q.body));
 
@@ -1449,6 +1455,92 @@ function routes(r, ctx) {
     return rows.length;
   }
   const bgTimer = setInterval(() => { try { sweepQueueNotify(); sweepNoShow(); } catch { /* CSDL đang đóng */ } }, 30e3); bgTimer.unref?.();
+
+  // ---------- DỊCH VỤ ĐẶT LỊCH cho app bệnh nhân và Zalo (ctx.services.booking), gọi từ nền tảng hoặc module khác.
+  // Không có người dùng nhân viên: giống đặt online công khai (không lọc phạm vi khu vực).
+  // Nguồn 'app': SĐT đã xác minh bằng OTP trên nền tảng -> mặc định xác nhận ngay (trừ khi vắng nhiều lần liên tiếp).
+  // Nguồn 'zalo': chờ phòng khám xác nhận. Tin nhắn không chứa lý do khám (C-10).
+  const svcQ = (meta = {}) => ({ legal: ctx.legal.get(), user: null, ip: meta.ip ?? null, headers: {}, tenant: ctx.tenant });
+  const svcAppt = (a) => a && ({ id: a.id, code: a.code, start_at: a.start_at, end_at: a.end_at, status: a.status, source: a.source, branch_id: a.branch_id ?? 1,
+    doctor_id: a.doctor_id, doctor_name: db.get('SELECT full_name FROM users WHERE id = ?', a.doctor_id)?.full_name ?? null, room: a.room, service_id: a.service_id ?? null,
+    patient_id: a.patient_id ?? null, guest_name: a.guest_name ?? null, guest_dob: a.guest_dob ?? null, reason: a.reason ?? null, visit_id: a.visit_id ?? null,
+    followup_id: a.followup_id ?? null, cancel_reason: a.cancel_reason ?? null, late_cancel: !!a.late_cancel, created_at: a.created_at });
+  const svcFind = (code) => db.get('SELECT * FROM appointments WHERE code = ?', String(code ?? '').trim().toUpperCase());
+  ctx.services.booking = {
+    branches: () => db.all('SELECT id, name, address, phone FROM branches WHERE COALESCE(active, 1) = 1 ORDER BY id'),
+    doctors: (branchId) => db.all("SELECT id, full_name, roles, COALESCE(branch_id, 1) AS branch_id FROM users WHERE active = 1 AND kind <> 'partner'")
+      .filter(u => u.roles.split(',').includes('doctor') && (branchId == null || branchId === '' || u.branch_id === Number(branchId))).map(({ roles, ...u }) => u),
+    consent: () => { const q = svcQ(); return { version: consentVersion(q), text: q.legal.data_protection?.consent_text ?? DEFAULT_CONSENT_TEXT(clinicName()) }; },
+    // Khung giờ trống của bác sĩ trong ngày: ['YYYY-MM-DDTHH:mm', ...]
+    slots: (doctorId, date, o = {}) => {
+      const q = svcQ();
+      if (!isDate(date) || !isDoctor(doctorId)) fail(400, 'Cần bác sĩ và ngày hợp lệ');
+      const maxDays = o.max_days_ahead ?? q.legal.public_booking?.max_days_ahead ?? 60;
+      if (date > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
+      return freeSlots(q, Number(doctorId), date, Number(o.duration) || 15);
+    },
+    // b: { doctor_id, start_at, branch_id?, service_id?, reason?, full_name, phone, dob, patient_id?, consent_version }
+    // meta: { source: 'app'|'zalo', ip, auto_confirm (mặc định true với 'app'), max_days_ahead }
+    book: (b, meta = {}) => {
+      const source = meta.source === 'zalo' ? 'zalo' : 'app', q = svcQ(meta);
+      const phone = normPhone(b.phone), name = titleCase(b.full_name);
+      if (!name || !phone || !dobInfo(String(b.dob ?? ''))) fail(400, 'Cần họ tên, số điện thoại và ngày/năm sinh hợp lệ');
+      const cv = consentVersion(q);
+      if (String(b.consent_version ?? '') !== cv) fail(409, 'Nội dung đồng ý đã được cập nhật, vui lòng đọc lại và đồng ý', { consent_version: cv });
+      const le = lenErr({ full_name: b.full_name, phone: b.phone, reason: b.reason, dob: b.dob }, ['full_name', 'phone', 'reason', 'dob']);
+      if (le.length) fail(400, le.join('; '));
+      const maxOpen = q.legal.public_booking?.max_open_per_phone ?? 3;
+      const open = db.get(`SELECT COUNT(*) n FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id WHERE a.status IN ('pending','confirmed') AND a.start_at >= ? AND (a.guest_phone_hash = ph_hash(?) OR p.phone_hash = ph_hash(?))`, nowLocal(), phone, phone).n;
+      if (open >= maxOpen) fail(409, `Mỗi số điện thoại chỉ có tối đa ${maxOpen} lịch chưa khám cùng lúc`);
+      const maxDays = meta.max_days_ahead ?? q.legal.public_booking?.max_days_ahead ?? 60;
+      if (isLocal(b.start_at) && b.start_at.slice(0, 10) > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
+      const doc = db.get('SELECT COALESCE(branch_id, 1) AS branch_id FROM users WHERE id = ?', Number(b.doctor_id));
+      let branch = doc?.branch_id ?? 1;
+      if (b.branch_id != null && b.branch_id !== '') {
+        branch = Number(b.branch_id);
+        if (!db.get('SELECT 1 FROM branches WHERE id = ? AND COALESCE(active, 1) = 1', branch)) fail(400, 'Chi nhánh không tồn tại');
+        if (doc && doc.branch_id !== branch) fail(400, 'Bác sĩ không làm việc ở chi nhánh đã chọn');
+      }
+      let pid = null;
+      if (b.patient_id) { const p = resolve(getPatient(Number(b.patient_id))); if (!p) fail(400, 'Hồ sơ bệnh nhân không tồn tại'); pid = p.id; }
+      let res;
+      try {
+        res = createAppointment(q, { doctor_id: b.doctor_id, start_at: b.start_at, service_id: b.service_id ?? null, reason: b.reason ? String(b.reason).slice(0, 300) : null,
+          guest_name: name, guest_phone: phone, guest_dob: String(b.dob), patient_id: pid, duration_min: 15, consent_version: cv,
+          status: source === 'app' && meta.auto_confirm !== false ? 'confirmed' : 'pending' }, { source, user: null, branch_id: branch });
+      } catch (e) { if (e.status === 409 && !/tối đa|đồng ý/.test(e.message)) fail(409, 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác'); throw e; }
+      db.run('INSERT INTO audit_log(action, entity, entity_id, ip, detail) VALUES (?,?,?,?,?)', source + '_booking', 'appointment', String(res.id), meta.ip ?? null, JSON.stringify({ code: res.code, branch_id: branch, ...(meta.audit || {}) }));
+      return { ...svcAppt(db.get('SELECT * FROM appointments WHERE id = ?', res.id)), qr_text: 'APPT:' + res.code, qr_svg: qrOf('APPT:' + res.code, 4), flag: res.flag ?? null };
+    },
+    find: (code) => svcAppt(svcFind(code)),
+    // meta: { by: 'app'|'zalo', note, ip, audit }
+    cancel: (code, meta = {}) => {
+      const a = svcFind(code); if (!a) fail(404, 'Không tìm thấy lịch hẹn');
+      if (!['pending', 'confirmed'].includes(a.status)) fail(409, 'Không huỷ được lịch này');
+      const res = db.tx(() => cancelAppt(a, 'patient_busy', meta.note ? String(meta.note).slice(0, 200) : null, meta.by || 'app', svcQ(meta)));
+      db.run('INSERT INTO audit_log(action, entity, entity_id, ip, detail) VALUES (?,?,?,?,?)', (meta.by || 'app') + '_cancel', 'appointment', String(a.id), meta.ip ?? null, JSON.stringify(meta.audit || {}));
+      return { ok: true, late_cancel: res.late_cancel };
+    },
+    // Lịch hẹn theo SĐT (đặt bằng SĐT đó hoặc hồ sơ có SĐT đó) / theo hồ sơ. o: { from: 'YYYY-MM-DDTHH:mm' (mặc định đầu hôm nay), limit }
+    listByPhone: (phone, o = {}) => {
+      const p = normPhone(phone); if (!p) return [];
+      return db.all(`SELECT a.* FROM appointments a LEFT JOIN patients pt ON pt.id = a.patient_id WHERE (a.guest_phone_hash = ph_hash(?) OR pt.phone_hash = ph_hash(?)) AND a.start_at >= ? ORDER BY a.start_at LIMIT ?`,
+        p, p, o.from ?? today() + 'T00:00', Number(o.limit) || 50).map(svcAppt);
+    },
+    listByPatient: (patientIds, o = {}) => {
+      const ids = [...new Set([].concat(patientIds).map(Number).filter(Boolean))]; if (!ids.length) return [];
+      return db.all(`SELECT * FROM appointments WHERE patient_id IN (${ids.map(() => '?').join(',')}) AND start_at >= ? ORDER BY start_at LIMIT ?`, ...ids, o.from ?? '0000', Number(o.limit) || 100).map(svcAppt);
+    },
+    // Lượt khám hôm nay của các hồ sơ, kèm số thứ tự và vị trí trong hàng chờ.
+    queueFor: (patientIds) => {
+      const ids = new Set([].concat(patientIds).map(Number).filter(Boolean)); if (!ids.size) return [];
+      return orderedQueue(svcQ(), null, today(), { noScope: true }).filter(x => ids.has(x.patient_id)).map(x => ({
+        visit_id: x.visit_id, patient_id: x.patient_id, display_no: x.display_no, room: x.room, branch_id: x.branch_id ?? 1, status: x.status, state: x.display_state,
+        position: x.display_state === 'waiting' ? x.position : null, ahead: x.display_state === 'waiting' ? Math.max(0, x.position - 1) : null,
+        est_wait_minutes: x.display_state === 'waiting' ? x.est_wait_minutes : null, registered_at: x.registered_at,
+        track_token: db.get('SELECT token FROM reception_track WHERE visit_id = ?', x.visit_id)?.token ?? null }));
+    },
+  };
 
   rooms.routes(r, { db, fail, nowLocal });
   extras.routes(r, ctx, {
