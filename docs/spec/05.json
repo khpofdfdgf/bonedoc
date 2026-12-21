@@ -1,0 +1,1136 @@
+{
+  "module": "Nhân sự & Lương",
+  "summary": "Quản lý toàn bộ vòng đời nhân sự phòng khám: hồ sơ, chứng chỉ hành nghề, hợp đồng, cơ cấu tổ chức, xếp ca và lịch bác sĩ, chấm công đa kênh (vân tay/QR/app), nghỉ phép, tăng ca, tính lương theo kỳ gồm lương cơ bản, phụ cấp, hoa hồng theo ca khám/dịch vụ, thưởng, phạt, BHXH/BHYT/BHTN, thuế TNCN, phiếu lương, tạm ứng, báo cáo lương, cùng tuyển dụng và đào tạo cơ bản. Dữ liệu ca làm việc liên thông với module Lịch hẹn/Khám bệnh, dữ liệu doanh thu dịch vụ liên thông với module Thu ngân/Viện phí để tính hoa hồng. Các tham số pháp lý (mức đóng bảo hiểm, giảm trừ gia cảnh, biểu thuế, hệ số tăng ca, lương tối thiểu vùng) cấu hình theo hiệu lực thời gian, không hard-code.",
+  "features": [
+    {
+      "id": "NS-01",
+      "name": "Hồ sơ nhân viên",
+      "description": "Tạo, sửa, tra cứu hồ sơ nhân viên: mã NV tự sinh, họ tên, ngày sinh, giới tính, CCCD (ngày cấp, nơi cấp), mã số thuế cá nhân, mã số BHXH, địa chỉ thường trú/tạm trú, SĐT, email, ảnh, người liên hệ khẩn cấp, tài khoản ngân hàng nhận lương, trình độ học vấn, chuyên môn, ngày vào làm, trạng thái (đang làm, thử việc, nghỉ thai sản, nghỉ không lương, đã nghỉ việc). Đính kèm tệp (scan CCCD, bằng cấp, sơ yếu lý lịch, giấy khám sức khỏe). Lưu lịch sử thay đổi (ai sửa, trường nào, giá trị cũ/mới). Tìm kiếm theo mã, tên, SĐT, chức danh, phòng ban. Nhập hàng loạt từ Excel có kiểm tra trùng CCCD/MST.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo được hồ sơ với các trường bắt buộc (họ tên, ngày sinh, CCCD, ngày vào làm, chức danh); CCCD hoặc MST trùng bị chặn kèm thông báo; nhập 200 dòng Excel xử lý dưới 30 giây, trả file lỗi theo dòng; mọi chỉnh sửa có bản ghi lịch sử xem được; nhân viên chỉ xem được hồ sơ của chính mình.",
+      "status": "done",
+      "status_note": "Hồ sơ, chặn trùng CCCD/MST, lịch sử sửa, tự xem hồ sơ mình, đính kèm tệp (<=1,3 MB), nhập CSV UTF-8 có lỗi theo dòng (Excel lưu thành CSV; chưa đọc trực tiếp .xlsx)."
+    },
+    {
+      "id": "NS-02",
+      "name": "Phòng ban, chức danh và sơ đồ tổ chức",
+      "description": "Danh mục phòng ban/khoa (Khám bệnh, Cận lâm sàng, Xét nghiệm, Chẩn đoán hình ảnh, Dược, Lễ tân - Thu ngân, Hành chính - Kế toán), cấu trúc cây nhiều cấp, trưởng bộ phận. Danh mục chức danh (Bác sĩ, Điều dưỡng, Kỹ thuật viên, Dược sĩ, Lễ tân, Thu ngân, Kế toán, Quản lý) kèm nhóm chức danh chuyên môn y tế/không chuyên môn, bậc lương, mô tả công việc. Gán nhân viên vào phòng ban kiêm nhiệm nhiều nơi, có ngày hiệu lực; lịch sử điều chuyển. Hiển thị sơ đồ tổ chức dạng cây.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Thêm/sửa/ngừng sử dụng phòng ban và chức danh; không xóa được phòng ban còn nhân viên đang làm; điều chuyển lưu lịch sử với ngày hiệu lực; sơ đồ tổ chức hiển thị đúng quan hệ cha-con.",
+      "status": "done",
+      "status_note": "Phòng ban cha-con, chức danh, điều chuyển có ngày hiệu lực và lịch sử, chặn ngừng phòng còn người, sơ đồ tổ chức."
+    },
+    {
+      "id": "NS-03",
+      "name": "Quản lý chứng chỉ hành nghề và giấy phép chuyên môn",
+      "description": "Lưu chứng chỉ/giấy phép hành nghề của bác sĩ, điều dưỡng, kỹ thuật viên, dược sĩ: số giấy phép, loại, phạm vi hoạt động chuyên môn, chuyên khoa, nơi cấp, ngày cấp, ngày hết hạn (nếu có), file scan. Theo dõi yêu cầu cập nhật kiến thức y khoa liên tục (số tiết đã hoàn thành theo chu kỳ 5 năm, ngưỡng cấu hình), chứng chỉ ngắn hạn (ACLS, BLS, an toàn bức xạ, chứng chỉ hành nghề dược). Cảnh báo trước hạn theo mốc 90/60/30/7 ngày qua thông báo hệ thống và email cho nhân viên, quản lý và giám đốc. Bác sĩ có chứng chỉ hết hạn hoặc bị thu hồi tự động bị chặn xếp lịch khám và ký đơn thuốc/kết quả.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám",
+        "Bác sĩ",
+        "Điều dưỡng"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Mỗi nhân viên có nhiều chứng chỉ; cảnh báo gửi đúng mốc ngày; chứng chỉ quá hạn chuyển trạng thái Hết hạn và nhân viên không được chọn trong lịch khám/ký đơn; có báo cáo danh sách chứng chỉ sắp hết hạn trong N ngày xuất Excel.",
+      "status": "done",
+      "status_note": "Nhiều chứng chỉ, mốc 90/60/30/7 ghi một lần mỗi mốc, hết hạn chặn xếp lịch/ca CLS, xuất CSV; chưa đẩy thông báo ra kênh ngoài."
+    },
+    {
+      "id": "NS-04",
+      "name": "Quản lý hợp đồng lao động",
+      "description": "Tạo hợp đồng theo loại: thử việc, xác định thời hạn, không xác định thời hạn, cộng tác viên/hợp đồng dịch vụ (bác sĩ cộng tác, thỏa thuận chia doanh thu), bán thời gian. Thông tin: số hợp đồng, ngày hiệu lực/hết hạn, chức danh, lương cơ bản, lương đóng BHXH, phụ cấp, địa điểm làm việc, thời gian thử việc. Phụ lục hợp đồng khi điều chỉnh lương/chức danh. Sinh văn bản từ mẫu (Word/PDF) có điền dữ liệu. Cảnh báo hợp đồng sắp hết hạn (30/15 ngày) và nhắc ký tiếp, kiểm tra quy tắc tối đa 2 lần hợp đồng xác định thời hạn. Chấm dứt hợp đồng ghi lý do, ngày, trợ cấp thôi việc ước tính.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo hợp đồng sinh file PDF đúng mẫu; phụ lục thay đổi lương cập nhật lương hiệu lực từ ngày chỉ định mà không sửa kỳ lương đã khóa; cảnh báo hết hạn hoạt động; hệ thống cảnh báo khi ký hợp đồng xác định thời hạn lần thứ 3.",
+      "status": "partial",
+      "status_note": "Hợp đồng, phụ lục, in HTML, nhân viên tải hợp đồng của mình; chưa có bộ sinh PDF; mẫu cần pháp chế duyệt."
+    },
+    {
+      "id": "NS-05",
+      "name": "Cấu hình ca làm việc",
+      "description": "Định nghĩa ca làm việc: tên ca (sáng, chiều, tối, ca gãy, trực đêm), giờ bắt đầu/kết thúc, thời gian nghỉ giữa ca, ngưỡng đi trễ/về sớm cho phép, ca qua đêm, hệ số ca (ca đêm, ca lễ), nhóm chức danh áp dụng. Lịch làm việc chuẩn của phòng khám theo ngày trong tuần, ngày lễ do phòng khám cấu hình, ngày nghỉ bù.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Tạo được ca qua đêm (22:00-06:00) tính đúng ngày công; cấu hình ngưỡng trễ 5 phút áp dụng cho chấm công; danh mục ngày lễ được dùng khi tính tăng ca.",
+      "status": "done",
+      "status_note": "Ca mẫu kể cả qua đêm, ngưỡng trễ cấu hình (mặc định 5 phút, khóa hr.late_grace_min), danh mục ngày lễ dùng cho hệ số tăng ca."
+    },
+    {
+      "id": "NS-06",
+      "name": "Xếp ca nhân viên",
+      "description": "Lập bảng phân ca tuần/tháng dạng lưới lịch (kéo-thả) cho nhân viên theo phòng ban; sao chép ca từ tuần/tháng trước; mẫu ca xoay vòng; kiểm tra xung đột (trùng ca, vượt 48 giờ/tuần, thiếu nghỉ 12 giờ giữa 2 ca, nhân viên đang nghỉ phép); kiểm tra định mức tối thiểu số người mỗi vị trí (ví dụ tối thiểu 1 lễ tân, 1 điều dưỡng mỗi ca). Xuất bản lịch, gửi thông báo cho nhân viên; đổi ca/nhờ trực thay giữa hai nhân viên cần quản lý duyệt.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Trưởng bộ phận",
+        "Nhân viên"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Xếp 30 nhân viên cho 1 tháng trong dưới 5 phút bằng sao chép + chỉnh sửa; xung đột hiển thị cảnh báo đỏ trước khi xuất bản; sau xuất bản nhân viên thấy ca trên app; đổi ca được duyệt thì lịch và bảng công cập nhật.",
+      "status": "done",
+      "status_note": "Xếp hàng loạt/sao chép, xung đột chặn xuất bản; ca liên khu vực chỉ khi khu vực liên kết phần staff (không bắc cầu); vai trò Giao hàng được xếp ca."
+    },
+    {
+      "id": "NS-07",
+      "name": "Lịch làm việc bác sĩ theo phòng khám/chuyên khoa",
+      "description": "Thiết lập lịch khám cố định và linh hoạt cho từng bác sĩ: ngày, khung giờ, phòng khám, chuyên khoa, loại khám (khám thường, theo yêu cầu, tư vấn từ xa), thời lượng mỗi lượt, số lượt tối đa mỗi khung, nghỉ đột xuất/hội chẩn. Khi bác sĩ xin nghỉ hoặc đổi lịch, hệ thống liệt kê lịch hẹn bị ảnh hưởng để lễ tân đổi bác sĩ hoặc dời lịch và gửi tin nhắn cho bệnh nhân. Lịch này là nguồn cho module đặt lịch hẹn; chỉ hiển thị bác sĩ có chứng chỉ còn hiệu lực.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Lễ tân",
+        "Bác sĩ",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Lịch bác sĩ tạo xong xuất hiện ngay khi đặt hẹn; không đặt được ngoài khung giờ hoặc vượt số lượt; chặn lưu lịch trùng phòng/trùng giờ của cùng bác sĩ; thay đổi lịch có lịch hẹn bị ảnh hưởng thì liệt kê đủ danh sách.",
+      "status": "done",
+      "status_note": "Lịch bác sĩ là nguồn đặt hẹn: đăng ký ctx.services.hrSchedule.canBook(doctorId, startAt) trả {ok, reason} theo ca, nghỉ phép, chứng chỉ, ngày nghỉ việc."
+    },
+    {
+      "id": "NS-08",
+      "name": "Chấm công bằng máy vân tay/khuôn mặt",
+      "description": "Kết nối máy chấm công vân tay/khuôn mặt qua giao thức của hãng (ZKTeco, Ronald Jack, Hikvision) hoặc file xuất; đồng bộ log tự động theo chu kỳ 5 phút; ánh xạ mã chấm công với nhân viên; đăng ký vân tay/khuôn mặt từ phần mềm; xử lý log trùng, thiếu giờ vào/ra; hỗ trợ nhiều máy tại nhiều chi nhánh.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Log mới từ máy hiển thị trên hệ thống trong tối đa 5 phút; log trùng trong 1 phút được loại; mất kết nối máy được cảnh báo và đồng bộ bù khi có lại; mỗi log lưu thiết bị, thời điểm, nhân viên.",
+      "status": "partial",
+      "status_note": "Đồng bộ log (mock): loại log trùng 1 phút, đồng bộ bù, cảnh báo mất kết nối, lưu thiết bị/giờ/nhân viên. Kết nối máy thật cần đăng ký nhà cung cấp máy (ZKTeco, Hikvision...)."
+    },
+    {
+      "id": "NS-09",
+      "name": "Chấm công bằng QR và ứng dụng di động",
+      "description": "Nhân viên chấm công bằng app di động hoặc quét mã QR động hiển thị tại quầy (đổi mã mỗi 30-60 giây để chống chia sẻ ảnh). Ràng buộc vị trí GPS trong bán kính cấu hình quanh phòng khám/chi nhánh, ràng buộc thiết bị đã đăng ký, tùy chọn chụp ảnh khuôn mặt. Hỗ trợ chấm công ngoài phòng khám (khám tại nhà, đi hội thảo) cần gửi đề nghị được duyệt.",
+      "roles": [
+        "Nhân viên",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Chấm công ngoài bán kính hoặc từ thiết bị chưa đăng ký bị từ chối hoặc gắn cờ chờ duyệt; QR cũ quá hạn không hợp lệ; chấm công hợp lệ ghi thời gian theo giờ máy chủ, không theo giờ thiết bị.",
+      "status": "partial",
+      "status_note": "QR xoay vòng có hạn, kiểm tra thiết bị đăng ký và bán kính, gắn cờ chờ duyệt, giờ máy chủ. Ứng dụng di động riêng chưa làm, dùng trang web trên điện thoại."
+    },
+    {
+      "id": "NS-10",
+      "name": "Tổng hợp bảng công và điều chỉnh công",
+      "description": "Tổng hợp tự động từ log chấm công + ca đã xếp thành bảng công tháng: ngày công thực tế, đi trễ, về sớm, vắng không phép, giờ làm thêm, nghỉ phép, nghỉ lễ. Hiển thị bất thường (thiếu giờ vào/ra, trùng ca) để quản lý xử lý. Nhân viên gửi đơn giải trình/bổ sung công; quản lý duyệt; mọi điều chỉnh thủ công ghi lý do và người sửa. Khóa bảng công theo kỳ và chỉ mở khóa bởi người có quyền, ghi nhật ký.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Trưởng bộ phận",
+        "Nhân viên"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Bảng công tháng cho 50 nhân viên tạo dưới 1 phút; các dòng bất thường được tô màu và lọc được; điều chỉnh có lưu lịch sử; bảng công đã khóa không cho sửa nếu chưa mở khóa.",
+      "status": "done",
+      "status_note": "Bảng công tháng, dòng bất thường lọc được, điều chỉnh có lịch sử, khóa/mở khóa có lý do, xuất CSV."
+    },
+    {
+      "id": "NS-11",
+      "name": "Quản lý nghỉ phép",
+      "description": "Loại nghỉ: phép năm (12 ngày, cộng thêm theo thâm niên 5 năm/1 ngày, cấu hình), nghỉ ốm hưởng BHXH, thai sản, nghỉ cưới, tang, nghỉ không lương, nghỉ bù. Tính quỹ phép, chuyển phép tồn có hạn sử dụng cấu hình, tính phép theo tháng vào làm. Nhân viên gửi đơn trên app/web; luồng duyệt 2 cấp (trưởng bộ phận, nhân sự); kiểm tra tác động đến lịch khám của bác sĩ và cảnh báo lịch hẹn bị ảnh hưởng. Lịch nghỉ tổng hợp của phòng ban. Nghỉ ốm/thai sản đính kèm giấy chứng nhận để phục vụ hồ sơ BHXH.",
+      "roles": [
+        "Nhân viên",
+        "Trưởng bộ phận",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Số phép còn lại cập nhật sau duyệt; đơn vượt quỹ phép bị cảnh báo hoặc chuyển nghỉ không lương theo cấu hình; đơn nghỉ của bác sĩ trùng lịch hẹn hiển thị danh sách bệnh nhân bị ảnh hưởng; nghỉ đã duyệt phản ánh tự động vào bảng công.",
+      "status": "done",
+      "status_note": "Quỹ phép theo thâm niên, vượt quỹ thì chặn hoặc chuyển nghỉ không lương (khóa hr.leave_overflow), liệt kê lịch hẹn bị ảnh hưởng, nghỉ duyệt tự vào bảng công, hủy đơn trả lại quỹ."
+    },
+    {
+      "id": "NS-12",
+      "name": "Quản lý tăng ca và trực",
+      "description": "Đăng ký tăng ca trước (ngày, giờ, lý do) và duyệt; ghi nhận giờ tăng ca thực tế từ chấm công; phân loại ngày thường (hệ số 150%), ngày nghỉ hàng tuần (200%), ngày lễ/Tết (300%), làm đêm (cộng thêm tối thiểu 30%, làm thêm đêm cộng 20% theo quy định); giới hạn 40 giờ/tháng và 300 giờ/năm với cảnh báo khi gần ngưỡng. Hỗ trợ trực đêm/trực cấp cứu với phụ cấp trực cố định hoặc theo giờ. Cho phép chọn quy đổi sang nghỉ bù thay vì tiền.",
+      "roles": [
+        "Nhân viên",
+        "Trưởng bộ phận",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Tăng ca chỉ được tính khi có đề nghị đã duyệt; hệ số theo loại ngày áp dụng đúng; cảnh báo khi tổng giờ tháng vượt 90% ngưỡng; chuyển nghỉ bù cộng vào quỹ nghỉ bù và không tính tiền.",
+      "status": "done",
+      "status_note": "Chỉ tính khi đã duyệt và có đồng ý, hệ số theo loại ngày và ngày lễ, cảnh báo 90%, nghỉ bù cộng quỹ không tính tiền, phụ cấp ban đêm 20% (khóa overtime.night_extra_ot_pct, cần kế toán xác nhận cách nhân hệ số)."
+    },
+    {
+      "id": "NS-13",
+      "name": "Cấu trúc lương và thành phần lương",
+      "description": "Cấu hình danh mục thành phần lương: lương cơ bản, lương đóng BHXH, phụ cấp chức vụ, phụ cấp chuyên môn/trách nhiệm, phụ cấp ăn trưa, đi lại, điện thoại, phụ cấp độc hại, thưởng, phạt, hoa hồng. Mỗi thành phần có thuộc tính: chịu thuế/miễn thuế (phụ cấp ăn trưa miễn thuế đến mức quy định), tính BHXH hay không, công thức hoặc số tiền cố định, tính theo ngày công hay cả tháng. Khai báo thang bảng lương theo chức danh và bậc. Gán cấu trúc lương cho từng nhân viên với ngày hiệu lực và lưu lịch sử điều chỉnh.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Kế toán",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Thêm thành phần lương mới không cần sửa mã; thay đổi lương có ngày hiệu lực giữa kỳ tính đúng theo tỷ lệ ngày; lịch sử điều chỉnh xem được; chỉ vai trò được cấp quyền mới xem được mức lương.",
+      "status": "done",
+      "status_note": "Thành phần lương cấu hình không cần sửa mã, gán theo ngày hiệu lực, đổi lương giữa kỳ tính theo tỷ lệ ngày, lịch sử xem được, chỉ người có quyền hr.salary.view thấy lương."
+    },
+    {
+      "id": "NS-14",
+      "name": "Quy tắc hoa hồng theo ca khám và dịch vụ",
+      "description": "Thiết lập quy tắc hoa hồng cho bác sĩ/kỹ thuật viên/điều dưỡng/tư vấn: theo mỗi ca khám (số tiền cố định hoặc theo bậc số ca), theo % doanh thu dịch vụ/thủ thuật/xét nghiệm/chẩn đoán hình ảnh do người đó thực hiện hoặc chỉ định, theo nhóm dịch vụ, theo bậc doanh thu lũy tiến, chia hoa hồng giữa nhiều người tham gia (bác sĩ chính, phụ mổ, điều dưỡng). Lấy dữ liệu từ hóa đơn đã thanh toán của module Thu ngân; trừ ngược khi hoàn tiền/hủy dịch vụ; không tính cho dịch vụ miễn phí hoặc bảo hiểm theo cấu hình; loại trừ chi phí thuốc/vật tư theo cấu hình. Báo cáo chi tiết hoa hồng cho từng người, truy vết đến từng hóa đơn/ca khám.",
+      "roles": [
+        "Kế toán",
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Với bộ dữ liệu mẫu, hoa hồng tính đúng theo từng loại quy tắc (cố định, %, lũy tiến, chia nhiều người); hóa đơn hoàn tiền trong kỳ trừ ngược hoa hồng; bấm vào số hoa hồng xem được danh sách hóa đơn gốc; kết quả khớp tay kế toán sai số 0 đồng.",
+      "status": "done",
+      "status_note": "Hoa hồng cố định, %, lũy tiến, chia nhiều người, trừ ngược hoàn tiền trong kỳ, bấm số xem dòng và hóa đơn gốc; cách tính lũy tiến (theo tổng kỳ) cần kế toán xác nhận."
+    },
+    {
+      "id": "NS-15",
+      "name": "Thưởng, phạt và khoản điều chỉnh",
+      "description": "Ghi nhận thưởng (KPI, doanh số, chuyên cần, lễ Tết, tháng 13) và phạt (đi trễ tự động theo quy tắc, vi phạm quy chế, sai sót chuyên môn) với lý do, ngày áp dụng, tệp đính kèm; quy tắc phạt tự động theo số lần/phút đi trễ; khoản khác (truy lĩnh, truy thu, trừ đồ dùng). Quy trình duyệt trước khi đưa vào kỳ lương. Đánh dấu khoản chịu thuế hay không.",
+      "roles": [
+        "Trưởng bộ phận",
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Khoản thưởng/phạt chỉ vào kỳ lương khi đã duyệt; phạt đi trễ tự động tính đúng theo quy tắc cấu hình; có thể thu hồi khoản chưa chốt kỳ; mọi khoản hiển thị rõ trên phiếu lương.",
+      "status": "done",
+      "status_note": "Thưởng/phạt chờ duyệt (người duyệt khác người lập, quyền hr.adjust.approve), thu hồi trước khi chốt, phạt đi trễ tự động theo quy tắc, hiện rõ trên phiếu lương."
+    },
+    {
+      "id": "NS-16",
+      "name": "Tạm ứng lương",
+      "description": "Nhân viên gửi yêu cầu tạm ứng trên app; giới hạn theo tỷ lệ lương đã làm (cấu hình, ví dụ 50%) và số lần tối đa/tháng; duyệt 2 cấp; kế toán chi tiền và ghi nhận phiếu chi; tự động khấu trừ vào kỳ lương gần nhất hoặc chia nhiều kỳ; theo dõi dư nợ tạm ứng, nhắc khi nhân viên nghỉ việc còn nợ.",
+      "roles": [
+        "Nhân viên",
+        "Kế toán",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Yêu cầu vượt hạn mức bị từ chối; sau duyệt và chi, số dư tạm ứng hiển thị; kỳ lương tự động trừ đúng số; khi chốt nghỉ việc, số nợ còn lại được khấu trừ vào lương cuối.",
+      "status": "done",
+      "status_note": "Hạn mức (mặc định 50% lương, khóa hr.advance_max_pct), duyệt rồi chi, số dư, kỳ lương tự trừ theo số kỳ, lương cuối trừ hết nợ."
+    },
+    {
+      "id": "NS-17",
+      "name": "Bảo hiểm xã hội, y tế, thất nghiệp",
+      "description": "Quản lý tham gia BHXH/BHYT/BHTN/BH tai nạn lao động: mức lương đóng, tỷ lệ người lao động (BHXH 8%, BHYT 1,5%, BHTN 1%) và người sử dụng lao động (BHXH 17,5%, BHYT 3%, BHTN 1%, TNLĐ-BNN 0,5%) cấu hình theo hiệu lực thời gian; trần đóng BHXH/BHYT (20 lần lương cơ sở) và BHTN (20 lần lương tối thiểu vùng) và sàn đóng theo lương tối thiểu vùng; trường hợp không đóng (thử việc, nghỉ không lương trên 14 ngày, thai sản hưởng chế độ). Lập danh sách tăng/giảm lao động, điều chỉnh mức đóng, xuất mẫu biểu kê khai để nộp qua cổng BHXH điện tử, báo cáo công nợ BHXH hàng tháng. Theo dõi hồ sơ chế độ ốm đau, thai sản, dưỡng sức.",
+      "roles": [
+        "Kế toán",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Số tiền bảo hiểm của nhân viên tính đúng theo tỷ lệ và trần/sàn tại thời điểm kỳ lương; thay đổi chính sách có ngày hiệu lực không làm sai kỳ cũ; xuất được danh sách tăng/giảm và bảng kê đóng theo tháng dạng Excel khớp tổng với bảng lương.",
+      "status": "done",
+      "status_note": "Bảo hiểm theo ngày kỳ lương, bảng kê đóng và danh sách tăng/giảm xuất CSV khớp tổng bảng lương."
+    },
+    {
+      "id": "NS-18",
+      "name": "Thuế thu nhập cá nhân",
+      "description": "Tính thuế TNCN hàng tháng theo biểu lũy tiến từng phần (tham số biểu thuế cấu hình theo hiệu lực để cập nhật khi luật thay đổi) với nhân viên cư trú ký hợp đồng từ 3 tháng, và khấu trừ 10% với hợp đồng dưới 3 tháng/cộng tác viên không cư trú theo quy định. Giảm trừ bản thân và người phụ thuộc (mức giảm trừ cấu hình), đăng ký người phụ thuộc kèm MST/CCCD và thời gian giảm trừ. Thu nhập chịu thuế trừ khoản miễn thuế, bảo hiểm bắt buộc. Quyết toán thuế năm: tổng hợp thu nhập, tính chênh lệch phải nộp/hoàn, xuất chứng từ khấu trừ thuế và dữ liệu mẫu 05/QTT-TNCN, 02/KK-TNCN dạng Excel/XML. Hỗ trợ nhân viên ủy quyền quyết toán.",
+      "roles": [
+        "Kế toán",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Với 10 ca kiểm thử (có/không người phụ thuộc, thu nhập thấp dưới ngưỡng, vượt nhiều bậc, cộng tác viên 10%), thuế tính đúng từng đồng; người phụ thuộc hết hạn giảm trừ tự ngừng tính; xuất được bảng tổng hợp quyết toán năm theo từng nhân viên.",
+      "status": "partial",
+      "status_note": "Thuế lũy tiến/10%/không cư trú theo q.legal tại ngày kỳ; 11 ca kiểm thử đúng từng đồng; người phụ thuộc cần MST/CCCD và hết hạn tự ngừng; ủy quyền quyết toán; quyết toán năm CSV và XML mô phỏng 05/QTT, chứng từ khấu trừ. Còn: kế toán xác nhận và đối chiếu lược đồ XML/HTKK của cơ quan thuế trước khi nộp."
+    },
+    {
+      "id": "NS-19",
+      "name": "Kỳ lương và tính lương",
+      "description": "Tạo kỳ lương (tháng/nửa tháng/tuần), phạm vi phòng ban hoặc toàn bộ. Quy trình: chốt bảng công, nhập khoản thưởng/phạt đã duyệt, kéo hoa hồng, tính lương (lương theo ngày công thực tế/ngày công chuẩn, lương theo giờ cho bán thời gian, phụ cấp, tăng ca, trừ BHXH, tính thuế TNCN, trừ tạm ứng) và ra thực lĩnh. Chạy thử (bản nháp) nhiều lần, so sánh chênh lệch với kỳ trước và cảnh báo biến động lớn. Duyệt kỳ lương 2 cấp (kế toán, giám đốc), sau duyệt khóa không chỉnh sửa; điều chỉnh sai sót qua khoản truy lĩnh/truy thu ở kỳ sau. Xuất file chuyển khoản ngân hàng theo mẫu (Vietcombank, BIDV, Techcombank...) và bút toán hạch toán sang module Kế toán.",
+      "roles": [
+        "Kế toán",
+        "Giám đốc phòng khám",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Tính 100 nhân viên dưới 2 phút; chạy lại bản nháp cho kết quả như nhau với cùng dữ liệu; kỳ đã khóa không sửa được và ghi nhật ký người duyệt; file chuyển khoản tổng tiền khớp tổng thực lĩnh; cảnh báo nhân viên có thực lĩnh âm hoặc lệch trên 30% so với kỳ trước.",
+      "status": "partial",
+      "status_note": "Duyệt hai cấp (người lập/duyệt cấp 1 không chốt, tắt được), khóa kỳ bằng trigger, tính 100 NV có test thời gian, cùng kết quả khi tính lại, file chuyển lương Vietcombank/BIDV/Techcombank khớp tổng thực lĩnh, cảnh báo âm/lệch 30%, lọc khu vực. Còn: mẫu file ngân hàng là mock, cần đối chiếu mẫu hiện hành."
+    },
+    {
+      "id": "NS-20",
+      "name": "Phiếu lương điện tử",
+      "description": "Sinh phiếu lương chi tiết cho từng nhân viên: ngày công, các khoản thu nhập, hoa hồng chi tiết theo ca/dịch vụ, tăng ca, thưởng/phạt, bảo hiểm, thuế, tạm ứng, thực lĩnh. Gửi qua app/email dạng PDF có mật khẩu (CCCD hoặc mã đặt), nhân viên xem lịch sử các kỳ. Nhân viên gửi khiếu nại số liệu trên phiếu để kế toán xử lý và phản hồi. Chỉ gửi sau khi kỳ lương được duyệt.",
+      "roles": [
+        "Nhân viên",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Phiếu lương không gửi khi kỳ chưa duyệt; nhân viên chỉ xem được phiếu của mình; PDF mở được bằng mật khẩu; khiếu nại ghi nhận và có trạng thái xử lý; tổng các dòng trên phiếu khớp bảng lương.",
+      "status": "partial",
+      "status_note": "Dòng phiếu khớp thực lĩnh, chỉ gửi sau khi chốt (kênh app chạy, email mock), tệp HTML mã hóa AES-256-GCM mở bằng mật khẩu (mặc định 6 số cuối CCCD), khiếu nại có trạng thái và hạn. Còn: chưa có PDF đặt mật khẩu và email thật (cần dịch vụ gửi thư)."
+    },
+    {
+      "id": "NS-21",
+      "name": "Báo cáo nhân sự và lương",
+      "description": "Báo cáo: bảng lương tổng hợp/chi tiết theo kỳ, phòng ban, chức danh; chi phí lương trên doanh thu; hoa hồng theo bác sĩ/dịch vụ; bảng chấm công, đi trễ/về sớm, nghỉ phép; tăng ca; biến động nhân sự (vào/ra, tỷ lệ nghỉ việc); danh sách chứng chỉ/hợp đồng sắp hết hạn; báo cáo BHXH và thuế TNCN; số dư tạm ứng; cơ cấu nhân sự theo độ tuổi, trình độ. Lọc theo thời gian, chi nhánh; xuất Excel/PDF; phân quyền để lương chỉ hiển thị cho vai trò được cấp.",
+      "roles": [
+        "Giám đốc phòng khám",
+        "Kế toán",
+        "Quản lý nhân sự"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Tổng trên báo cáo lương khớp với các bảng lương đã duyệt; mỗi báo cáo lọc được theo kỳ/phòng ban và xuất được Excel; người không có quyền không thấy cột lương.",
+      "status": "done",
+      "status_note": "10 loại báo cáo (lương tổng hợp theo phòng ban/chức danh/chi nhánh/NV, chi phí lương trên doanh thu, hoa hồng, chấm công, tăng ca, biến động, sắp hết hạn, BH-thuế, tạm ứng, cơ cấu), lọc kỳ/phòng ban/khu vực, xuất CSV, chỉ lấy kỳ đã chốt, ẩn báo cáo lương khi thiếu quyền. Excel dùng CSV mở bằng Excel; PDF in từ trình duyệt."
+    },
+    {
+      "id": "NS-22",
+      "name": "Tuyển dụng",
+      "description": "Quản lý nhu cầu tuyển dụng (vị trí, số lượng, yêu cầu chứng chỉ, mức lương dự kiến, hạn tuyển), tin tuyển dụng, kho hồ sơ ứng viên (tải CV, nguồn ứng viên), kanban quy trình: mới, sàng lọc, phỏng vấn, đề nghị, nhận việc, từ chối; lên lịch phỏng vấn và nhắc người phỏng vấn, ghi điểm đánh giá, ghi chú; kiểm tra chứng chỉ hành nghề của ứng viên y tế. Khi ứng viên nhận việc, chuyển một chạm thành hồ sơ nhân viên và hợp đồng thử việc. Chặn trùng ứng viên theo SĐT/email.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Trưởng bộ phận"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Ứng viên di chuyển qua các bước và lưu lịch sử; chuyển thành nhân viên tự điền thông tin đã có; ứng viên trùng SĐT được cảnh báo; có báo cáo số ứng viên theo nguồn và theo vị trí.",
+      "status": "done",
+      "status_note": "Nhu cầu tuyển, kanban 6 bước có lịch sử, chặn trùng SĐT/email, lịch phỏng vấn kèm thông báo, điểm đánh giá, kiểm tra chứng chỉ ứng viên y tế, chuyển thành nhân viên + hợp đồng thử việc, báo cáo theo nguồn/vị trí."
+    },
+    {
+      "id": "NS-23",
+      "name": "Đào tạo và cập nhật kiến thức",
+      "description": "Danh mục khóa đào tạo (nội bộ, bên ngoài, CME y khoa, an toàn kiểm soát nhiễm khuẩn, PCCC, an toàn bức xạ); lập kế hoạch đào tạo, đăng ký, điểm danh, điểm kiểm tra, chứng nhận; gắn số tiết CME vào hồ sơ chứng chỉ của bác sĩ/điều dưỡng; yêu cầu đào tạo bắt buộc theo chức danh và nhắc nhân viên chưa hoàn thành; chi phí đào tạo và cam kết gắn bó nếu có. Lịch sử đào tạo trong hồ sơ nhân viên.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Trưởng bộ phận",
+        "Nhân viên"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Điểm danh khóa đào tạo cập nhật số tiết CME của nhân viên; danh sách nhân viên chưa hoàn thành khóa bắt buộc lọc được; chứng nhận đính kèm trong hồ sơ.",
+      "status": "done",
+      "status_note": "Danh mục khóa (CME, KSNK, PCCC, bức xạ...), đăng ký, điểm danh cộng tiết CME, khóa bắt buộc theo chức danh + nhắc, chứng nhận đính kèm (mã hóa), chi phí và cam kết gắn bó."
+    },
+    {
+      "id": "NS-24",
+      "name": "Cổng nhân viên tự phục vụ",
+      "description": "Giao diện web/app cho nhân viên: xem hồ sơ và cập nhật thông tin cá nhân (cần duyệt với trường nhạy cảm), xem lịch ca, đổi ca, chấm công, xem bảng công, gửi đơn nghỉ phép/tăng ca/tạm ứng/giải trình, xem phiếu lương và quỹ phép, tải hợp đồng, nhận thông báo đẩy.",
+      "roles": [
+        "Nhân viên"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Nhân viên thực hiện được các thao tác trên app mà không cần nhân sự nhập hộ; dữ liệu của người khác không truy cập được; thông báo đẩy đến trong 1 phút sau khi đơn được duyệt hoặc từ chối.",
+      "status": "partial",
+      "status_note": "Cổng tự phục vụ: hồ sơ, đổi thông tin (nhạy cảm cần duyệt), ca, chấm công, nghỉ/tăng ca/tạm ứng, phiếu lương, hợp đồng, thông báo trong hệ thống (tự làm mới 30 giây). Còn: chưa có ứng dụng di động và thông báo đẩy ngoài trình duyệt."
+    },
+    {
+      "id": "NS-25",
+      "name": "Nghỉ việc và bàn giao",
+      "description": "Quy trình nghỉ việc: nhận đơn, báo trước theo quy định, danh mục bàn giao (tài sản, tài khoản hệ thống, thẻ ra vào, hồ sơ bệnh án đang phụ trách), thu hồi quyền truy cập, chốt công và lương cuối kỳ (phép năm chưa nghỉ, trợ cấp thôi việc nếu có, khấu trừ tạm ứng), chốt sổ BHXH, cấp giấy xác nhận làm việc và chứng từ khấu trừ thuế. Tự khóa tài khoản đăng nhập và gỡ khỏi lịch khám từ ngày nghỉ.",
+      "roles": [
+        "Quản lý nhân sự",
+        "Kế toán",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Ngày nghỉ có hiệu lực thì tài khoản bị khóa và lịch hẹn tương lai của bác sĩ được liệt kê để chuyển; lương cuối kỳ gồm đủ khoản tính đúng; danh mục bàn giao hoàn tất mới cho chuyển trạng thái Đã nghỉ việc.",
+      "status": "done",
+      "status_note": "Hồ sơ nghỉ việc với danh mục bàn giao, kiểm tra báo trước, chặn chuyển Đã nghỉ việc khi chưa bàn giao, khóa tài khoản và hủy ca từ ngày nghỉ, liệt kê lịch hẹn cần chuyển, quyết toán phép năm/trợ cấp thành khoản chờ duyệt, giấy xác nhận làm việc. Trợ cấp thôi việc cần kế toán/pháp chế xác nhận."
+    },
+    {
+      "id": "NS-26",
+      "name": "Phân quyền, bảo mật và nhật ký dữ liệu nhân sự",
+      "description": "Phân quyền theo vai trò và theo phạm vi dữ liệu (chi nhánh, phòng ban, bản thân) cho từng chức năng; lương và hồ sơ cá nhân là dữ liệu nhạy cảm chỉ cấp cho vai trò chỉ định; che số CCCD, tài khoản ngân hàng, lương khi không có quyền; nhật ký truy cập và chỉnh sửa (xem/sửa lương, xuất báo cáo); mã hóa dữ liệu nhạy cảm; tuân thủ quy định bảo vệ dữ liệu cá nhân (đồng ý thu thập, quyền yêu cầu xóa/chỉnh sửa, thời hạn lưu trữ).",
+      "roles": [
+        "Quản trị hệ thống",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Người dùng ngoài quyền không thấy cột lương hoặc truy cập API lương (trả 403); mọi lần xem/sửa/xuất dữ liệu lương có nhật ký với người, thời gian, IP; nhật ký không thể sửa/xóa từ giao diện.",
+      "status": "done",
+      "status_note": "Phân quyền hr.* + phạm vi khu vực phần staff (danh sách, mở bản ghi, kỳ lương lọc theo khu vực), ẩn lương, nhật ký, CCCD che."
+    },
+    {
+      "id": "NS-27",
+      "name": "Tích hợp với module khác và hạch toán",
+      "description": "Đồng bộ danh sách bác sĩ/nhân viên cho module Lịch hẹn, Khám bệnh, Đơn thuốc, Thu ngân (người thực hiện, người chỉ định); nhận dữ liệu doanh thu/hoàn tiền để tính hoa hồng; đẩy bút toán lương, bảo hiểm, thuế, tạm ứng sang module Kế toán; chia chi phí theo phòng ban/chi nhánh; tích hợp tài khoản ngân hàng để xuất lệnh chi lương hàng loạt.",
+      "roles": [
+        "Quản trị hệ thống",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 7,
+      "acceptance": "Bút toán lương sinh ra đúng định khoản và cân bằng nợ/có; thay đổi trạng thái nhân viên (nghỉ việc, hết chứng chỉ) phản ánh sang module khác trong 1 phút; mọi lỗi tích hợp có log và hàng đợi gửi lại.",
+      "status": "partial",
+      "status_note": "Bút toán lương cân Nợ/Có theo bộ phận/chi nhánh, hàng đợi tích hợp có log lỗi và gửi lại, ctx.services.hrSchedule/hrStaff/hrEvents cho module khác. Còn: chưa có dịch vụ kế toán nhận bút toán (ctx.services.accounting.postJournal) và API ngân hàng thật."
+    },
+    {
+      "id": "NS-28",
+      "name": "Đánh giá hiệu suất và KPI",
+      "description": "Thiết lập bộ KPI theo chức danh (số ca khám, mức hài lòng bệnh nhân, tỷ lệ tái khám, đúng giờ, tuân thủ quy trình), chu kỳ đánh giá tháng/quý, nhân viên tự đánh giá và quản lý chấm, xếp loại A/B/C; kết quả đánh giá liên kết với thưởng KPI và điều chỉnh lương.",
+      "roles": [
+        "Trưởng bộ phận",
+        "Quản lý nhân sự",
+        "Giám đốc phòng khám"
+      ],
+      "priority": "Thấp",
+      "phase": 7,
+      "acceptance": "Tạo được phiếu đánh giá theo mẫu KPI của chức danh; điểm tính đúng theo trọng số; xếp loại chuyển thành khoản thưởng chờ duyệt trong kỳ lương.",
+      "status": "done",
+      "status_note": "Mẫu KPI theo chức danh (trọng số = 100), chu kỳ tháng/quý, tự đánh giá + quản lý chấm, gợi ý tự động từ lượt khám/đi trễ, hạng A/B/C, chốt thành khoản thưởng chờ duyệt."
+    }
+  ],
+  "entities": [
+    {
+      "name": "NhanVien",
+      "fields": [
+        "id",
+        "ma_nv",
+        "ho_ten",
+        "ngay_sinh",
+        "gioi_tinh",
+        "cccd",
+        "ngay_cap_cccd",
+        "noi_cap_cccd",
+        "ma_so_thue",
+        "so_bhxh",
+        "dia_chi_thuong_tru",
+        "dia_chi_tam_tru",
+        "sdt",
+        "email",
+        "anh_dai_dien",
+        "trinh_do",
+        "chuyen_mon",
+        "ngay_vao_lam",
+        "ngay_nghi_viec",
+        "trang_thai",
+        "tai_khoan_ngan_hang",
+        "ten_ngan_hang",
+        "nguoi_lien_he_khan_cap",
+        "user_id",
+        "chi_nhanh_id"
+      ]
+    },
+    {
+      "name": "TepHoSoNhanVien",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "loai_tep",
+        "ten_tep",
+        "duong_dan",
+        "ngay_tai_len",
+        "nguoi_tai_len"
+      ]
+    },
+    {
+      "name": "PhongBan",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "phong_ban_cha_id",
+        "truong_bo_phan_id",
+        "chi_nhanh_id",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "ChucDanh",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "nhom",
+        "la_chuyen_mon_y_te",
+        "bac_luong_id",
+        "mo_ta_cong_viec",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "NhanVienPhongBan",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "phong_ban_id",
+        "chuc_danh_id",
+        "la_chinh",
+        "tu_ngay",
+        "den_ngay"
+      ]
+    },
+    {
+      "name": "ChungChiHanhNghe",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "loai",
+        "so_giay_phep",
+        "pham_vi_hoat_dong",
+        "chuyen_khoa",
+        "noi_cap",
+        "ngay_cap",
+        "ngay_het_han",
+        "so_tiet_cme_yeu_cau",
+        "so_tiet_cme_hoan_thanh",
+        "tep_dinh_kem",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "HopDongLaoDong",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "so_hop_dong",
+        "loai_hop_dong",
+        "ngay_hieu_luc",
+        "ngay_het_han",
+        "chuc_danh_id",
+        "luong_co_ban",
+        "luong_dong_bhxh",
+        "dia_diem_lam_viec",
+        "thoi_gian_thu_viec",
+        "trang_thai",
+        "ly_do_cham_dut",
+        "tep_hop_dong"
+      ]
+    },
+    {
+      "name": "PhuLucHopDong",
+      "fields": [
+        "id",
+        "hop_dong_id",
+        "so_phu_luc",
+        "noi_dung_thay_doi",
+        "ngay_hieu_luc",
+        "luong_moi",
+        "chuc_danh_moi_id"
+      ]
+    },
+    {
+      "name": "CaLamViec",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "gio_bat_dau",
+        "gio_ket_thuc",
+        "phut_nghi_giua_ca",
+        "qua_dem",
+        "nguong_tre_phut",
+        "nguong_som_phut",
+        "he_so_ca",
+        "nhom_chuc_danh_ap_dung"
+      ]
+    },
+    {
+      "name": "NgayLe",
+      "fields": [
+        "id",
+        "ngay",
+        "ten",
+        "loai",
+        "he_so_tang_ca",
+        "nam"
+      ]
+    },
+    {
+      "name": "PhanCa",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ca_id",
+        "ngay",
+        "phong_ban_id",
+        "trang_thai_xuat_ban",
+        "nguoi_xep",
+        "ghi_chu"
+      ]
+    },
+    {
+      "name": "YeuCauDoiCa",
+      "fields": [
+        "id",
+        "nguoi_yeu_cau_id",
+        "nguoi_nhan_id",
+        "phan_ca_goc_id",
+        "phan_ca_doi_id",
+        "ly_do",
+        "trang_thai",
+        "nguoi_duyet_id"
+      ]
+    },
+    {
+      "name": "LichBacSi",
+      "fields": [
+        "id",
+        "bac_si_id",
+        "chuyen_khoa_id",
+        "phong_kham_id",
+        "thu_trong_tuan",
+        "ngay_cu_the",
+        "gio_bat_dau",
+        "gio_ket_thuc",
+        "thoi_luong_luot_phut",
+        "so_luot_toi_da",
+        "loai_kham",
+        "tu_ngay",
+        "den_ngay",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "ThietBiChamCong",
+      "fields": [
+        "id",
+        "ten",
+        "loai",
+        "ma_serial",
+        "dia_chi_ip",
+        "chi_nhanh_id",
+        "lan_dong_bo_cuoi",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "LogChamCong",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "thoi_diem",
+        "nguon",
+        "thiet_bi_id",
+        "vi_do",
+        "kinh_do",
+        "anh_xac_thuc",
+        "hop_le",
+        "ghi_chu"
+      ]
+    },
+    {
+      "name": "BangCong",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ky_luong_id",
+        "ngay",
+        "ca_id",
+        "gio_vao",
+        "gio_ra",
+        "gio_lam",
+        "phut_tre",
+        "phut_som",
+        "gio_tang_ca",
+        "loai_ngay",
+        "trang_thai_cong",
+        "da_dieu_chinh",
+        "ly_do_dieu_chinh",
+        "nguoi_dieu_chinh"
+      ]
+    },
+    {
+      "name": "DonGiaiTrinhCong",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ngay",
+        "gio_vao_de_nghi",
+        "gio_ra_de_nghi",
+        "ly_do",
+        "trang_thai",
+        "nguoi_duyet_id"
+      ]
+    },
+    {
+      "name": "LoaiNghiPhep",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "co_luong",
+        "tru_quy_phep",
+        "tinh_bhxh",
+        "so_ngay_toi_da"
+      ]
+    },
+    {
+      "name": "QuyPhep",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "nam",
+        "so_ngay_duoc_huong",
+        "so_ngay_ton_nam_truoc",
+        "han_su_dung_ton",
+        "so_ngay_da_dung",
+        "so_ngay_con_lai"
+      ]
+    },
+    {
+      "name": "DonNghiPhep",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "loai_nghi_id",
+        "tu_ngay",
+        "den_ngay",
+        "so_ngay",
+        "ly_do",
+        "tep_dinh_kem",
+        "trang_thai",
+        "nguoi_duyet_cap1",
+        "nguoi_duyet_cap2",
+        "so_lich_hen_anh_huong"
+      ]
+    },
+    {
+      "name": "DonTangCa",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ngay",
+        "gio_bat_dau",
+        "gio_ket_thuc",
+        "loai_ngay",
+        "he_so",
+        "ly_do",
+        "hinh_thuc_huong",
+        "trang_thai",
+        "nguoi_duyet_id"
+      ]
+    },
+    {
+      "name": "ThanhPhanLuong",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "loai",
+        "chiu_thue",
+        "mien_thue_toi_da",
+        "tinh_bhxh",
+        "cach_tinh",
+        "cong_thuc",
+        "tinh_theo_ngay_cong",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "CauTrucLuongNhanVien",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "thanh_phan_luong_id",
+        "so_tien",
+        "tu_ngay",
+        "den_ngay",
+        "ghi_chu"
+      ]
+    },
+    {
+      "name": "BacLuong",
+      "fields": [
+        "id",
+        "chuc_danh_id",
+        "bac",
+        "muc_luong",
+        "ghi_chu"
+      ]
+    },
+    {
+      "name": "QuyTacHoaHong",
+      "fields": [
+        "id",
+        "ten",
+        "doi_tuong_ap_dung",
+        "chuc_danh_id",
+        "nhom_dich_vu_id",
+        "dich_vu_id",
+        "cach_tinh",
+        "gia_tri",
+        "bac_thang_json",
+        "loai_tru",
+        "ty_le_chia_json",
+        "tu_ngay",
+        "den_ngay",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "KhoanHoaHong",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ky_luong_id",
+        "quy_tac_id",
+        "hoa_don_id",
+        "chi_tiet_hoa_don_id",
+        "ca_kham_id",
+        "co_so_tinh",
+        "so_tien",
+        "loai_phat_sinh",
+        "da_hoan_tru"
+      ]
+    },
+    {
+      "name": "KhoanThuongPhat",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "loai",
+        "ly_do",
+        "so_tien",
+        "ngay_ap_dung",
+        "chiu_thue",
+        "tu_dong",
+        "trang_thai",
+        "nguoi_duyet_id",
+        "ky_luong_id"
+      ]
+    },
+    {
+      "name": "TamUng",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "so_tien",
+        "ngay_yeu_cau",
+        "ly_do",
+        "trang_thai",
+        "ngay_chi",
+        "phieu_chi_id",
+        "so_ky_khau_tru",
+        "du_no"
+      ]
+    },
+    {
+      "name": "KhauTruTamUng",
+      "fields": [
+        "id",
+        "tam_ung_id",
+        "ky_luong_id",
+        "so_tien"
+      ]
+    },
+    {
+      "name": "ChinhSachBaoHiem",
+      "fields": [
+        "id",
+        "tu_ngay",
+        "den_ngay",
+        "ty_le_bhxh_nld",
+        "ty_le_bhyt_nld",
+        "ty_le_bhtn_nld",
+        "ty_le_bhxh_nsdld",
+        "ty_le_bhyt_nsdld",
+        "ty_le_bhtn_nsdld",
+        "ty_le_tnld_bnn",
+        "luong_co_so",
+        "luong_toi_thieu_vung",
+        "tran_bhxh",
+        "tran_bhtn",
+        "san_dong"
+      ]
+    },
+    {
+      "name": "BaoHiemNhanVien",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "so_bhxh",
+        "so_the_bhyt",
+        "noi_dang_ky_kcb",
+        "ngay_bat_dau_dong",
+        "ngay_ngung_dong",
+        "luong_dong",
+        "loai_bien_dong",
+        "ly_do_ngung"
+      ]
+    },
+    {
+      "name": "NguoiPhuThuoc",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ho_ten",
+        "quan_he",
+        "ngay_sinh",
+        "ma_so_thue",
+        "cccd",
+        "tu_thang",
+        "den_thang",
+        "tep_ho_so"
+      ]
+    },
+    {
+      "name": "ThamSoThue",
+      "fields": [
+        "id",
+        "tu_ngay",
+        "den_ngay",
+        "giam_tru_ban_than",
+        "giam_tru_phu_thuoc",
+        "bieu_thue_json",
+        "ty_le_khau_tru_vang_lai"
+      ]
+    },
+    {
+      "name": "KyLuong",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "tu_ngay",
+        "den_ngay",
+        "loai_ky",
+        "pham_vi",
+        "trang_thai",
+        "nguoi_chot_cong",
+        "nguoi_duyet_cap1",
+        "nguoi_duyet_cap2",
+        "ngay_khoa",
+        "tong_thuc_linh"
+      ]
+    },
+    {
+      "name": "BangLuongChiTiet",
+      "fields": [
+        "id",
+        "ky_luong_id",
+        "nhan_vien_id",
+        "ngay_cong_chuan",
+        "ngay_cong_thuc_te",
+        "luong_co_ban",
+        "tong_phu_cap",
+        "tong_hoa_hong",
+        "tien_tang_ca",
+        "tong_thuong",
+        "tong_phat",
+        "tong_thu_nhap",
+        "bhxh_nld",
+        "bhyt_nld",
+        "bhtn_nld",
+        "bhxh_nsdld",
+        "thu_nhap_chiu_thue",
+        "giam_tru",
+        "thu_nhap_tinh_thue",
+        "thue_tncn",
+        "tru_tam_ung",
+        "thuc_linh",
+        "ghi_chu"
+      ]
+    },
+    {
+      "name": "DongBangLuong",
+      "fields": [
+        "id",
+        "bang_luong_chi_tiet_id",
+        "thanh_phan_luong_id",
+        "dien_giai",
+        "so_tien",
+        "nguon_tham_chieu"
+      ]
+    },
+    {
+      "name": "PhieuLuong",
+      "fields": [
+        "id",
+        "bang_luong_chi_tiet_id",
+        "file_pdf",
+        "ngay_gui",
+        "kenh_gui",
+        "ngay_xem",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "KhieuNaiLuong",
+      "fields": [
+        "id",
+        "phieu_luong_id",
+        "nhan_vien_id",
+        "noi_dung",
+        "trang_thai",
+        "phan_hoi",
+        "nguoi_xu_ly"
+      ]
+    },
+    {
+      "name": "QuyetToanThue",
+      "fields": [
+        "id",
+        "nam",
+        "nhan_vien_id",
+        "tong_thu_nhap",
+        "tong_giam_tru",
+        "thue_phai_nop",
+        "thue_da_khau_tru",
+        "chenh_lech",
+        "uy_quyen_quyet_toan",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "YeuCauTuyenDung",
+      "fields": [
+        "id",
+        "vi_tri",
+        "chuc_danh_id",
+        "phong_ban_id",
+        "so_luong",
+        "yeu_cau_chung_chi",
+        "muc_luong_du_kien",
+        "han_tuyen",
+        "trang_thai",
+        "nguoi_de_xuat"
+      ]
+    },
+    {
+      "name": "UngVien",
+      "fields": [
+        "id",
+        "ho_ten",
+        "sdt",
+        "email",
+        "nguon",
+        "tep_cv",
+        "yeu_cau_tuyen_dung_id",
+        "buoc_hien_tai",
+        "diem_danh_gia",
+        "ghi_chu",
+        "nhan_vien_id"
+      ]
+    },
+    {
+      "name": "LichPhongVan",
+      "fields": [
+        "id",
+        "ung_vien_id",
+        "thoi_gian",
+        "hinh_thuc",
+        "nguoi_phong_van_id",
+        "ket_qua",
+        "nhan_xet"
+      ]
+    },
+    {
+      "name": "KhoaDaoTao",
+      "fields": [
+        "id",
+        "ten",
+        "loai",
+        "so_tiet_cme",
+        "don_vi_to_chuc",
+        "tu_ngay",
+        "den_ngay",
+        "chi_phi",
+        "bat_buoc_chuc_danh_json"
+      ]
+    },
+    {
+      "name": "DangKyDaoTao",
+      "fields": [
+        "id",
+        "khoa_id",
+        "nhan_vien_id",
+        "diem_danh",
+        "diem_kiem_tra",
+        "ket_qua",
+        "tep_chung_nhan"
+      ]
+    },
+    {
+      "name": "KpiDanhGia",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "chu_ky",
+        "chi_tieu_json",
+        "diem_tu_danh_gia",
+        "diem_quan_ly",
+        "xep_loai",
+        "ket_qua_thuong_id"
+      ]
+    },
+    {
+      "name": "NhatKyNhanSu",
+      "fields": [
+        "id",
+        "nguoi_dung_id",
+        "hanh_dong",
+        "doi_tuong",
+        "doi_tuong_id",
+        "gia_tri_cu",
+        "gia_tri_moi",
+        "ip",
+        "thoi_diem"
+      ]
+    }
+  ],
+  "rules": [
+    "Mã nhân viên, số CCCD và mã số thuế là duy nhất trong hệ thống; không cho tạo trùng.",
+    "Dữ liệu lương, hợp đồng, CCCD, tài khoản ngân hàng thuộc nhóm nhạy cảm: chỉ vai trò được cấp quyền mới xem, mọi lần xem/sửa/xuất đều ghi nhật ký.",
+    "Nhân viên y tế có chứng chỉ/giấy phép hành nghề hết hạn, bị thu hồi hoặc tạm đình chỉ không được xếp lịch khám, không được ký đơn thuốc, chỉ định, kết quả; hệ thống chặn ở cả bước xếp lịch lẫn bước thao tác chuyên môn.",
+    "Cảnh báo chứng chỉ, hợp đồng, người phụ thuộc theo mốc cấu hình (mặc định 90/60/30/7 ngày với chứng chỉ, 30/15 ngày với hợp đồng).",
+    "Hợp đồng lao động xác định thời hạn tối đa ký 2 lần; lần thứ 3 phải là không xác định thời hạn, hệ thống cảnh báo khi vi phạm.",
+    "Không xếp một nhân viên vào hai ca trùng giờ; giữa hai ca tối thiểu 12 giờ nghỉ; tổng giờ làm bình thường không quá 48 giờ/tuần; vi phạm phải cảnh báo, chỉ người có quyền mới được ghi đè kèm lý do.",
+    "Mỗi ca bắt buộc đạt định mức tối thiểu số người theo vị trí (ví dụ lễ tân, điều dưỡng); thiếu định mức hiển thị cảnh báo trước khi xuất bản lịch.",
+    "Lịch khám của bác sĩ là nguồn duy nhất cho đặt lịch hẹn; thay đổi lịch có lịch hẹn bị ảnh hưởng phải liệt kê và xử lý trước khi lưu.",
+    "Thời điểm chấm công lấy theo giờ máy chủ hoặc giờ máy chấm công đã đồng bộ, không dùng giờ thiết bị cá nhân; chấm công app yêu cầu vị trí trong bán kính cho phép và thiết bị đã đăng ký.",
+    "Log chấm công gốc không được xóa hay sửa; mọi chỉnh sửa thực hiện trên bảng công đã tổng hợp, có lý do, người sửa, thời điểm.",
+    "Bảng công và kỳ lương đã khóa không cho sửa; sai sót xử lý bằng khoản truy lĩnh/truy thu ở kỳ sau hoặc mở khóa bởi người có quyền kèm nhật ký.",
+    "Phép năm mặc định 12 ngày, cộng thêm 1 ngày cho mỗi 5 năm thâm niên (cấu hình); phép tồn chuyển sang năm sau có hạn sử dụng cấu hình; nghỉ vượt quỹ phép chuyển thành nghỉ không lương nếu được duyệt.",
+    "Tăng ca chỉ được tính khi có đề nghị đã duyệt; hệ số mặc định 150% ngày thường, 200% ngày nghỉ hàng tuần, 300% ngày lễ (chưa tính lương ngày lễ); làm đêm cộng thêm theo quy định; tổng tăng ca không quá 40 giờ/tháng và 300 giờ/năm trừ trường hợp cấu hình được phép.",
+    "Lương thực lĩnh = tổng thu nhập (lương theo ngày công + phụ cấp + hoa hồng + tăng ca + thưởng) - phạt - BHXH/BHYT/BHTN phần người lao động - thuế TNCN - khấu trừ tạm ứng; thực lĩnh không được âm, nếu âm thì cảnh báo và chuyển phần còn thiếu sang kỳ sau theo xác nhận.",
+    "Lương theo ngày công = lương cơ bản / ngày công chuẩn của kỳ x ngày công thực tế (gồm nghỉ lễ, nghỉ phép có lương); lương thay đổi giữa kỳ tính theo tỷ lệ ngày của từng mức.",
+    "Hoa hồng chỉ tính trên hóa đơn đã thanh toán; hóa đơn hoàn tiền/hủy dịch vụ trong hoặc sau kỳ phải trừ ngược hoa hồng tương ứng ở kỳ hiện hành; mỗi khoản hoa hồng truy vết được đến hóa đơn và ca khám gốc.",
+    "Một dịch vụ có thể chia hoa hồng cho nhiều người; tổng tỷ lệ chia không vượt 100% giá trị cơ sở tính hoa hồng.",
+    "Quy tắc hoa hồng có ngày hiệu lực; thay đổi quy tắc không ảnh hưởng hóa đơn phát sinh trước ngày hiệu lực.",
+    "Mức đóng BHXH, BHYT, BHTN tính trên lương đóng bảo hiểm, nằm trong khoảng sàn (lương tối thiểu vùng, cộng thêm đối với lao động đã qua đào tạo nếu cấu hình) và trần (20 lần lương cơ sở với BHXH/BHYT, 20 lần lương tối thiểu vùng với BHTN); tỷ lệ và mức trần cấu hình theo hiệu lực thời gian.",
+    "Không trích đóng bảo hiểm trong thời gian thử việc, nghỉ không lương trên 14 ngày trong tháng hoặc nghỉ thai sản hưởng chế độ BHXH; phần BH của người lao động nghỉ hưởng chế độ không tính vào lương.",
+    "Thu nhập tính thuế = thu nhập chịu thuế - khoản miễn thuế (ví dụ phụ cấp ăn trưa trong mức quy định) - BHXH/BHYT/BHTN bắt buộc - giảm trừ bản thân - giảm trừ người phụ thuộc đã đăng ký; mức giảm trừ và biểu thuế lấy từ ThamSoThue theo hiệu lực, không hard-code.",
+    "Hợp đồng lao động dưới 3 tháng hoặc cộng tác viên/hợp đồng dịch vụ khấu trừ thuế theo tỷ lệ cố định (mặc định 10% với thu nhập từ 2 triệu đồng/lần trở lên, cấu hình) và không áp dụng giảm trừ gia cảnh, trừ khi có cam kết theo quy định.",
+    "Người phụ thuộc chỉ được giảm trừ khi đã đăng ký với đầy đủ MST/CCCD và hồ sơ; giảm trừ tính từ tháng phát sinh nghĩa vụ nuôi dưỡng đến khi hết hiệu lực, tự động dừng khi hết hạn.",
+    "Tạm ứng không vượt hạn mức theo tỷ lệ lương đã làm và số lần cho phép mỗi tháng; dư nợ tạm ứng tự động khấu trừ ở kỳ lương gần nhất; khi nghỉ việc, dư nợ còn lại khấu trừ vào lương cuối kỳ.",
+    "Kỳ lương duyệt qua 2 cấp (kế toán, giám đốc); người lập kỳ lương không được là người duyệt cuối; sau khóa kỳ mới được gửi phiếu lương và xuất file chuyển khoản.",
+    "Phiếu lương chỉ gửi cho đúng nhân viên qua kênh đã xác thực; file PDF đặt mật khẩu; nhân viên có thể khiếu nại trong thời hạn cấu hình sau khi nhận phiếu.",
+    "Tài khoản của nhân viên đã nghỉ việc bị khóa từ ngày hiệu lực nghỉ; dữ liệu giao dịch, bệnh án đã thực hiện giữ nguyên tên người thực hiện để truy vết.",
+    "Hồ sơ nhân sự lưu trữ theo thời hạn pháp luật (hợp đồng, bảng lương, chứng từ thuế tối thiểu 10 năm); thu thập và xử lý dữ liệu cá nhân phải có đồng ý của người lao động theo quy định bảo vệ dữ liệu cá nhân.",
+    "Phân quyền theo phạm vi: trưởng bộ phận chỉ thấy nhân viên phòng ban mình, nhân viên chỉ thấy dữ liệu của mình, quản lý nhân sự và kế toán thấy theo chi nhánh được giao; không cho tự duyệt đơn của chính mình.",
+    "Giá trị tiền tệ lưu bằng số nguyên VND, làm tròn theo quy tắc cấu hình (mặc định làm tròn đến đồng) và áp dụng thống nhất cho toàn bộ bảng lương."
+  ]
+}

@@ -1,0 +1,934 @@
+{
+  "module": "Khách hàng, Quản lý & Quản trị",
+  "summary": "Nhóm chức năng gồm CRM khách hàng (phân nhóm, chăm sóc, nhắc tái khám, sinh nhật, khuyến mãi, thẻ thành viên, điểm thưởng, khảo sát, khiếu nại, gửi SMS/Zalo/email), quản lý doanh nghiệp đa chi nhánh, dashboard và báo cáo quản lý, quản trị hệ thống (người dùng, vai trò, phân quyền, nhật ký, sao lưu, cấu hình, danh mục, đa ngôn ngữ), tích hợp bên thứ ba (Zalo OA, cổng thanh toán, hóa đơn điện tử, BHYT, máy xét nghiệm) và yêu cầu phi chức năng (bảo mật, mã hóa, hiệu năng, tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân và Luật Khám bệnh, chữa bệnh).",
+  "features": [
+    {
+      "id": "QL-01",
+      "name": "Phân nhóm khách hàng",
+      "description": "Tạo nhóm khách hàng tĩnh (chọn tay) và động (theo điều kiện: độ tuổi, giới tính, khu vực, dịch vụ đã dùng, số lần khám, tổng chi tiêu, bệnh mạn tính, ngày khám gần nhất). Nhóm động tự cập nhật hằng đêm. Một khách hàng thuộc nhiều nhóm. Xuất danh sách nhóm ra Excel.",
+      "roles": [
+        "Quản lý",
+        "Lễ tân",
+        "Chăm sóc khách hàng"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Tạo được nhóm động với tối thiểu 5 điều kiện kết hợp AND/OR; danh sách thành viên đúng với dữ liệu sau lần cập nhật đêm; xuất Excel đủ cột mã KH, họ tên, SĐT, nhóm.",
+      "status": "done",
+      "status_note": "Nh?m t?nh/b? l?c/??ng AND-OR (10 tr??ng), c?p nh?t theo l?n refresh h?ng ng?y (POST /segments/refresh ?? cron ??m g?i), xu?t CSV m? b?ng Excel (M? KH, H? t?n, S?T, Nh?m); ch?a xu?t .xlsx."
+    },
+    {
+      "id": "QL-02",
+      "name": "Hồ sơ chăm sóc khách hàng (lịch sử tương tác)",
+      "description": "Ghi nhận mọi tương tác với khách: cuộc gọi, tin nhắn, ghi chú, lần khám, khiếu nại, khuyến mãi đã nhận. Hiển thị timeline theo thời gian trên hồ sơ khách. Gán người phụ trách chăm sóc và nhiệm vụ cần làm (task) có hạn xử lý.",
+      "roles": [
+        "Chăm sóc khách hàng",
+        "Lễ tân",
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Mỗi tương tác lưu kèm người thực hiện, thời gian, kênh; timeline lọc được theo loại; task quá hạn hiển thị cảnh báo đỏ.",
+      "status": "done",
+      "status_note": "T??ng t?c l?u ng??i/th?i gian/k?nh (b?t bi?n), timeline l?c theo lo?i, nhi?m v? qu? h?n b?o ??."
+    },
+    {
+      "id": "QL-03",
+      "name": "Nhắc lịch tái khám tự động",
+      "description": "Bác sĩ đặt ngày tái khám trong phiếu khám hoặc hệ thống tự tính theo dịch vụ (ví dụ tiêm chủng mũi tiếp, khám thai, bệnh mạn tính). Gửi nhắc qua Zalo ZNS/SMS/email trước N ngày (cấu hình, mặc định 3 ngày và 1 ngày). Khách phản hồi xác nhận/đổi lịch, hệ thống cập nhật lịch hẹn.",
+      "roles": [
+        "Bác sĩ",
+        "Lễ tân",
+        "Chăm sóc khách hàng"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Tin nhắn gửi đúng thời điểm sai lệch không quá 5 phút; không gửi trùng; trạng thái gửi (thành công/thất bại/đã xem) lưu lại; khách đã khám trước hạn thì tự hủy nhắc.",
+      "status": "done",
+      "status_note": "Recall t? h?y khi ?? kh?m, kh?ng g?i tr?ng, tr?ng th?i g?i/?? xem qua callback; k?nh mock, c?n ??ng k? SMS/Zalo."
+    },
+    {
+      "id": "QL-04",
+      "name": "Chúc mừng sinh nhật tự động",
+      "description": "Hằng ngày quét khách có sinh nhật, gửi lời chúc kèm mã ưu đãi theo mẫu cấu hình. Có thể chọn kênh ưu tiên và giờ gửi (mặc định 08:00). Bỏ qua khách từ chối nhận tin.",
+      "roles": [
+        "Chăm sóc khách hàng",
+        "Quản lý"
+      ],
+      "priority": "Thấp",
+      "phase": 4,
+      "acceptance": "100% khách có sinh nhật trong ngày và đồng ý nhận tin được gửi đúng một lần; mã ưu đãi sinh tự động, hết hạn theo cấu hình.",
+      "status": "done",
+      "status_note": "G?i m?t l?n/n?m cho kh?ch ??ng ?, m? ?u ??i t?t ??nh, h?n theo c?u h?nh chi?n d?ch."
+    },
+    {
+      "id": "QL-05",
+      "name": "Chương trình khuyến mãi và voucher",
+      "description": "Tạo chương trình giảm giá theo % hoặc số tiền, theo dịch vụ/nhóm dịch vụ/chi nhánh/nhóm khách, thời gian hiệu lực, giới hạn số lượt, mã voucher dùng một lần hoặc nhiều lần, quy tắc không cộng dồn. Áp dụng tại quầy thu ngân và tự trừ vào hóa đơn.",
+      "roles": [
+        "Quản lý",
+        "Thu ngân",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Voucher hết hạn hoặc hết lượt bị từ chối với thông báo rõ; mức giảm hiển thị trên hóa đơn; báo cáo số lượt dùng và doanh thu giảm theo chương trình.",
+      "status": "done",
+      "status_note": "Chương trình, voucher, kiểm tra/ghi nhận/hoàn lượt xong; CRM đăng ký ctx.services.vouchers (check/redeem/void, có test) để thu ngân gọi và ghi mức giảm lên hóa đơn; báo cáo lượt dùng và tiền giảm."
+    },
+    {
+      "id": "QL-06",
+      "name": "Thẻ thành viên và hạng khách hàng",
+      "description": "Định nghĩa các hạng (Thường, Bạc, Vàng, Kim cương) theo tổng chi tiêu hoặc điểm lũy kế trong 12 tháng; mỗi hạng có ưu đãi (giảm %, ưu tiên đặt lịch, quà). Phát hành thẻ có mã vạch/QR, tự nâng/hạ hạng theo chu kỳ.",
+      "roles": [
+        "Quản lý",
+        "Lễ tân",
+        "Thu ngân"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Quét QR tra cứu được thẻ trong dưới 2 giây; hạng tự nâng ngay khi đạt ngưỡng; lịch sử đổi hạng được lưu.",
+      "status": "done",
+      "status_note": "Tra c?u theo s? th? (m?y qu?t QR nh?p nh? b?n ph?m), t? n?ng h?ng ngay, l?u l?ch s? ??i h?ng; ch?a sinh ?nh QR."
+    },
+    {
+      "id": "QL-07",
+      "name": "Tích điểm và đổi điểm",
+      "description": "Tích điểm theo giá trị hóa đơn thanh toán (ví dụ 1 điểm/10.000đ, hệ số theo hạng). Đổi điểm lấy giảm giá hoặc quà. Điểm có hạn sử dụng, tự trừ khi hoàn/hủy hóa đơn. Sổ cái điểm ghi từng biến động.",
+      "roles": [
+        "Thu ngân",
+        "Chăm sóc khách hàng",
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Số dư điểm = tổng cộng/trừ trong sổ cái; hóa đơn hoàn tiền thì điểm tương ứng bị thu hồi; điểm hết hạn tự trừ đúng ngày và thông báo trước 30 ngày.",
+      "status": "done",
+      "status_note": "S? c?i ch? ghi th?m, thu h?i khi ho?n phi?u, ?i?m h?t h?n sau 12 th?ng (FIFO) v? b?o tr??c 30 ng?y; c?n cron g?i /points/expire v? /points/expiry-notice."
+    },
+    {
+      "id": "QL-08",
+      "name": "Khảo sát mức độ hài lòng",
+      "description": "Gửi khảo sát sau khám qua Zalo/SMS/link QR: điểm NPS 0-10, CSAT theo bác sĩ, lễ tân, thời gian chờ, cơ sở vật chất, ý kiến tự do. Thiết kế bộ câu hỏi tùy chỉnh. Cảnh báo ngay cho quản lý khi điểm thấp (≤6).",
+      "roles": [
+        "Quản lý",
+        "Chăm sóc khách hàng"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Khảo sát gửi trong 2 giờ sau khi kết thúc lượt khám; báo cáo NPS/CSAT theo chi nhánh, bác sĩ, kỳ; cảnh báo điểm thấp tạo task tự động.",
+      "status": "partial",
+      "status_note": "Khảo sát NPS/CSAT: bộ câu hỏi tùy chỉnh, tự gửi sau lượt khám (đếm trong 2 giờ), liên kết một lần, cảnh báo ≤6 tạo nhiệm vụ, báo cáo theo chi nhánh/bác sĩ/kỳ; trang điền công khai (link/QR) cần trang tĩnh ở public/ của lõi, kênh gửi là mock."
+    },
+    {
+      "id": "QL-09",
+      "name": "Quản lý khiếu nại và phản hồi",
+      "description": "Tiếp nhận khiếu nại từ mọi kênh, phân loại (chuyên môn, thái độ, chi phí, chờ đợi), mức độ, gán người xử lý, hạn SLA (ví dụ phản hồi 24h, giải quyết 5 ngày), ghi biện pháp khắc phục, kết quả và sự hài lòng của khách sau xử lý.",
+      "roles": [
+        "Chăm sóc khách hàng",
+        "Quản lý",
+        "Giám đốc"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Khiếu nại có trạng thái Mới/Đang xử lý/Đã giải quyết/Đóng; quá SLA tự leo thang lên cấp quản lý; báo cáo thống kê theo loại và thời gian xử lý.",
+      "status": "done",
+      "status_note": "Khi?u n?i c? m?, SLA 24 gi?/5 ng?y, leo thang c?p 1-2."
+    },
+    {
+      "id": "QL-10",
+      "name": "Gửi tin nhắn hàng loạt đa kênh (SMS/Zalo/Email)",
+      "description": "Chiến dịch gửi tin tới nhóm khách theo mẫu có biến ({ten}, {ngay_kham}, {chi_nhanh}). Hỗ trợ lên lịch, kênh dự phòng (Zalo thất bại thì chuyển SMS), kiểm soát hạn mức/chi phí, loại trừ khách từ chối, đối soát trạng thái gửi.",
+      "roles": [
+        "Chăm sóc khách hàng",
+        "Quản lý"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Gửi thử 1 khách trước khi chạy; chiến dịch thống kê gửi/thành công/thất bại/chi phí; khách có cờ từ chối quảng cáo không bao giờ nhận tin marketing.",
+      "status": "done",
+      "status_note": "G?i th? 1 kh?ch, th?ng k? g?i/th?nh c?ng/th?t b?i/?? xem/chi ph? (??n gi? mock), t?n tr?ng ??ng ?/DNC/khung gi?/gi?i h?n ng?y."
+    },
+    {
+      "id": "QL-11",
+      "name": "Quản lý đồng ý và từ chối nhận thông tin",
+      "description": "Ghi nhận sự đồng ý của khách với từng mục đích xử lý dữ liệu (khám chữa bệnh, nhắc lịch, marketing, chia sẻ dữ liệu) kèm thời điểm, hình thức (chữ ký điện tử/tick). Khách có thể rút lại đồng ý bất cứ lúc nào; hệ thống áp dụng ngay.",
+      "roles": [
+        "Lễ tân",
+        "Chăm sóc khách hàng",
+        "Cán bộ bảo vệ dữ liệu"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Không thể thêm khách vào chiến dịch marketing nếu thiếu đồng ý; lịch sử đồng ý/rút đồng ý lưu bất biến; có báo cáo đồng ý theo khách.",
+      "status": "done",
+      "status_note": "Nh?t k? ??ng ?/r?t ??ng ? b?t bi?n, b?o c?o theo kh?ch, ch?n kh?ch thi?u ??ng ?."
+    },
+    {
+      "id": "QL-12",
+      "name": "Quản lý doanh nghiệp và đa chi nhánh",
+      "description": "Cấu trúc Tổ chức > Chi nhánh > Phòng/khoa. Mỗi chi nhánh có thông tin pháp lý, giấy phép hoạt động, mã cơ sở KCB BHYT, giờ làm việc, kho, quầy thu ngân, bảng giá riêng hoặc dùng chung. Dữ liệu khách dùng chung toàn hệ thống, phân quyền xem theo chi nhánh.",
+      "roles": [
+        "Giám đốc",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Thêm chi nhánh mới không cần cài đặt lại; người dùng chỉ thấy dữ liệu chi nhánh được gán; khách khám ở chi nhánh A tra cứu được ở chi nhánh B nếu được phép.",
+      "status": "done",
+      "status_note": "Chi nhánh thuộc khu vực (region_id), thêm không cần cài lại; dữ liệu khách, báo cáo, nhật ký lọc theo phạm vi khu vực; tra cứu liên khu vực chỉ qua nhóm liên kết đúng phần, không bắc cầu; admin khu vực chỉ chi nhánh khu vực mình. Phạm vi của module khác do nhóm đó áp dụng."
+    },
+    {
+      "id": "QL-13",
+      "name": "Điều chuyển bác sĩ, nhân sự và tài nguyên giữa chi nhánh",
+      "description": "Gán một nhân sự làm việc tại nhiều chi nhánh với lịch làm việc riêng. Điều chuyển kho (thuốc, vật tư) giữa chi nhánh bằng phiếu xuất-nhập có duyệt. Hợp nhất báo cáo nhiều chi nhánh.",
+      "roles": [
+        "Giám đốc",
+        "Quản lý chi nhánh",
+        "Thủ kho"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Phiếu điều chuyển có đủ trạng thái đề nghị-duyệt-xuất-nhận; tồn kho hai bên cập nhật đúng khi hoàn tất; lịch bác sĩ không trùng giữa các chi nhánh.",
+      "status": "partial",
+      "status_note": "Có báo cáo hợp nhất nhiều chi nhánh/khu vực trong phạm vi được cấp; phiếu điều chuyển kho (ph_transfers) và lịch bác sĩ nhiều chi nhánh thuộc module dược và nhân sự."
+    },
+    {
+      "id": "QL-14",
+      "name": "Dashboard điều hành theo thời gian thực",
+      "description": "Màn hình tổng quan: doanh thu hôm nay/tuần/tháng so với kỳ trước, số lượt khám, khách mới/cũ, lượt chờ, tỷ lệ đặt lịch đến khám, công nợ, cảnh báo tồn kho thấp và thuốc hết hạn. Lọc theo chi nhánh và khoảng thời gian, tự làm mới.",
+      "roles": [
+        "Giám đốc",
+        "Quản lý chi nhánh"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Tải dashboard dưới 3 giây với dữ liệu 1 năm; số liệu khớp báo cáo chi tiết; làm mới tự động mỗi 60 giây.",
+      "status": "done",
+      "status_note": "Dashboard qu?n l? (l??t kh?m, doanh thu, b?nh ph? bi?n, hi?u su?t b?c s?), t? l?m m?i 60 gi?y; admin ch? th?y s? li?u h? th?ng."
+    },
+    {
+      "id": "QL-15",
+      "name": "Báo cáo doanh thu",
+      "description": "Doanh thu theo ngày/tháng/quý/năm, chi nhánh, nhóm dịch vụ, dịch vụ, bác sĩ, phương thức thanh toán (tiền mặt, chuyển khoản, thẻ, BHYT, bảo hiểm tư nhân), thu-chi, công nợ, hoàn tiền. Xuất Excel/PDF, có biểu đồ.",
+      "roles": [
+        "Giám đốc",
+        "Kế toán",
+        "Quản lý chi nhánh"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Tổng doanh thu báo cáo trùng tổng hóa đơn đã thu cùng kỳ (sai số 0đ); đối chiếu được ca thu ngân; xuất file đúng định dạng.",
+      "status": "done",
+      "status_note": "B?o c?o doanh thu theo ng?y/h?nh th?c/ca thu ng?n, kh?p t?ng fin_payments, ??i chi?u phi?u thu, xu?t CSV."
+    },
+    {
+      "id": "QL-16",
+      "name": "Báo cáo thống kê bệnh phổ biến",
+      "description": "Thống kê theo mã ICD-10: top bệnh, theo độ tuổi, giới tính, khu vực, thời gian, mùa dịch; xu hướng tăng giảm. Phục vụ báo cáo gửi Sở Y tế (mẫu thống kê bệnh truyền nhiễm, khám chữa bệnh).",
+      "roles": [
+        "Giám đốc",
+        "Bác sĩ trưởng",
+        "Quản lý chuyên môn"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Top 10 bệnh đúng theo chẩn đoán chính của phiếu khám đã hoàn tất; dữ liệu cá nhân ẩn danh trong báo cáo tổng hợp; xuất theo mẫu cấu hình.",
+      "status": "done",
+      "status_note": "Top ICD theo lượt khám hoàn tất, theo giới/tuổi/khu vực/tháng, xu hướng, ẩn ô nhỏ, xuất CSV theo cột cấu hình."
+    },
+    {
+      "id": "QL-17",
+      "name": "Báo cáo hiệu suất bác sĩ",
+      "description": "Theo bác sĩ: số lượt khám, doanh thu, thời gian khám trung bình, tỷ lệ tái khám, điểm hài lòng, tỷ lệ kê đơn kháng sinh, số ca chỉ định cận lâm sàng. So sánh giữa bác sĩ và giữa các kỳ.",
+      "roles": [
+        "Giám đốc",
+        "Quản lý chuyên môn"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Chỉ số tính từ dữ liệu thực tế, có định nghĩa công thức hiển thị; chỉ người có quyền mới xem; bác sĩ xem được số liệu của chính mình.",
+      "status": "done",
+      "status_note": "Báo cáo theo bác sĩ: lượt khám, doanh thu, thời gian TB, tái khám, hài lòng, kháng sinh, cận lâm sàng; có công thức, so kỳ trước; bác sĩ chỉ thấy mình."
+    },
+    {
+      "id": "QL-18",
+      "name": "Báo cáo tồn kho và hạn dùng",
+      "description": "Tồn kho theo kho/chi nhánh, nhập-xuất-tồn theo kỳ, thuốc dưới mức tồn tối thiểu, sắp hết hạn (30/60/90 ngày), thuốc chậm luân chuyển, giá trị tồn, hao hụt kiểm kê. Đề xuất số lượng cần đặt hàng.",
+      "roles": [
+        "Thủ kho",
+        "Dược sĩ",
+        "Quản lý",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Tồn cuối kỳ = tồn đầu + nhập − xuất; lô sắp hết hạn gắn cờ cảnh báo; xuất được mẫu sổ kho theo quy định.",
+      "status": "partial",
+      "status_note": "Nhập-xuất-tồn, lô hết hạn, xuất sổ kho CSV và lọc theo phạm vi kho; mẫu sổ kho theo quy định cần đối chiếu với pháp chế/dược."
+    },
+    {
+      "id": "QL-19",
+      "name": "Quản lý chấm công và tính lương",
+      "description": "Chấm công theo ca (vân tay/khuôn mặt/GPS/nhập tay), nghỉ phép, tăng ca. Tính lương gồm lương cơ bản, phụ cấp, hoa hồng/chia doanh thu theo bác sĩ hoặc dịch vụ, thưởng/phạt, BHXH, thuế TNCN. Phiếu lương cho từng nhân viên, khóa kỳ lương.",
+      "roles": [
+        "Kế toán",
+        "Nhân sự",
+        "Giám đốc"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Bảng lương tự tính từ chấm công và doanh thu; sau khóa kỳ không sửa được nếu không mở khóa có lý do; nhân viên chỉ xem phiếu lương của mình.",
+      "status": "partial",
+      "status_note": "Chấm công, lương do module hr thực hiện (xem 05.json), không thuộc code admin."
+    },
+    {
+      "id": "QL-20",
+      "name": "Báo cáo tùy biến và lên lịch gửi báo cáo",
+      "description": "Người dùng tạo báo cáo theo bộ lọc, chọn cột, nhóm, lưu mẫu; đặt lịch gửi email định kỳ (hằng ngày/tuần/tháng) dạng PDF/Excel cho danh sách người nhận.",
+      "roles": [
+        "Giám đốc",
+        "Quản lý",
+        "Kế toán"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Báo cáo lên lịch gửi đúng giờ; áp dụng đúng quyền dữ liệu của người nhận; lưu và chia sẻ được mẫu báo cáo.",
+      "status": "partial",
+      "status_note": "Báo cáo tùy biến (tập dữ liệu, cột, nhóm, mẫu chia sẻ) và lịch gửi đúng giờ theo quyền người nhận xong; email là hàng đợi mock (cần đăng ký SMTP), PDF/Excel thật cần thư viện nên xuất CSV/HTML."
+    },
+    {
+      "id": "QL-21",
+      "name": "Quản lý người dùng",
+      "description": "Tạo, sửa, khóa/mở khóa tài khoản; gán chi nhánh, chức danh, chữ ký số/chữ ký ảnh; đặt lại mật khẩu; chính sách mật khẩu (độ dài ≥ 10, độ phức tạp, đổi định kỳ 90 ngày, khóa sau 5 lần sai); xác thực hai lớp (OTP/Authenticator); giới hạn phiên và đăng xuất tự động sau thời gian không hoạt động.",
+      "roles": [
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tài khoản bị khóa sau 5 lần nhập sai; 2FA bắt buộc cho vai trò quản trị và bác sĩ kê đơn; không xóa vật lý tài khoản đã có phát sinh dữ liệu, chỉ vô hiệu hóa.",
+      "status": "done",
+      "status_note": "Khóa sau 5 lần sai, vô hiệu hóa thay vì xóa; 2FA TOTP đã nối giao diện đăng nhập/cài đặt (lõi); báo cáo tài khoản chưa bật 2FA; chủ/admin đặt lại 2FA qua PUT /api/users/:id {reset_2fa}; hạn dùng, tài khoản đối tác, khu vực thêm."
+    },
+    {
+      "id": "QL-22",
+      "name": "Vai trò và phân quyền chi tiết (RBAC)",
+      "description": "Định nghĩa vai trò (Giám đốc, Quản lý, Bác sĩ, Điều dưỡng, Dược sĩ, Lễ tân, Thu ngân, Kế toán, Kỹ thuật viên xét nghiệm, Thủ kho, Quản trị). Quyền chi tiết đến chức năng và hành động (xem, thêm, sửa, xóa, duyệt, in, xuất) và phạm vi dữ liệu (cá nhân, phòng, chi nhánh, toàn hệ thống). Quyền đặc biệt: xem bệnh án khách không phải của mình phải ghi lý do.",
+      "roles": [
+        "Quản trị hệ thống",
+        "Giám đốc"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Người dùng không có quyền không thấy menu và bị chặn cả ở API (HTTP 403); thay đổi quyền có hiệu lực không quá 1 phút; có ma trận quyền xuất được.",
+      "status": "done",
+      "status_note": "Menu và API chặn theo vai trò, quyền riêng; owner/partner không gán qua danh sách vai trò; admin khu vực không cấp admin."
+    },
+    {
+      "id": "QL-23",
+      "name": "Nhật ký thao tác và kiểm toán (audit log)",
+      "description": "Ghi lại ai, khi nào, từ IP/thiết bị nào, làm gì, trước/sau thay đổi cho: đăng nhập, xem/sửa/xóa hồ sơ bệnh án, kê đơn, thu tiền, thay đổi quyền, xuất dữ liệu. Nhật ký chỉ ghi thêm, không sửa xóa, lưu tối thiểu 10 năm với dữ liệu bệnh án.",
+      "roles": [
+        "Quản trị hệ thống",
+        "Cán bộ bảo vệ dữ liệu",
+        "Giám đốc"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Mọi truy cập hồ sơ bệnh án đều có bản ghi; tìm kiếm lọc theo người, đối tượng, thời gian dưới 5 giây với 10 triệu dòng; không có chức năng xóa log trên giao diện.",
+      "status": "done",
+      "status_note": "Nhật ký chỉ xem, bất biến; /api/adm/audit lọc theo khu vực (admin khu vực chỉ thấy người trong khu vực mình)."
+    },
+    {
+      "id": "QL-24",
+      "name": "Sao lưu và phục hồi dữ liệu",
+      "description": "Sao lưu CSDL đầy đủ hằng ngày và tăng dần mỗi giờ, sao lưu tệp (ảnh, phim, PDF), mã hóa, lưu bản sao ngoài site/đám mây khác vùng. Giao diện xem lịch sử, kích hoạt sao lưu tay, phục hồi theo thời điểm (PITR). Diễn tập phục hồi định kỳ.",
+      "roles": [
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "RPO ≤ 1 giờ, RTO ≤ 4 giờ; sao lưu lỗi gửi cảnh báo email/Zalo cho quản trị; có báo cáo diễn tập phục hồi mỗi quý.",
+      "status": "partial",
+      "status_note": "Sao lưu mã hóa, kiểm tra toàn vẹn, diễn tập quý, RPO/RTO, cảnh báo mock; nay chỉ chủ phòng khám thao tác. RPO 1 giờ cần lịch hệ điều hành, gửi email/Zalo thật cần đăng ký, chưa có PITR."
+    },
+    {
+      "id": "QL-25",
+      "name": "Cấu hình hệ thống",
+      "description": "Cấu hình thông tin cơ sở (tên, logo, địa chỉ, mã cơ sở KCB), mẫu in (phiếu khám, đơn thuốc, hóa đơn, giấy chuyển viện) có trình thiết kế, đánh số chứng từ, múi giờ, tiền tệ, quy tắc làm tròn, thời gian khóa sổ, máy in, SMTP, kênh SMS/Zalo, tham số nghiệp vụ.",
+      "roles": [
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Thay đổi cấu hình được ghi log; mẫu in xem trước trước khi lưu; cấu hình theo chi nhánh ghi đè cấu hình chung.",
+      "status": "done",
+      "status_note": "Cấu hình toàn phòng khám chỉ chủ; cấu hình theo chi nhánh do admin khu vực của chi nhánh đó; xem trước mẫu in."
+    },
+    {
+      "id": "QL-26",
+      "name": "Quản lý danh mục dùng chung",
+      "description": "Danh mục: ICD-10, dịch vụ kỹ thuật, nhóm dịch vụ, thuốc và hoạt chất, đơn vị tính, đường dùng, nhà cung cấp, đơn vị hành chính (tỉnh/huyện/xã theo danh mục quốc gia), dân tộc, nghề nghiệp, quốc tịch, phương thức thanh toán, lý do hủy/hoàn. Nhập/xuất Excel, đồng bộ danh mục chuẩn của Bộ Y tế/BHXH, quản lý hiệu lực theo ngày.",
+      "roles": [
+        "Quản trị hệ thống",
+        "Quản lý chuyên môn"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Nhập Excel báo lỗi từng dòng; danh mục đã sử dụng chỉ được ngừng dùng chứ không xóa; cập nhật danh mục BHXH không làm sai dữ liệu lịch sử.",
+      "status": "done",
+      "status_note": "Danh m?c d?ng chung: nh?p CSV b?o l?i t?ng d?ng, kh?ng x?a ch? ng?ng d?ng, phi?n b?n c? hi?u l?c theo ng?y; ch?a ??c .xlsx tr?c ti?p."
+    },
+    {
+      "id": "QL-27",
+      "name": "Đa ngôn ngữ và địa phương hóa",
+      "description": "Giao diện, mẫu in và tin nhắn hỗ trợ tiếng Việt (mặc định) và tiếng Anh, có thể mở rộng ngôn ngữ khác qua tệp dịch. Định dạng ngày dd/MM/yyyy, số theo chuẩn Việt Nam, tiền VND. Khách nước ngoài có mẫu in song ngữ.",
+      "roles": [
+        "Quản trị hệ thống",
+        "Mọi người dùng"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Người dùng đổi ngôn ngữ không cần đăng nhập lại; không còn chuỗi cứng chưa dịch trên các màn hình chính; dữ liệu nhập tiếng Việt có dấu hiển thị và tìm kiếm đúng (không phân biệt dấu khi tìm).",
+      "status": "partial",
+      "status_note": "Có từ điển tiếng Anh, API /api/i18n/:lang, định dạng ngày/số/tiền và hàm tìm không dấu; đổi ngôn ngữ giao diện và mẫu in cần sửa public/core.js (lõi)."
+    },
+    {
+      "id": "QL-28",
+      "name": "Tích hợp Zalo OA và Zalo ZNS",
+      "description": "Kết nối Zalo Official Account: gửi tin giao dịch ZNS (nhắc lịch, xác nhận đặt lịch, kết quả, hóa đơn), nhận tin nhắn khách về hộp thư chung trong hệ thống, liên kết tài khoản Zalo với hồ sơ khách qua số điện thoại có xác thực, quản lý mẫu tin được Zalo duyệt.",
+      "roles": [
+        "Chăm sóc khách hàng",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Gửi ZNS thành công và nhận callback trạng thái; tin khách nhắn về hiện trong hộp thư và gắn đúng hồ sơ; token OAuth tự làm mới, lỗi hết hạn có cảnh báo.",
+      "status": "done",
+      "status_note": "Adapter mock: g?i ZNS, callback c? ch? k? HMAC, h?p th? g?n h? s? theo S?T, token t? l?m m?i v? c?nh b?o h?t h?n; c?n ??ng k? Zalo OA/ZNS v? OAuth th?t."
+    },
+    {
+      "id": "QL-29",
+      "name": "Tích hợp cổng thanh toán",
+      "description": "Tích hợp VNPay, MoMo, ZaloPay, VietQR/chuyển khoản ngân hàng, POS thẻ. Tạo mã QR theo hóa đơn, nhận webhook xác nhận, đối soát tự động với sao kê, xử lý hoàn tiền. Thanh toán trước khi đặt lịch online.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Hóa đơn tự chuyển Đã thanh toán trong vòng 10 giây sau webhook hợp lệ (kiểm tra chữ ký); giao dịch trùng không ghi nhận hai lần (idempotent); báo cáo đối soát lệch hiển thị riêng.",
+      "status": "done",
+      "status_note": "Do module finance th?c hi?n (bank-webhook c? ch? k?, idempotent, h?ng ??i ??i so?t); c?n ??ng k? c?ng thanh to?n th?t."
+    },
+    {
+      "id": "QL-30",
+      "name": "Tích hợp hóa đơn điện tử",
+      "description": "Kết nối nhà cung cấp hóa đơn điện tử (VNPT, Viettel, MISA, BKAV...) theo Nghị định 123/2020/NĐ-CP và Thông tư 78/2021/TT-BTC: phát hành, hủy, điều chỉnh, thay thế hóa đơn, gửi cho khách qua email/Zalo, lấy mã cơ quan thuế. Xuất theo hóa đơn từng lần hoặc gộp cuối ngày cho khách không lấy hóa đơn.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Hóa đơn có mã CQT trong vòng 1 phút; lỗi phát hành được xếp hàng thử lại và cảnh báo; số hóa đơn liên tục không đứt quãng; truy vết hóa đơn điều chỉnh/thay thế.",
+      "status": "done",
+      "status_note": "Do module finance th?c hi?n (h?a ??n ?i?n t? mock, h?ng ??i th? l?i, thay th?/?i?u ch?nh); c?n ??ng k? nh? cung c?p H??T."
+    },
+    {
+      "id": "QL-31",
+      "name": "Tích hợp BHYT và Cổng giám định BHXH",
+      "description": "Kiểm tra thẻ BHYT trực tuyến, tra cứu mức hưởng và lịch sử khám 5 năm, lập bảng kê 79a/80a (XML theo Quyết định 130/QĐ-BYT và 4210/QĐ-BYT), gửi dữ liệu lên cổng giám định, đọc kết quả giám định và xử lý xuất toán, liên thông đơn thuốc quốc gia và liên thông giấy chứng sinh/nghỉ ốm nếu có.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán BHYT",
+        "Lễ tân"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Thẻ hợp lệ báo mức hưởng đúng trước khi khám; file XML qua kiểm tra lược đồ của cổng, tỷ lệ lỗi dưới 1%; ghi nhận và xử lý từng hồ sơ bị từ chối.",
+      "status": "partial",
+      "status_note": "Adapter mock: kiểm tra thẻ và mức hưởng, dựng XML bảng kê kiểm lược đồ nội bộ, gửi mock, xử lý hồ sơ bị từ chối và gửi lại; cần đăng ký cổng giám định BHXH và lược đồ XSD chính thức."
+    },
+    {
+      "id": "QL-32",
+      "name": "Tích hợp máy xét nghiệm (LIS/HL7/ASTM)",
+      "description": "Kết nối hai chiều với máy xét nghiệm huyết học, sinh hóa, miễn dịch, nước tiểu qua HL7/ASTM/RS232/TCP: gửi chỉ định kèm mã vạch mẫu, nhận kết quả tự động, ánh xạ mã xét nghiệm, cảnh báo giá trị bất thường/nguy kịch, duyệt kết quả trước khi trả. Hỗ trợ kết nối PACS/DICOM cho chẩn đoán hình ảnh.",
+      "roles": [
+        "Kỹ thuật viên xét nghiệm",
+        "Bác sĩ",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Kết quả máy trả về gắn đúng mẫu qua mã vạch, không nhập tay; giá trị ngoài ngưỡng tham chiếu in đậm/đỏ; mất kết nối máy sinh cảnh báo và hàng đợi gửi lại.",
+      "status": "partial",
+      "status_note": "Nhận HL7 ORU/ASTM qua cổng mock, gắn mẫu theo mã vạch, cờ bất thường/nguy kịch, chờ duyệt, cảnh báo mất kết nối và hàng đợi gửi lại; cần thiết bị thật (RS232/TCP), PACS/DICOM và đăng ký."
+    },
+    {
+      "id": "QL-33",
+      "name": "API mở và Webhook cho đối tác",
+      "description": "Cung cấp REST API (OpenAPI) có xác thực OAuth2/API key, giới hạn tốc độ, phiên bản; webhook sự kiện (đặt lịch, thanh toán, kết quả). Quản lý khóa và phạm vi quyền theo đối tác, nhật ký gọi API.",
+      "roles": [
+        "Quản trị hệ thống"
+      ],
+      "priority": "Thấp",
+      "phase": 7,
+      "acceptance": "Tài liệu OpenAPI đầy đủ; vượt giới hạn trả HTTP 429; khóa bị thu hồi mất hiệu lực ngay.",
+      "status": "done",
+      "status_note": "API khóa (băm, phạm vi, thu hồi có hiệu lực ngay), giới hạn tốc độ trả 429, OpenAPI, webhook ký HMAC, nhật ký gọi; OAuth2 chưa làm (dùng API key), webhook là mock không gọi mạng."
+    },
+    {
+      "id": "QL-34",
+      "name": "Quản lý quyền của chủ thể dữ liệu",
+      "description": "Tiếp nhận và xử lý yêu cầu của khách: xem, sao chép, chỉnh sửa, xóa/hạn chế xử lý, rút đồng ý theo Nghị định 13/2023/NĐ-CP. Theo dõi hạn xử lý (72 giờ với yêu cầu xóa/chỉnh sửa theo luật), xuất bản sao dữ liệu cá nhân, ghi nhận kết quả. Hồ sơ bệnh án giữ theo thời hạn luật định, không xóa trong thời hạn lưu trữ.",
+      "roles": [
+        "Cán bộ bảo vệ dữ liệu",
+        "Quản trị hệ thống"
+      ],
+      "priority": "Cao",
+      "phase": 6,
+      "acceptance": "Mỗi yêu cầu có hạn xử lý và người phụ trách; yêu cầu xóa dữ liệu marketing thực hiện được trong hạn; dữ liệu bệnh án trong thời hạn lưu trữ trả lời từ chối có căn cứ pháp lý.",
+      "status": "done",
+      "status_note": "Quy trình yêu cầu chủ thể dữ liệu (hạn, người phụ trách, xác minh, xuất, sửa, rút đồng ý, từ chối có căn cứ trong thời hạn lưu trữ) đã rà soát bằng test admin."
+    },
+    {
+      "id": "QL-35",
+      "name": "Giám sát sự cố an ninh và vi phạm dữ liệu",
+      "description": "Phát hiện đăng nhập bất thường, truy cập hàng loạt hồ sơ, xuất dữ liệu lớn; cảnh báo cho quản trị. Quy trình sự cố: ghi nhận, đánh giá, thông báo vi phạm cho Bộ Công an (A05) trong 72 giờ khi có vi phạm dữ liệu cá nhân theo Nghị định 13/2023, lưu biên bản.",
+      "roles": [
+        "Quản trị hệ thống",
+        "Cán bộ bảo vệ dữ liệu",
+        "Giám đốc"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Truy cập hơn 50 hồ sơ trong 10 phút sinh cảnh báo; sự cố có mẫu biên bản và đồng hồ đếm 72 giờ; báo cáo sự cố xuất được.",
+      "status": "done",
+      "status_note": "Quét nhật ký: >50 hồ sơ/10 phút, xuất lớn, đăng nhập sai, IP lạ sinh cảnh báo; sự cố có đồng hồ 72 giờ và mẫu báo cáo; admin khu vực chỉ thấy khu vực mình."
+    }
+  ],
+  "entities": [
+    {
+      "name": "KhachHang",
+      "fields": [
+        "id",
+        "ma_kh",
+        "ho_ten",
+        "ngay_sinh",
+        "gioi_tinh",
+        "sdt",
+        "email",
+        "dia_chi",
+        "cccd_ma_hoa",
+        "so_the_bhyt",
+        "nhom_ids",
+        "hang_the_id",
+        "tong_diem",
+        "tong_chi_tieu",
+        "zalo_user_id",
+        "chi_nhanh_dang_ky_id",
+        "ngay_tao",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "NhomKhachHang",
+      "fields": [
+        "id",
+        "ten",
+        "loai(tinh|dong)",
+        "dieu_kien_json",
+        "so_thanh_vien",
+        "ngay_cap_nhat_cuoi"
+      ]
+    },
+    {
+      "name": "TuongTacKhachHang",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "kenh",
+        "loai",
+        "noi_dung",
+        "nguoi_thuc_hien_id",
+        "thoi_gian",
+        "ket_qua"
+      ]
+    },
+    {
+      "name": "DongYXuLyDuLieu",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "muc_dich",
+        "trang_thai",
+        "hinh_thuc",
+        "thoi_diem",
+        "thoi_diem_rut",
+        "bang_chung_url"
+      ]
+    },
+    {
+      "name": "ChienDichTinNhan",
+      "fields": [
+        "id",
+        "ten",
+        "kenh",
+        "kenh_du_phong",
+        "mau_tin_id",
+        "nhom_ids",
+        "thoi_gian_gui",
+        "so_gui",
+        "so_thanh_cong",
+        "so_that_bai",
+        "chi_phi",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "TinNhanGui",
+      "fields": [
+        "id",
+        "chien_dich_id",
+        "khach_hang_id",
+        "kenh",
+        "noi_dung",
+        "trang_thai",
+        "ma_loi",
+        "thoi_gian_gui",
+        "thoi_gian_xem"
+      ]
+    },
+    {
+      "name": "KhuyenMai",
+      "fields": [
+        "id",
+        "ma",
+        "ten",
+        "loai_giam",
+        "gia_tri",
+        "pham_vi_dich_vu",
+        "pham_vi_chi_nhanh",
+        "nhom_khach_ids",
+        "tu_ngay",
+        "den_ngay",
+        "gioi_han_luot",
+        "da_dung",
+        "cho_phep_cong_don"
+      ]
+    },
+    {
+      "name": "HangThanhVien",
+      "fields": [
+        "id",
+        "ten",
+        "nguong_chi_tieu",
+        "nguong_diem",
+        "he_so_tich_diem",
+        "uu_dai_json"
+      ]
+    },
+    {
+      "name": "SoCaiDiem",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "loai(cong|tru|het_han|dieu_chinh)",
+        "so_diem",
+        "hoa_don_id",
+        "han_su_dung",
+        "so_du_sau",
+        "thoi_gian"
+      ]
+    },
+    {
+      "name": "KhaoSat",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "luot_kham_id",
+        "bo_cau_hoi_id",
+        "diem_nps",
+        "diem_csat_bac_si",
+        "diem_csat_dich_vu",
+        "y_kien",
+        "thoi_gian_gui",
+        "thoi_gian_tra_loi"
+      ]
+    },
+    {
+      "name": "KhieuNai",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "kenh",
+        "loai",
+        "muc_do",
+        "noi_dung",
+        "nguoi_xu_ly_id",
+        "han_sla",
+        "trang_thai",
+        "bien_phap_khac_phuc",
+        "khach_hai_long",
+        "ngay_dong"
+      ]
+    },
+    {
+      "name": "NhacTaiKham",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "luot_kham_id",
+        "ngay_tai_kham",
+        "so_ngay_nhac_truoc",
+        "kenh",
+        "trang_thai_gui",
+        "khach_phan_hoi",
+        "lich_hen_moi_id"
+      ]
+    },
+    {
+      "name": "DoanhNghiep",
+      "fields": [
+        "id",
+        "ten",
+        "ma_so_thue",
+        "dia_chi",
+        "nguoi_dai_dien",
+        "cau_hinh_chung_json"
+      ]
+    },
+    {
+      "name": "ChiNhanh",
+      "fields": [
+        "id",
+        "doanh_nghiep_id",
+        "ma",
+        "ten",
+        "dia_chi",
+        "ma_co_so_kcb",
+        "so_giay_phep",
+        "gio_lam_viec",
+        "bang_gia_id",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "NguoiDung",
+      "fields": [
+        "id",
+        "ten_dang_nhap",
+        "mat_khau_bam",
+        "ho_ten",
+        "email",
+        "sdt",
+        "chuc_danh",
+        "chi_nhanh_ids",
+        "vai_tro_ids",
+        "chu_ky",
+        "bat_2fa",
+        "khoa_den",
+        "lan_dang_nhap_sai",
+        "dang_nhap_cuoi",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "VaiTro",
+      "fields": [
+        "id",
+        "ten",
+        "mo_ta",
+        "he_thong"
+      ]
+    },
+    {
+      "name": "Quyen",
+      "fields": [
+        "id",
+        "vai_tro_id",
+        "chuc_nang",
+        "hanh_dong(xem|them|sua|xoa|duyet|in|xuat)",
+        "pham_vi(ca_nhan|phong|chi_nhanh|toan_he_thong)"
+      ]
+    },
+    {
+      "name": "NhatKyThaoTac",
+      "fields": [
+        "id",
+        "thoi_gian",
+        "nguoi_dung_id",
+        "ip",
+        "thiet_bi",
+        "chi_nhanh_id",
+        "hanh_dong",
+        "doi_tuong",
+        "doi_tuong_id",
+        "gia_tri_truoc",
+        "gia_tri_sau",
+        "ly_do",
+        "bam_chuoi_truoc"
+      ]
+    },
+    {
+      "name": "BanSaoLuu",
+      "fields": [
+        "id",
+        "loai(day_du|tang_dan|tep)",
+        "thoi_gian",
+        "dung_luong",
+        "vi_tri_luu",
+        "ma_hoa",
+        "kiem_tra_toan_ven",
+        "ket_qua",
+        "nguoi_kich_hoat"
+      ]
+    },
+    {
+      "name": "CauHinhHeThong",
+      "fields": [
+        "khoa",
+        "gia_tri",
+        "pham_vi(toan_he_thong|chi_nhanh)",
+        "chi_nhanh_id",
+        "nguoi_sua",
+        "thoi_gian_sua"
+      ]
+    },
+    {
+      "name": "DanhMuc",
+      "fields": [
+        "id",
+        "loai",
+        "ma",
+        "ten",
+        "ten_en",
+        "cha_id",
+        "hieu_luc_tu",
+        "hieu_luc_den",
+        "nguon(noi_bo|BYT|BHXH)"
+      ]
+    },
+    {
+      "name": "TichHopKetNoi",
+      "fields": [
+        "id",
+        "loai(zalo|thanh_toan|hoa_don_dien_tu|bhyt|may_xet_nghiem)",
+        "nha_cung_cap",
+        "chi_nhanh_id",
+        "thong_tin_xac_thuc_ma_hoa",
+        "trang_thai",
+        "lan_dong_bo_cuoi",
+        "ma_loi_cuoi"
+      ]
+    },
+    {
+      "name": "GiaoDichThanhToan",
+      "fields": [
+        "id",
+        "hoa_don_id",
+        "cong_thanh_toan",
+        "ma_giao_dich",
+        "so_tien",
+        "trang_thai",
+        "khoa_idempotent",
+        "thoi_gian",
+        "da_doi_soat"
+      ]
+    },
+    {
+      "name": "HoaDonDienTu",
+      "fields": [
+        "id",
+        "hoa_don_id",
+        "ky_hieu",
+        "so_hoa_don",
+        "ma_co_quan_thue",
+        "trang_thai(phat_hanh|huy|dieu_chinh|thay_the)",
+        "hoa_don_goc_id",
+        "thoi_gian_phat_hanh"
+      ]
+    },
+    {
+      "name": "YeuCauChuTheDuLieu",
+      "fields": [
+        "id",
+        "khach_hang_id",
+        "loai_yeu_cau",
+        "ngay_nhan",
+        "han_xu_ly",
+        "nguoi_phu_trach_id",
+        "trang_thai",
+        "ket_qua",
+        "can_cu_phap_ly"
+      ]
+    },
+    {
+      "name": "SuCoAnNinh",
+      "fields": [
+        "id",
+        "phat_hien_luc",
+        "muc_do",
+        "mo_ta",
+        "so_ban_ghi_anh_huong",
+        "bien_phap",
+        "da_bao_cao_co_quan",
+        "thoi_diem_bao_cao",
+        "nguoi_xu_ly_id"
+      ]
+    },
+    {
+      "name": "BangLuong",
+      "fields": [
+        "id",
+        "nhan_vien_id",
+        "ky_luong",
+        "cong_chuan",
+        "cong_thuc_te",
+        "luong_co_ban",
+        "phu_cap",
+        "hoa_hong",
+        "thuong",
+        "phat",
+        "bhxh",
+        "thue_tncn",
+        "thuc_linh",
+        "da_khoa"
+      ]
+    }
+  ],
+  "rules": [
+    "Dữ liệu khách hàng dùng chung toàn doanh nghiệp, nhưng quyền xem được giới hạn theo chi nhánh và vai trò; xem hồ sơ bệnh án ngoài chi nhánh/ca điều trị của mình phải nhập lý do và được ghi nhật ký.",
+    "Không gửi tin nhắn marketing cho khách chưa đồng ý hoặc đã rút đồng ý; tin nhắc lịch, kết quả, hóa đơn là tin giao dịch, được gửi theo mục đích khám chữa bệnh đã đồng ý.",
+    "Không gửi tin quảng cáo ngoài khung giờ 07:00-21:00 và tuân thủ quy định chống tin nhắn rác (Nghị định 91/2020/NĐ-CP); có cú pháp từ chối nhận tin.",
+    "Điểm thưởng chỉ ghi nhận khi hóa đơn đã thanh toán đủ; hoàn/hủy hóa đơn thì thu hồi điểm tương ứng; điểm âm không được phép, nếu không đủ điểm thì từ chối đổi.",
+    "Một hóa đơn chỉ áp dụng một voucher; các chương trình khuyến mãi chỉ cộng dồn khi cả hai cho phép; mức giảm không vượt giá trị hóa đơn và không giảm trên phần BHYT chi trả.",
+    "Thẻ hạng thành viên được xét lại cuối mỗi tháng hoặc ngay khi đạt ngưỡng; nâng hạng áp dụng ngay, hạ hạng áp dụng sau thời gian ân hạn đã cấu hình.",
+    "Khiếu nại phải được ghi nhận mã số và phản hồi ban đầu trong 24 giờ làm việc; quá hạn SLA tự leo thang lên quản lý chi nhánh rồi giám đốc.",
+    "Khảo sát chỉ gửi một lần cho mỗi lượt khám và không gửi cho khách có khiếu nại đang xử lý trừ khi quản lý cho phép.",
+    "Tài khoản người dùng không bao giờ xóa vật lý khi đã phát sinh dữ liệu; chỉ vô hiệu hóa. Mỗi người dùng một tài khoản định danh duy nhất, cấm dùng chung tài khoản.",
+    "Mật khẩu lưu dưới dạng băm có muối (Argon2id hoặc bcrypt); không lưu hoặc ghi log mật khẩu, mã OTP, token.",
+    "Hành động nhạy cảm (xóa/hủy hóa đơn, sửa bệnh án đã ký, thay đổi quyền, xuất dữ liệu hàng loạt, phục hồi dữ liệu) yêu cầu quyền riêng, nhập lý do và có thể cần hai người duyệt.",
+    "Bệnh án và phiếu khám đã ký/khóa không được sửa trực tiếp; chỉ bổ sung bản điều chỉnh có dấu vết, người sửa và lý do; thời hạn lưu trữ hồ sơ bệnh án theo Luật Khám bệnh, chữa bệnh 2023 và Thông tư 46/2018/TT-BYT (tối thiểu 10 năm, tùy loại hồ sơ có thể lâu hơn).",
+    "Nhật ký thao tác là bất biến (chỉ ghi thêm, có chuỗi băm); không ai kể cả quản trị viên có chức năng sửa/xóa; lưu tối thiểu 10 năm với truy cập bệnh án và 2 năm với các nhật ký còn lại.",
+    "Phân quyền theo nguyên tắc đặc quyền tối thiểu; quyền kiểm tra ở tầng API, không chỉ ẩn trên giao diện; thay đổi quyền ghi log và có hiệu lực không quá 1 phút.",
+    "Mọi bản ghi nghiệp vụ gắn chi_nhanh_id; báo cáo hợp nhất chỉ hiển thị chi nhánh mà người xem được cấp quyền.",
+    "Dữ liệu dùng cho báo cáo thống kê và nghiên cứu phải ẩn danh hoặc giả danh hóa; báo cáo gửi cơ quan quản lý chỉ chứa dữ liệu cá nhân khi pháp luật yêu cầu.",
+    "Số liệu báo cáo doanh thu chỉ tính hóa đơn đã thu tiền hoặc công nợ đã xác nhận; kỳ kế toán đã khóa không cho phát sinh chứng từ mới, chỉ điều chỉnh ở kỳ mở.",
+    "Tồn kho không được âm; xuất kho theo FEFO (hết hạn trước xuất trước); lô quá hạn bị chặn bán và kê đơn.",
+    "Tích hợp thanh toán phải xác thực chữ ký webhook, chống xử lý trùng bằng khóa idempotent, đối soát với sao kê hằng ngày; không lưu số thẻ đầy đủ (không lưu CVV), tuân thủ PCI DSS bằng cách chỉ lưu token của cổng.",
+    "Hóa đơn điện tử đã phát hành không được sửa/xóa, chỉ hủy, điều chỉnh hoặc thay thế theo Nghị định 123/2020/NĐ-CP; số hóa đơn liên tục theo ký hiệu.",
+    "Dữ liệu gửi cổng BHXH phải đúng lược đồ XML và danh mục chuẩn; hồ sơ bị từ chối/xuất toán được lưu cùng lý do và cho phép gửi lại.",
+    "Kết quả xét nghiệm từ máy phải gắn mẫu bằng mã vạch và qua bước duyệt của người có thẩm quyền trước khi trả cho khách; kết quả nguy kịch phải thông báo cho bác sĩ chỉ định ngay.",
+    "Thông tin xác thực tích hợp (khóa API, token, chứng thư số) lưu mã hóa trong kho bí mật (secret vault/KMS), không nằm trong mã nguồn hoặc log.",
+    "Dữ liệu cá nhân nhạy cảm (sức khỏe, CCCD, sinh trắc học) phải mã hóa khi truyền (TLS 1.2 trở lên) và khi lưu (AES-256, mã hóa cấp cột cho CCCD/SĐT tùy chọn); khóa quản lý bằng KMS và xoay vòng định kỳ.",
+    "Tuân thủ Nghị định 13/2023/NĐ-CP: có thông báo xử lý dữ liệu, đồng ý rõ ràng cho dữ liệu nhạy cảm, đánh giá tác động xử lý dữ liệu cá nhân (DPIA) lưu hồ sơ, chỉ định bộ phận/cán bộ bảo vệ dữ liệu, thông báo vi phạm trong 72 giờ; dữ liệu của người Việt Nam lưu trữ tại trung tâm dữ liệu đặt ở Việt Nam hoặc theo điều kiện chuyển dữ liệu ra nước ngoài của luật.",
+    "Che dữ liệu nhạy cảm theo vai trò (ví dụ lễ tân chỉ thấy SĐT dạng 09xx***123, không thấy chẩn đoán); khi xuất file có dữ liệu cá nhân phải có quyền xuất và đóng dấu người xuất.",
+    "Hiệu năng: 95% yêu cầu giao diện phản hồi dưới 2 giây, tìm kiếm khách dưới 1 giây với 1 triệu hồ sơ, báo cáo thông thường dưới 10 giây; hỗ trợ tối thiểu 200 người dùng đồng thời mỗi hệ thống và mở rộng theo chiều ngang.",
+    "Sẵn sàng: mục tiêu khả dụng 99,5% trong giờ làm việc; RPO ≤ 1 giờ, RTO ≤ 4 giờ; bảo trì ngoài giờ có thông báo trước.",
+    "Phiên đăng nhập tự hết hạn sau 15 phút không hoạt động ở máy dùng chung; chống tấn công OWASP Top 10 (SQL injection, XSS, CSRF), giới hạn tốc độ đăng nhập, kiểm thử thâm nhập định kỳ hằng năm.",
+    "Giao diện hoạt động trên trình duyệt hiện đại và máy tính bảng; thao tác chính (đăng ký khám, thu tiền) tối đa 3 bước; hỗ trợ làm việc tạm khi mất mạng ở quầy và đồng bộ lại không mất hoặc trùng dữ liệu."
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "phong-kham-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Giao diện React của phần mềm phòng khám. Máy chủ (thư mục gốc) vẫn không dùng thư viện ngoài; chỉ giao diện dùng React.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  }
+}

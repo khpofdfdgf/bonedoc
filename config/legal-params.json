@@ -1,0 +1,1880 @@
+{
+  "_note": "Cập nhật 2026-12-19 bởi agent pháp chế. ĐÃ XÁC MINH (qua nguồn thứ cấp có trích dẫn văn bản; chưa mở được toàn văn trên thuvienphapluat/vbpl do chặn truy cập): lương tối thiểu vùng (NĐ 293/2025), lương cơ sở 2.530.000 từ 01/07/2026 (NĐ 161/2026), tỉ lệ & mức trần BHXH/BHYT/BHTN, thuế TNCN (Luật 109/2025, giảm trừ, biểu 5 bậc, ngưỡng khấu trừ 10%), hạn báo cáo vi phạm dữ liệu 72 giờ. CHƯA XÁC MINH được từ nguồn: giới hạn giờ làm thêm theo năm (200 h; 300 h chỉ ngành đặc thù - chưa chắc y tế phòng khám thuộc danh mục), phép năm (theo BLLĐ 2019 Đ113, độ tin cậy cao nhưng chưa đối chiếu), thời hạn lưu trữ bệnh án ngoại trú/nội trú, đơn thuốc gây nghiện/hướng thần, chứng từ kế toán/hóa đơn, số ngày kê đơn tối đa (30/10/90), tỉ lệ cùng chi trả BHYT, thuế GTGT thuốc 5% và dịch vụ KCB không chịu thuế (Luật GTGT 48/2024). Kế toán/pháp chế phải xác nhận các mục này trước khi dùng thật. Vì còn nhiều mục chưa xác minh nên verified=false.",
+  "verified": false,
+  "updated_at": "2026-12-19",
+  "minimum_wage_monthly": {
+    "I": 5310000,
+    "II": 4730000,
+    "III": 4140000,
+    "IV": 3700000
+  },
+  "minimum_wage_effective_from": "2026-01-01",
+  "minimum_wage_history": [
+    {
+      "effective_from": "2024-07-01",
+      "value": {
+        "I": 4960000,
+        "II": 4410000,
+        "III": 3860000,
+        "IV": 3450000
+      }
+    },
+    {
+      "effective_from": "2026-01-01",
+      "value": {
+        "I": 5310000,
+        "II": 4730000,
+        "III": 4140000,
+        "IV": 3700000
+      }
+    }
+  ],
+  "base_salary": 2530000,
+  "base_salary_effective_from": "2026-07-01",
+  "base_salary_history": [
+    {
+      "effective_from": "2024-07-01",
+      "value": 2340000
+    },
+    {
+      "effective_from": "2026-07-01",
+      "value": 2530000
+    }
+  ],
+  "social_insurance": {
+    "employee": {
+      "bhxh": 0.08,
+      "bhyt": 0.015,
+      "bhtn": 0.01
+    },
+    "employer": {
+      "bhxh": 0.175,
+      "bhyt": 0.03,
+      "bhtn": 0.01,
+      "union_fee": 0.02
+    },
+    "cap_bhxh_bhyt_times_base_salary": 20,
+    "cap_bhtn_times_regional_min_wage": 20,
+    "cap_bhxh_bhyt_amount": 50600000,
+    "cap_bhxh_bhyt_amount_history": [
+      {
+        "effective_from": "2024-07-01",
+        "value": 46800000
+      },
+      {
+        "effective_from": "2026-07-01",
+        "value": 50600000
+      }
+    ]
+  },
+  "personal_income_tax": {
+    "self_deduction": 15500000,
+    "dependant_deduction": 6200000,
+    "deduction_effective_from": "2026-01-01",
+    "deduction_history": [
+      {
+        "effective_from": "2020-07-01",
+        "self_deduction": 11000000,
+        "dependant_deduction": 4400000
+      },
+      {
+        "effective_from": "2026-01-01",
+        "self_deduction": 15500000,
+        "dependant_deduction": 6200000
+      }
+    ],
+    "dependant_income_limit_monthly": 3000000,
+    "brackets": [
+      {
+        "up_to": 10000000,
+        "rate": 0.05
+      },
+      {
+        "up_to": 30000000,
+        "rate": 0.1
+      },
+      {
+        "up_to": 60000000,
+        "rate": 0.2
+      },
+      {
+        "up_to": 100000000,
+        "rate": 0.3
+      },
+      {
+        "up_to": null,
+        "rate": 0.35
+      }
+    ],
+    "brackets_basis": "monthly_taxable_income_resident_employment",
+    "brackets_history": [
+      {
+        "effective_from": "2020-07-01",
+        "effective_to": "2025-12-31",
+        "brackets": [
+          {
+            "up_to": 5000000,
+            "rate": 0.05
+          },
+          {
+            "up_to": 10000000,
+            "rate": 0.1
+          },
+          {
+            "up_to": 18000000,
+            "rate": 0.15
+          },
+          {
+            "up_to": 32000000,
+            "rate": 0.2
+          },
+          {
+            "up_to": 52000000,
+            "rate": 0.25
+          },
+          {
+            "up_to": 80000000,
+            "rate": 0.3
+          },
+          {
+            "up_to": null,
+            "rate": 0.35
+          }
+        ]
+      },
+      {
+        "effective_from": "2026-01-01",
+        "brackets": [
+          {
+            "up_to": 10000000,
+            "rate": 0.05
+          },
+          {
+            "up_to": 30000000,
+            "rate": 0.1
+          },
+          {
+            "up_to": 60000000,
+            "rate": 0.2
+          },
+          {
+            "up_to": 100000000,
+            "rate": 0.3
+          },
+          {
+            "up_to": null,
+            "rate": 0.35
+          }
+        ]
+      }
+    ],
+    "non_resident_rate": 0.2,
+    "non_resident_or_short_contract_rate": 0.1,
+    "short_contract_threshold": 5000000,
+    "short_contract_threshold_effective_from": "2026-07-01",
+    "short_contract_threshold_history": [
+      {
+        "effective_from": "2009-01-01",
+        "value": 2000000
+      },
+      {
+        "effective_from": "2026-07-01",
+        "value": 5000000
+      }
+    ],
+    "meal_allowance_exempt_monthly": 1200000
+  },
+  "overtime": {
+    "weekday": 1.5,
+    "weekly_off": 2,
+    "holiday": 3,
+    "night_extra": 0.3,
+    "max_hours_month": 40,
+    "max_hours_year": 200,
+    "max_hours_year_special_sectors": 300,
+    "max_total_hours_day": 12,
+    "exempt_difference_only": true,
+    "day_normal_hours": 8,
+    "night_extra_ot_pct": 0.2,
+    "night_extra_ot_multiplies_coef": true
+  },
+  "leave": {
+    "annual_days_base": 12,
+    "extra_day_per_5_years": 1
+  },
+  "records_retention_years": {
+    "outpatient_medical_record": 10,
+    "inpatient_medical_record": 15,
+    "narcotic_psychotropic_rx": 2,
+    "invoice_accounting": 10,
+    "audit_log": 10
+  },
+  "prescription": {
+    "max_days_normal": 30,
+    "max_days_narcotic_acute": 10,
+    "max_days_chronic": 90,
+    "chronic_icd_prefixes": [
+      "E10",
+      "E11",
+      "E12",
+      "E13",
+      "E14",
+      "E03",
+      "E78",
+      "I10",
+      "I11",
+      "I12",
+      "I13",
+      "I15",
+      "I20",
+      "I25",
+      "I50",
+      "J44",
+      "J45",
+      "N18",
+      "G40"
+    ],
+    "max_days_psychotropic": 10,
+    "valid_days": 5
+  },
+  "bhyt_copay": {
+    "default_patient_share": 0.2,
+    "patient_share_by_benefit_level": {
+      "80": 0.2,
+      "95": 0.05,
+      "100": 0
+    }
+  },
+  "vat": {
+    "medical_services": null,
+    "medical_services_note": "null = không chịu thuế GTGT (Luật 48/2024/QH15, Đ5) - chưa đối chiếu toàn văn",
+    "drugs": 0.05
+  },
+  "data_protection": {
+    "consent_version": "1.0",
+    "breach_notify_hours": 72,
+    "dsr_hours": 72,
+    "dpia_review_months": 6,
+    "export_reason_min_length": 10
+  },
+  "sources": [
+    {
+      "key": "minimum_wage_history",
+      "value": "2024-07-01: I=4.960.000; II=4.410.000; III=3.860.000; IV=3.450.000. 2026-01-01: I=5.310.000; II=4.730.000; III=4.140.000; IV=3.700.000",
+      "document": "Nghị định 74/2024/NĐ-CP (hiệu lực 01/07/2024); Nghị định 293/2025/NĐ-CP (hiệu lực 01/01/2026)",
+      "article": "Điều 3 (mức lương tối thiểu tháng theo vùng)",
+      "effective_from": "2024-07-01",
+      "url": "https://www.jetro.go.jp/view_interface.php?blockId=40410948",
+      "confidence": "đã xác minh ngày 2026-12-19 (bảng so sánh JETRO trích NĐ 74/2024 và NĐ 293/2025; Chính phủ: https://en.baochinhphu.vn/fresh-regional-minimum-wage-policy-released-111240701180643367.htm); dùng cho sàn đóng BH và trần BHTN theo kỳ lương"
+    },
+    {
+      "key": "personal_income_tax.deduction_history",
+      "value": "trước 2026-01-01: bản thân 11.000.000, người phụ thuộc 4.400.000; từ 2026-01-01: 15.500.000 và 6.200.000",
+      "document": "Nghị quyết 954/2020/UBTVQH14 (mức cũ, từ 01/07/2020); Luật Thuế TNCN 109/2025/QH15 và văn bản hướng dẫn (mức mới)",
+      "article": "điều chỉnh mức giảm trừ gia cảnh",
+      "effective_from": "2026-01-01",
+      "url": "https://vietnamlawmagazine.vn/vietnams-new-personal-income-tax-regime-what-foreign-workers-and-investors-need-to-know-80001.html",
+      "confidence": "đã xác minh ngày 2026-12-19 (thứ cấp, nêu mức cũ 11tr/4,4tr và mức mới 15,5tr/6,2tr); số Nghị quyết 954/2020 lấy từ kiến thức, chưa đối chiếu toàn văn"
+    },
+    {
+      "key": "personal_income_tax.short_contract_threshold_history",
+      "value": "trước 2026-07-01: 2.000.000; từ 2026-07-01: 5.000.000 mỗi lần chi trả",
+      "document": "Thông tư 111/2013/TT-BTC (mức cũ); Luật Thuế TNCN 109/2025/QH15, NĐ 253/2026/NĐ-CP, TT 87/2026/TT-BTC (mức mới)",
+      "article": "khấu trừ 10% với HĐ dưới 3 tháng/không HĐ",
+      "effective_from": "2026-07-01",
+      "url": "https://vietnamlawmagazine.vn/vietnams-new-personal-income-tax-regime-what-foreign-workers-and-investors-need-to-know-80001.html",
+      "confidence": "đã xác minh ngày 2026-12-19 (thứ cấp: ngưỡng cũ 2 triệu, mới 5 triệu)"
+    },
+    {
+      "key": "minimum_wage_monthly",
+      "value": "I=5.310.000; II=4.730.000; III=4.140.000; IV=3.700.000",
+      "document": "Nghị định 293/2025/NĐ-CP",
+      "article": "Điều 3 (mức lương tối thiểu tháng theo vùng)",
+      "effective_from": "2026-01-01",
+      "url": "https://ayp-group.com/resources/payroll-guide/vietnam",
+      "confidence": "đã xác minh (nguồn thứ cấp); đề xuất tăng ~7,8% từ 01/2027 mới ở dạng dự thảo, chưa áp dụng"
+    },
+    {
+      "key": "base_salary",
+      "value": 2530000,
+      "document": "Nghị định 161/2026/NĐ-CP; Thông tư 13/2026/TT-BNV",
+      "article": "mức lương cơ sở",
+      "effective_from": "2026-07-01",
+      "url": "https://en.baochinhphu.vn/base-salary-shall-increase-to-vnd253-million-from-july-2026-111260517095118751.htm",
+      "confidence": "đã xác minh (Cổng TTĐT Chính phủ + Rödl)"
+    },
+    {
+      "key": "social_insurance.cap_bhxh_bhyt_amount",
+      "value": 50600000,
+      "document": "NĐ 161/2026/NĐ-CP; Luật BHXH 41/2024/QH15 (20 lần lương cơ sở)",
+      "article": "Điều 31 Luật BHXH 2024 (mức trần tiền lương đóng)",
+      "effective_from": "2026-07-01",
+      "url": "https://www.roedl.com/en/insights/vietnam-increase-statutory-base-salary/",
+      "confidence": "đã xác minh; trước 01/07/2026 là 46.800.000"
+    },
+    {
+      "key": "social_insurance.employee/employer.bhxh",
+      "value": "NLĐ 8%; NSDLĐ 17,5%",
+      "document": "Luật BHXH 41/2024/QH15",
+      "article": "Điều 33",
+      "effective_from": "2025-07-01",
+      "url": "https://recruitgo.com/calculators/vietnam-salary-calculator/",
+      "confidence": "đã xác minh (nguồn thứ cấp)"
+    },
+    {
+      "key": "social_insurance.bhyt",
+      "value": "NLĐ 1,5%; NSDLĐ 3%",
+      "document": "Luật BHYT sửa đổi 51/2024/QH15; Luật BHYT 25/2008/QH12",
+      "article": "Điều 7 Luật BHYT (đã sửa đổi)",
+      "effective_from": "2025-07-01",
+      "url": "https://slasify.com/en/blog/vietnam-social-security-contributions-employer",
+      "confidence": "đã xác minh (nguồn thứ cấp)"
+    },
+    {
+      "key": "social_insurance.bhtn",
+      "value": "NLĐ 1%; NSDLĐ 1%; trần 20 lần lương tối thiểu vùng",
+      "document": "Luật Việc làm 74/2025/QH15 (hiệu lực 01/01/2026); NĐ 293/2025/NĐ-CP",
+      "article": "chương bảo hiểm thất nghiệp",
+      "effective_from": "2026-01-01",
+      "url": "https://www.roedl.com/en/insights/vietnam-increase-statutory-base-salary/",
+      "confidence": "tỉ lệ & trần đã xác minh (thứ cấp); số điều chưa đối chiếu"
+    },
+    {
+      "key": "social_insurance.employer.union_fee",
+      "value": 0.02,
+      "document": "Luật Công đoàn 2024; NĐ hướng dẫn",
+      "article": "kinh phí công đoàn 2% quỹ lương đóng BHXH",
+      "effective_from": "2025-07-01",
+      "url": "https://recruitgo.com/calculators/vietnam-salary-calculator/",
+      "confidence": "tỉ lệ đã xác minh (thứ cấp); mức trần KPCĐ chưa xác minh"
+    },
+    {
+      "key": "personal_income_tax.deductions",
+      "value": "bản thân 15.500.000/tháng; người phụ thuộc 6.200.000/tháng",
+      "document": "Nghị quyết 110/2025/UBTVQH15; Luật Thuế TNCN 109/2025/QH15; NĐ 253/2026/NĐ-CP",
+      "article": "điều chỉnh mức giảm trừ gia cảnh",
+      "effective_from": "2026-01-01",
+      "url": "https://vietnamlawmagazine.vn/vietnams-new-personal-income-tax-regime-what-foreign-workers-and-investors-need-to-know-80001.html",
+      "confidence": "đã xác minh (thứ cấp); số Nghị quyết 110/2025 lấy từ trí nhớ, chưa đối chiếu"
+    },
+    {
+      "key": "personal_income_tax.brackets",
+      "value": "5 bậc: 5% đến 10tr; 10% đến 30tr; 20% đến 60tr; 30% đến 100tr; 35% trên 100tr (tháng)",
+      "document": "Luật Thuế TNCN 109/2025/QH15 (hiệu lực 01/07/2026; phần thu nhập từ tiền lương, tiền công của cá nhân cư trú áp dụng từ kỳ tính thuế 2026)",
+      "article": "Điều về biểu thuế lũy tiến từng phần",
+      "effective_from": "2026-01-01",
+      "url": "https://vietnamlawmagazine.vn/vietnams-new-personal-income-tax-regime-what-foreign-workers-and-investors-need-to-know-80001.html",
+      "confidence": "đã xác minh (thứ cấp). Biểu 7 bậc cũ áp dụng đến hết kỳ tính thuế 2025 (lưu trong brackets_history). Hướng dẫn: NĐ 253/2026/NĐ-CP, TT 87/2026/TT-BTC"
+    },
+    {
+      "key": "personal_income_tax.short_contract_threshold",
+      "value": 5000000,
+      "document": "Luật Thuế TNCN 109/2025/QH15; NĐ 253/2026/NĐ-CP; TT 87/2026/TT-BTC",
+      "article": "khấu trừ 10% với HĐ dưới 3 tháng/không HĐ, mỗi lần chi trả từ 5 triệu",
+      "effective_from": "2026-07-01",
+      "url": "https://vietnamlawmagazine.vn/vietnams-new-personal-income-tax-regime-what-foreign-workers-and-investors-need-to-know-80001.html",
+      "confidence": "đã xác minh (thứ cấp); trước 01/07/2026 là 2.000.000"
+    },
+    {
+      "key": "personal_income_tax.non_resident_rate",
+      "value": 0.2,
+      "document": "Luật Thuế TNCN 109/2025/QH15",
+      "article": "thu nhập từ tiền lương của cá nhân không cư trú",
+      "effective_from": "2026-07-01",
+      "url": "https://vietnamlawmagazine.vn/vietnams-new-personal-income-tax-regime-what-foreign-workers-and-investors-need-to-know-80001.html",
+      "confidence": "đã xác minh (thứ cấp)"
+    },
+    {
+      "key": "overtime",
+      "value": "150% ngày thường; 200% ngày nghỉ hằng tuần; 300% ngày lễ; +30% đêm; ≤40 giờ/tháng; ≤200 giờ/năm (300 giờ ngành đặc thù)",
+      "document": "Bộ luật Lao động 45/2019/QH14; NĐ 145/2020/NĐ-CP",
+      "article": "Điều 98, 107 BLLĐ; Điều 59-60 NĐ 145/2020",
+      "effective_from": "2021-01-01",
+      "url": "https://thuvienphapluat.vn/van-ban/Lao-dong-Tien-luong/Bo-Luat-lao-dong-2019-333670.aspx",
+      "confidence": "CHƯA xác minh từ nguồn trong lần này (kiến thức luật); đã hạ max_hours_year 300 -> 200 vì chưa xác nhận phòng khám thuộc nhóm 300 giờ"
+    },
+    {
+      "key": "leave.annual_days_base",
+      "value": 12,
+      "document": "Bộ luật Lao động 45/2019/QH14",
+      "article": "Điều 113",
+      "effective_from": "2021-01-01",
+      "url": "https://thuvienphapluat.vn/van-ban/Lao-dong-Tien-luong/Bo-Luat-lao-dong-2019-333670.aspx",
+      "confidence": "CHƯA đối chiếu lần này; cứ 5 năm +1 ngày"
+    },
+    {
+      "key": "records_retention_years.outpatient_medical_record",
+      "value": 10,
+      "document": "Luật Khám bệnh, chữa bệnh 15/2023/QH15; NĐ 96/2023/NĐ-CP; Thông tư 32/2023/TT-BYT",
+      "article": "quy định về lưu trữ hồ sơ bệnh án (số điều chưa xác định)",
+      "effective_from": "2024-01-01",
+      "url": "https://thuvienphapluat.vn/van-ban/The-thao-Y-te/Luat-Kham-benh-chua-benh-2023-492840.aspx",
+      "confidence": "CHƯA xác minh; giữ giá trị cũ"
+    },
+    {
+      "key": "records_retention_years.inpatient_medical_record",
+      "value": 15,
+      "document": "Luật KBCB 15/2023/QH15 và văn bản hướng dẫn",
+      "article": "chưa xác định",
+      "effective_from": "2024-01-01",
+      "url": "https://thuvienphapluat.vn/van-ban/The-thao-Y-te/Luat-Kham-benh-chua-benh-2023-492840.aspx",
+      "confidence": "CHƯA xác minh; phòng khám ngoại trú không dùng, thời hạn nội trú có thể dài hơn 15 năm"
+    },
+    {
+      "key": "records_retention_years.narcotic_psychotropic_rx",
+      "value": 2,
+      "document": "Thông tư 20/2017/TT-BYT (sửa đổi bởi TT 04/2022/TT-BYT); Luật Dược 44/2024/QH15; NĐ 163/2025/NĐ-CP",
+      "article": "quy định lưu đơn thuốc gây nghiện/hướng thần",
+      "effective_from": "2025-07-01",
+      "url": "https://english.luatvietnam.vn/legal-updates/e-prescriptions-are-required-for-all-hospitals-from-june-30-2023-892-90609-article.html",
+      "confidence": "CHƯA xác minh; cần kiểm tra văn bản thay thế TT 20/2017 sau Luật Dược 2024"
+    },
+    {
+      "key": "records_retention_years.invoice_accounting",
+      "value": 10,
+      "document": "Luật Kế toán 88/2015/QH13 (kiểm tra có luật thay thế); Luật Quản lý thuế 108/2025/QH15; NĐ 254/2026/NĐ-CP",
+      "article": "Điều 41 Luật Kế toán 2015",
+      "effective_from": "2017-01-01",
+      "url": "https://www.crowe.com/vn/news/key-invoice-changes-under-decree-no-254-2026",
+      "confidence": "CHƯA xác minh; giữ giá trị cũ"
+    },
+    {
+      "key": "prescription.max_days_normal",
+      "value": 30,
+      "document": "Thông tư 52/2017/TT-BYT (sửa đổi TT 04/2022/TT-BYT)",
+      "article": "quy định thời gian kê đơn ngoại trú",
+      "effective_from": "2018-03-01",
+      "url": "https://english.luatvietnam.vn/legal-updates/e-prescriptions-are-required-for-all-hospitals-from-june-30-2023-892-90609-article.html",
+      "confidence": "CHƯA xác minh; cần kiểm tra thông tư kê đơn mới sau Luật Dược 2024"
+    },
+    {
+      "key": "bhyt_copay.default_patient_share",
+      "value": 0.2,
+      "document": "Luật BHYT 25/2008/QH12 sửa đổi bởi 51/2024/QH15",
+      "article": "Điều 22 (mức hưởng 100%/95%/80%)",
+      "effective_from": "2025-07-01",
+      "url": "https://luatvietnam.vn/legal-updates/law-on-health-insurance-revised-to-provide-more-benefits-for-patients-892-100868-article.html",
+      "confidence": "CHƯA xác minh chi tiết; đồng chi trả đúng tuyến 20% (nhóm 80%), 5% (nhóm 95%), 0% (nhóm 100%)"
+    },
+    {
+      "key": "vat.drugs",
+      "value": 0.05,
+      "document": "Luật Thuế GTGT 48/2024/QH15 (sửa đổi bởi 90/2025/QH15); NĐ 181/2025/NĐ-CP (sửa bởi NĐ 144/2026/NĐ-CP)",
+      "article": "Điều 9 (thuế suất 5%)",
+      "effective_from": "2025-07-01",
+      "url": "https://www.lookuptax.com/tax-changes/vietnam/vat-law-48-2024",
+      "confidence": "CHƯA xác minh toàn văn"
+    },
+    {
+      "key": "vat.medical_services",
+      "value": null,
+      "document": "Luật Thuế GTGT 48/2024/QH15",
+      "article": "Điều 5 (dịch vụ y tế không chịu thuế)",
+      "effective_from": "2025-07-01",
+      "url": "https://www.lookuptax.com/tax-changes/vietnam/vat-law-48-2024",
+      "confidence": "CHƯA xác minh toàn văn; null = không chịu thuế"
+    },
+    {
+      "key": "data_protection.breach_notify_hours",
+      "value": 72,
+      "document": "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15; NĐ 356/2025/NĐ-CP",
+      "article": "thông báo vi phạm cho cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Bộ Công an/A05)",
+      "effective_from": "2026-01-01",
+      "url": "https://www.dlapiperdataprotection.com/?c=VN&t=breach-notification",
+      "confidence": "đã xác minh (thứ cấp); số điều chưa đối chiếu"
+    }
+  ],
+  "_pending_review": [
+    {
+      "path": "data_protection.dsr_hours",
+      "module": "admin",
+      "basis": "Hạn xử lý yêu cầu của chủ thể dữ liệu (giờ)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "data_protection.dpia_review_months",
+      "module": "admin",
+      "basis": "Chu kỳ xem xét lại hồ sơ đánh giá tác động (tháng)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "data_protection.export_reason_min_length",
+      "module": "admin",
+      "basis": "Số ký tự tối thiểu của lý do xuất CCCD đầy đủ",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "prescription.chronic_icd_prefixes",
+      "module": "clinical",
+      "basis": "Tiền tố ICD-10 của bệnh mạn tính được kê đến prescription.max_days_chronic (90 ngày). CẦN ĐỐI CHIẾU danh mục bệnh mạn tính do Bộ Y tế ban hành (TT 52/2017/TT-BYT và văn bản thay thế sau Luật Dược 2024).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "prescription.max_days_psychotropic",
+      "module": "clinical",
+      "basis": "Số ngày tối đa đơn thuốc hướng thần/tiền chất; hiện dùng chung giá trị gây nghiện cấp tính (10).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "sick_leave.max_days_per_certificate",
+      "module": "clinical",
+      "basis": "Số ngày nghỉ tối đa trên mỗi giấy; cần đối chiếu TT 18/2022/TT-BYT.",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.required_fields_on_finish",
+      "module": "clinical",
+      "basis": "Trường bệnh án bắt buộc để hoàn tất khám. Giá trị cho phép: reason, history, exam, conclusion, disposition, dx_primary_icd. Khuyến nghị bổ sung history và exam (mẫu bệnh án theo TT 32/2023/TT-BYT, cần đối chiếu).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.break_glass.minutes",
+      "module": "clinical",
+      "basis": "Hiệu lực quyền truy cập khẩn cấp (phút).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.break_glass.min_reason_length",
+      "module": "clinical",
+      "basis": "Độ dài tối thiểu của lý do truy cập khẩn cấp (ký tự).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "messaging.marketing_window",
+      "module": "crm",
+      "basis": "Khung giờ gửi tin quảng cáo (docs/phap-ly.md: 7h-22h)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "messaging.max_per_day",
+      "module": "crm",
+      "basis": "Số tin quảng cáo tối đa mỗi ngày mỗi khách",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "messaging.ad_prefix",
+      "module": "crm",
+      "basis": "Nhãn bắt buộc đầu tin quảng cáo",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "messaging.forbidden_terms",
+      "module": "crm",
+      "basis": "Từ cấm trong quảng cáo dịch vụ khám chữa bệnh (so khớp không phân biệt hoa thường, bỏ khoảng trắng)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "complaint_sla",
+      "module": "crm",
+      "basis": "SLA khiếu nại (đã đọc từ file nếu có)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "finance.cashier_discount_max_pct",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: % giảm giá tối đa thu ngân tự áp, vượt cần quản lý duyệt",
+      "status": "policy"
+    },
+    {
+      "path": "finance.expense_approval_limit",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: phiếu chi vượt mức (VND) cần quản lý duyệt",
+      "status": "policy"
+    },
+    {
+      "path": "finance.advance_low_threshold",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: ngưỡng cảnh báo số dư tạm ứng thấp (VND)",
+      "status": "policy"
+    },
+    {
+      "path": "finance.alert_discount_pct",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: ngưỡng cảnh báo giảm giá bất thường (%)",
+      "status": "policy"
+    },
+    {
+      "path": "finance.alert_refund_count",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: số yêu cầu hoàn tiền/người trong kỳ gây cảnh báo",
+      "status": "policy"
+    },
+    {
+      "path": "finance.alert_shift_diff",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: chênh lệch chốt ca gây cảnh báo (VND)",
+      "status": "policy"
+    },
+    {
+      "path": "bhyt.card_no_pattern",
+      "module": "finance",
+      "basis": "Định dạng số thẻ BHYT 15 ký tự (2 chữ + 13 số) theo hướng dẫn của BHXH Việt Nam; cần đối chiếu văn bản hiện hành",
+      "status": "legal-unverified"
+    },
+    {
+      "path": "e_invoice.symbol_pattern",
+      "module": "finance",
+      "basis": "Ký hiệu hóa đơn theo TT 78/2021/TT-BTC. TT 91/2026/TT-BTC (hiệu lực 01/07/2026) đã thay thế khung cũ; quy tắc ký hiệu mới CHƯA xác minh được từ văn bản gốc",
+      "status": "legal-unverified"
+    },
+    {
+      "path": "e_invoice.tax_code_pattern",
+      "module": "finance",
+      "basis": "Mã số thuế 10 hoặc 13 số (Luật Quản lý thuế)",
+      "status": "legal-unverified"
+    },
+    {
+      "path": "e_invoice.xml_version",
+      "module": "finance",
+      "basis": "Phiên bản bản ghi XML (thẻ PBan) theo đặc tả cũ của cơ quan thuế (QĐ 1450/QĐ-TCT sửa đổi). Đặc tả theo NĐ 254/2026 + TT 91/2026 chưa lấy được: cập nhật khi nhà cung cấp HĐĐT/cơ quan thuế công bố",
+      "status": "legal-unverified"
+    },
+    {
+      "path": "labor.probation_max_days",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ25",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "labor.fixed_term_max_months",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ20.1.b",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "labor.fixed_term_max_count",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ20.2 (lần ký thứ ba trở đi là không xác định thời hạn)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "labor.max_weekly_hours",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ105",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "hr.standard_days",
+      "module": "hr",
+      "basis": "chính sách nội bộ (ngày công chuẩn/tháng)",
+      "status": "chính sách"
+    },
+    {
+      "path": "overtime.exempt_difference_only",
+      "module": "hr",
+      "basis": "TT 111/2013/TT-BTC Đ3.1.i: chỉ phần chênh lệch so với lương giờ bình thường được miễn thuế TNCN; code đang áp mặc định, chưa có cờ cấu hình",
+      "status": "[C] cần kế toán xác nhận"
+    },
+    {
+      "path": "overtime.day_normal_hours",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ105, Đ107",
+      "status": "chính sách"
+    },
+    {
+      "path": "prescription.valid_days",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.second_user_max_failures",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.second_user_window_minutes",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.second_user_roles",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.near_expiry_days",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.min_shelf_months",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.po_approval_limit",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.stocktake_diff_pct",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "pharmacy.adjust_approval_value",
+      "module": "pharmacy",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "merge_approval_hours",
+      "module": "reception",
+      "basis": "T-7: thời hạn hiệu lực xác nhận của bác sĩ khi gộp hai hồ sơ cùng có bệnh án",
+      "status": "chính sách"
+    },
+    {
+      "path": "merge_undo_days",
+      "module": "reception",
+      "basis": "chính sách nội bộ: thời hạn hoàn tác gộp hồ sơ",
+      "status": "chính sách"
+    },
+    {
+      "path": "minor_guardian_age",
+      "module": "reception",
+      "basis": "Luật BVDLCN/Nghị định 13/2023 Đ20: dưới 16 tuổi cần người giám hộ đồng ý",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "child_phone_age",
+      "module": "reception",
+      "basis": "chính sách nội bộ: trẻ dưới 14 tuổi dùng SĐT người thân",
+      "status": "chính sách"
+    },
+    {
+      "path": "insurance_expiry_warning_days",
+      "module": "reception",
+      "basis": "chính sách nội bộ: cảnh báo thẻ BHYT sắp hết hạn",
+      "status": "chính sách"
+    },
+    {
+      "path": "bhyt_benefit_rates",
+      "module": "reception",
+      "basis": "Luật BHYT Đ22: mức hưởng 80/95/100%",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "dedupe.threshold",
+      "module": "reception",
+      "basis": "chính sách nội bộ: ngưỡng điểm nghi trùng hồ sơ",
+      "status": "chính sách"
+    },
+    {
+      "path": "queue_priority.child_under_age",
+      "module": "reception",
+      "basis": "ưu tiên trẻ dưới 6 tuổi (chính sách/TT 54/2017/TT-BYT về hướng dẫn tiếp đón)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "queue_priority.elderly_from_age",
+      "module": "reception",
+      "basis": "chính sách nội bộ, tham chiếu Luật Người cao tuổi",
+      "status": "chính sách"
+    },
+    {
+      "path": "queue_priority.normal_per_priority",
+      "module": "reception",
+      "basis": "chính sách nội bộ: xen kẽ 1 ưu tiên : 3 thường",
+      "status": "chính sách"
+    },
+    {
+      "path": "queue.wait_alert_minutes",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "queue.max_calls",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "queue.absent_push_back",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "appointment.default_minutes",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "appointment.on_time_minutes",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "appointment.reminder_hours",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "appointment.free_cancel_hours",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "clinic_hours",
+      "module": "reception",
+      "basis": "chính sách nội bộ: giờ làm việc mặc định khi bác sĩ chưa có ca",
+      "status": "chính sách"
+    },
+    {
+      "path": "public_booking.max_days_ahead",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "public_booking.max_open_per_phone",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "public_booking.max_requests_per_10min",
+      "module": "reception",
+      "basis": "chính sách nội bộ (TH-5)",
+      "status": "chính sách"
+    },
+    {
+      "path": "followup.lost_after_days",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "followup.reminder_days",
+      "module": "reception",
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "path": "bhyt.benefit_levels",
+      "module": "admin",
+      "basis": "Mức hưởng BHYT theo ký tự thứ 3 của mã thẻ (QĐ 1666/QĐ-BHXH; CHƯA xác minh, cần BHXH/pháp chế đối chiếu)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "statistics.min_cell",
+      "module": "admin",
+      "basis": "Ngưỡng ẩn ô thống kê bệnh phổ biến: ô dưới số này hiển thị <N (ẩn danh); cần pháp chế xác nhận",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "security.bulk_read_threshold",
+      "module": "admin",
+      "basis": "Cảnh báo khi một người đọc NHIỀU HƠN số hồ sơ bệnh nhân khác nhau trong cửa sổ (QL-35)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "security.window_minutes",
+      "module": "admin",
+      "basis": "Cửa sổ trượt (phút) cho các quy tắc phát hiện đọc/xuất/đăng nhập sai",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "security.export_rows_threshold",
+      "module": "admin",
+      "basis": "Một lần xuất từ số bản ghi này trở lên thì cảnh báo",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "security.export_count_threshold",
+      "module": "admin",
+      "basis": "Số lần xuất trong cửa sổ thì cảnh báo",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "security.login_fail_threshold",
+      "module": "admin",
+      "basis": "Số lần đăng nhập sai trong cửa sổ (theo IP hoặc tài khoản) thì cảnh báo",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.attachment_max_mb",
+      "module": "clinical",
+      "basis": "Dung lượng tối đa mỗi tệp đính kèm bệnh án (MB).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.attachment_allowed_ext",
+      "module": "clinical",
+      "basis": "Định dạng tệp đính kèm cho phép.",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.followup_grace_days",
+      "module": "clinical",
+      "basis": "Số ngày trễ tối đa sau ngày hẹn vẫn tính là tái khám đúng hẹn.",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.blocked_control_classes",
+      "module": "clinical",
+      "basis": "Bổ sung nhóm kiểm soát không được giao thuốc tận nơi. Luôn chặn sẵn: narcotic, psychotropic, precursor, radioactive, toxic, special_control (rà soát pháp lý 2026-12-20).",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "clinical.pacs_url_template (settings)",
+      "module": "clinical",
+      "basis": "Khuôn URL PACS có {study_uid}; cần đăng ký/cấu hình với nhà cung cấp PACS.",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "loyalty.points_expire_months",
+      "module": "crm",
+      "basis": "Số tháng điểm thành viên hết hạn (mặc định kinh doanh, cần xác nhận chính sách)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.allowed_control_classes",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.storefront_allowed_control_classes",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.require_valid_rx",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.require_pharmacist_release",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.max_attempts",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.return_to_stock_policy",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.allowed_carriers",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.carrier_contract_required",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.cold_chain_temp_c",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.cold_chain_max_transit_minutes",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.otp_required",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.receiver_min_age",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.photo_required",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.photo_subject",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.photo_retention_days",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.photo_retention_days_min",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.photo_retention_days_max",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.signature_retention_days",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.capture_gps",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.gps_retention_days",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.records_retention_years",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.display_license_info",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "delivery.cod_allowed",
+      "module": "delivery",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "finance.attachment_max_bytes",
+      "module": "finance",
+      "basis": "Quy chế nội bộ: dung lượng tối đa mỗi chứng từ đính kèm (10MB). Cần nâng MAX_BODY_BYTES của core tương ứng.",
+      "status": "policy"
+    },
+    {
+      "path": "finance.pay_link_ttl_minutes",
+      "module": "finance",
+      "basis": "Chính sách nội bộ: hạn dùng liên kết thanh toán trực tuyến (phút)",
+      "status": "policy"
+    },
+    {
+      "path": "finance.budget_warn_pct",
+      "module": "finance",
+      "basis": "Chính sách nội bộ: % ngân sách tháng gây cảnh báo sắp vượt",
+      "status": "policy"
+    },
+    {
+      "path": "finance.insurer_payment_days",
+      "module": "finance",
+      "basis": "Thỏa thuận với hãng bảo hiểm: số ngày hạn thanh toán hồ sơ bảo hiểm tư nhân (mặc định, chỉnh theo hợp đồng từng hãng)",
+      "status": "policy"
+    },
+    {
+      "path": "tax.cit_rate",
+      "module": "finance",
+      "basis": "Luật Thuế TNDN: thuế suất phổ thông 20%. CHƯA đối chiếu văn bản sửa đổi (Luật 67/2025/QH15) và mức ưu đãi cho doanh nghiệp nhỏ; kế toán xác nhận",
+      "status": "legal-unverified"
+    },
+    {
+      "path": "overtime.night_extra_ot_pct",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ98.3, NĐ 145/2020 Đ55: làm thêm ban đêm trả thêm ít nhất 20% đơn giá giờ ban ngày; code dùng mặc định 0,2 khi thiếu khóa",
+      "status": "[C] cần kế toán/pháp chế xác nhận"
+    },
+    {
+      "path": "overtime.night_extra_ot_multiplies_coef",
+      "module": "hr",
+      "basis": "NĐ 145/2020 Đ55: 20% nhân thêm hệ số 150%/200%/300%; đặt false nếu hiểu là 20% đơn giá giờ thường",
+      "status": "[C] cần kế toán xác nhận"
+    },
+    {
+      "path": "hr.late_grace_min",
+      "module": "hr",
+      "basis": "chính sách nội bộ: ngưỡng trễ/sớm không tính (phút)",
+      "status": "chính sách"
+    },
+    {
+      "path": "hr.leave_overflow",
+      "module": "hr",
+      "basis": "reject: chặn đơn vượt quỹ phép; unpaid: tự chuyển phần vượt sang nghỉ không lương",
+      "status": "chính sách"
+    },
+    {
+      "path": "hr.advance_max_pct",
+      "module": "hr",
+      "basis": "chính sách nội bộ: hạn mức tạm ứng theo % lương cơ bản",
+      "status": "chính sách"
+    },
+    {
+      "path": "hr.qr_ttl_sec",
+      "module": "hr",
+      "basis": "chính sách nội bộ: hạn mã QR chấm công (giây)",
+      "status": "chính sách"
+    },
+    {
+      "path": "hr.qr_flag_action",
+      "module": "hr",
+      "basis": "pending: gắn cờ chờ duyệt; reject: từ chối chấm công ngoài bán kính/thiết bị lạ",
+      "status": "chính sách"
+    },
+    {
+      "path": "hr.device_offline_min",
+      "module": "hr",
+      "basis": "chính sách nội bộ: quá số phút này không đồng bộ thì cảnh báo mất kết nối máy chấm công",
+      "status": "chính sách"
+    },
+    {
+      "path": "hr.ship_allowance_per_order",
+      "module": "hr",
+      "basis": "Chính sách phòng khám (mức cấu hình ở hr_ship_rates)",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "hr.slip_complaint_days",
+      "module": "hr",
+      "basis": "Thời hạn khiếu nại phiếu lương theo nội quy",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "labor.resign_notice_days",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ35",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "labor.severance_months_per_year",
+      "module": "hr",
+      "basis": "BLLĐ 2019 Đ46",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "hr.kpi_grades",
+      "module": "hr",
+      "basis": "Chính sách nội bộ",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.enabled",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.require_wholesale_license",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.require_gdp",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.allow_clinic_or_retail_pharmacy_wholesale",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.stock_source_warehouse_types",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.allowed_buyer_types",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.require_buyer_license_valid",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.buyer_license_warn_days",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.deliver_to_licensed_address_only",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.blocked_control_classes",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.blocked_item_states",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.allow_prescription_drugs",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.ecommerce_wholesale_allowed",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.require_ecommerce_notification",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.docs_required",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.docs_retention_years",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.lot_trace_required",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.warn_above_declared_price",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "partner_sales.cold_chain_same_as_delivery",
+      "module": "partner_sales",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.role_clinic_data",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.dpa_required_before_data",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.dpa_min_terms",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.processor_breach_notice_hours",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.dpia_file_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.dpia_review_months",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.data_residency",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.cross_border_allowed",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.important_data_sensitive_threshold",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.encrypt_at_rest_and_transit",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.support_access_max_hours",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.export_always_allowed",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.export_window_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.export_window_days_min",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.export_formats",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.post_termination_hold_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.backup_retention_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.medical_record_retention_owner",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.vat_software_status",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.vat_rate_other_services_percent",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.vat_reduction_end_date",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.einvoice_trigger",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.einvoice_max_days_after_period",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.einvoice_with_tax_authority_code",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.einvoice_buyer_fields",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.overdue_grace_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.overdue_restrict_after_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.overdue_readonly_after_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.overdue_clinical_write_exception",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.suspension_notice_days",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "platform.never_delete_for_debt",
+      "module": "platform",
+      "basis": "",
+      "status": "chưa xác minh"
+    },
+    {
+      "path": "followup.severe_icd_prefixes",
+      "module": "reception",
+      "basis": "TD-22: mã ICD-10 coi là bệnh nặng khi bệnh nhân bỏ tái khám (đẩy lên đầu danh sách gọi lại)",
+      "status": "[C] bác sĩ/chuyên gia xác nhận danh mục"
+    },
+    {
+      "path": "noshow.flag_after_consecutive",
+      "module": "reception",
+      "basis": "TD-22: số lần vắng liên tiếp thì yêu cầu đặt cọc hoặc xác nhận qua điện thoại",
+      "status": "chính sách"
+    },
+    {
+      "path": "queue.notify_ahead",
+      "module": "reception",
+      "basis": "TD-26: báo bệnh nhân khi còn ngần này người đứng trước",
+      "status": "chính sách"
+    },
+    {
+      "path": "appointment.early_warning_minutes",
+      "module": "reception",
+      "basis": "TD-11: cảnh báo đến sớm hơn giờ hẹn",
+      "status": "chính sách"
+    },
+    {
+      "path": "appointment.late_warning_minutes",
+      "module": "reception",
+      "basis": "TD-11: cảnh báo đến muộn hơn giờ hẹn",
+      "status": "chính sách"
+    }
+  ],
+  "sick_leave": {
+    "max_days_per_certificate": 30
+  },
+  "clinical": {
+    "required_fields_on_finish": [
+      "dx_primary_icd",
+      "reason"
+    ],
+    "break_glass": {
+      "minutes": 60,
+      "min_reason_length": 15
+    },
+    "attachment_max_mb": 20,
+    "attachment_allowed_ext": [
+      "pdf",
+      "jpg",
+      "jpeg",
+      "png",
+      "webp",
+      "gif",
+      "dcm",
+      "txt",
+      "csv",
+      "docx",
+      "xlsx"
+    ],
+    "followup_grace_days": 3,
+    "pacs_url_template (settings)": ""
+  },
+  "messaging": {
+    "marketing_window": {
+      "from": "07:00",
+      "to": "22:00"
+    },
+    "max_per_day": 3,
+    "ad_prefix": "[QC]",
+    "forbidden_terms": [
+      "khỏi 100%",
+      "khỏi hoàn toàn",
+      "cam kết khỏi",
+      "đảm bảo khỏi",
+      "chữa khỏi hẳn",
+      "không tái phát",
+      "tốt nhất",
+      "hiệu quả nhất",
+      "số 1",
+      "số một",
+      "rẻ nhất",
+      "duy nhất",
+      "hàng đầu"
+    ]
+  },
+  "complaint_sla": {
+    "first_response_hours": 24,
+    "resolve_days": 5
+  },
+  "finance": {
+    "cashier_discount_max_pct": 5,
+    "expense_approval_limit": 5000000,
+    "advance_low_threshold": 500000,
+    "alert_discount_pct": 20,
+    "alert_refund_count": 3,
+    "alert_shift_diff": 100000,
+    "attachment_max_bytes": 10485760,
+    "pay_link_ttl_minutes": 30,
+    "budget_warn_pct": 90,
+    "insurer_payment_days": 30
+  },
+  "bhyt": {
+    "card_no_pattern": "^[A-Z]{2}\\d{13}$",
+    "benefit_levels": {
+      "1": 100,
+      "2": 100,
+      "3": 95,
+      "4": 80,
+      "5": 100
+    }
+  },
+  "e_invoice": {
+    "symbol_pattern": "^[CK]\\d{2}[TDLM][A-Z]{2}$",
+    "tax_code_pattern": "^\\d{10}(-?\\d{3})?$",
+    "xml_version": "2.0.0"
+  },
+  "labor": {
+    "probation_max_days": {
+      "manager": 180,
+      "university": 60,
+      "intermediate": 30,
+      "other": 6
+    },
+    "fixed_term_max_months": 36,
+    "fixed_term_max_count": 2,
+    "max_weekly_hours": 48,
+    "resign_notice_days": {
+      "indefinite": 45,
+      "probation": 3,
+      "service": 3,
+      "fixed": 30
+    },
+    "severance_months_per_year": 0.5
+  },
+  "hr": {
+    "standard_days": 26,
+    "late_grace_min": 5,
+    "leave_overflow": "reject",
+    "advance_max_pct": 0.5,
+    "qr_ttl_sec": 60,
+    "qr_flag_action": "pending",
+    "device_offline_min": 15,
+    "ship_allowance_per_order": 0,
+    "slip_complaint_days": 30,
+    "kpi_grades": {
+      "C": 0,
+      "B": 70,
+      "A": 90
+    }
+  },
+  "pharmacy": {
+    "second_user_max_failures": 5,
+    "second_user_window_minutes": 15,
+    "second_user_roles": [
+      "doctor",
+      "pharmacist"
+    ],
+    "near_expiry_days": [
+      180,
+      90,
+      30
+    ],
+    "min_shelf_months": 6,
+    "po_approval_limit": 20000000,
+    "stocktake_diff_pct": 5,
+    "adjust_approval_value": 500000
+  },
+  "merge_approval_hours": 24,
+  "merge_undo_days": 30,
+  "minor_guardian_age": 16,
+  "child_phone_age": 14,
+  "insurance_expiry_warning_days": 30,
+  "bhyt_benefit_rates": [
+    80,
+    95,
+    100
+  ],
+  "dedupe": {
+    "threshold": 60
+  },
+  "queue_priority": {
+    "child_under_age": 6,
+    "elderly_from_age": 75,
+    "normal_per_priority": 3
+  },
+  "queue": {
+    "wait_alert_minutes": 45,
+    "max_calls": 3,
+    "absent_push_back": 5,
+    "notify_ahead": 3
+  },
+  "appointment": {
+    "default_minutes": 15,
+    "on_time_minutes": 15,
+    "reminder_hours": 24,
+    "free_cancel_hours": 2,
+    "early_warning_minutes": 30,
+    "late_warning_minutes": 15
+  },
+  "clinic_hours": {
+    "closed_weekdays": [
+      0
+    ],
+    "shifts": [
+      [
+        "07:30",
+        "11:30"
+      ],
+      [
+        "13:30",
+        "17:00"
+      ]
+    ]
+  },
+  "public_booking": {
+    "max_days_ahead": 60,
+    "max_open_per_phone": 3,
+    "max_requests_per_10min": 10
+  },
+  "followup": {
+    "lost_after_days": 30,
+    "reminder_days": 3,
+    "severe_icd_prefixes": [
+      "C",
+      "I20",
+      "I21",
+      "I22",
+      "I60",
+      "I61",
+      "I63",
+      "I64",
+      "J96",
+      "N17",
+      "N18",
+      "K70",
+      "K74"
+    ]
+  },
+  "statistics": {
+    "min_cell": 3
+  },
+  "security": {
+    "bulk_read_threshold": 50,
+    "window_minutes": 10,
+    "export_rows_threshold": 1000,
+    "export_count_threshold": 5,
+    "login_fail_threshold": 5
+  },
+  "delivery": {
+    "blocked_control_classes": [],
+    "allowed_control_classes": [
+      "otc",
+      "rx",
+      "restricted_retail"
+    ],
+    "storefront_allowed_control_classes": [
+      "otc"
+    ],
+    "require_valid_rx": true,
+    "require_pharmacist_release": true,
+    "max_attempts": 3,
+    "return_to_stock_policy": "quarantine_pharmacist_review",
+    "allowed_carriers": [
+      "own_staff",
+      "contracted_carrier"
+    ],
+    "carrier_contract_required": true,
+    "cold_chain_temp_c": [
+      2,
+      8
+    ],
+    "cold_chain_max_transit_minutes": 240,
+    "otp_required": true,
+    "receiver_min_age": 18,
+    "photo_required": true,
+    "photo_subject": "parcel_and_door",
+    "photo_retention_days": 90,
+    "photo_retention_days_min": 30,
+    "photo_retention_days_max": 365,
+    "signature_retention_days": 365,
+    "capture_gps": false,
+    "gps_retention_days": 30,
+    "records_retention_years": 10,
+    "display_license_info": true,
+    "cod_allowed": true
+  },
+  "loyalty": {
+    "points_expire_months": 12
+  },
+  "tax": {
+    "cit_rate": 0.2
+  },
+  "partner_sales": {
+    "enabled": false,
+    "require_wholesale_license": true,
+    "require_gdp": true,
+    "allow_clinic_or_retail_pharmacy_wholesale": false,
+    "stock_source_warehouse_types": [
+      "wholesale"
+    ],
+    "allowed_buyer_types": [
+      "wholesaler",
+      "retail_pharmacy",
+      "retail_counter",
+      "medical_facility"
+    ],
+    "require_buyer_license_valid": true,
+    "buyer_license_warn_days": [
+      60,
+      30,
+      7
+    ],
+    "deliver_to_licensed_address_only": true,
+    "blocked_control_classes": [
+      "special_control"
+    ],
+    "blocked_item_states": [
+      "expired",
+      "recalled",
+      "no_registration_number",
+      "quarantine",
+      "near_expiry_under_min_shelf"
+    ],
+    "allow_prescription_drugs": true,
+    "ecommerce_wholesale_allowed": true,
+    "require_ecommerce_notification": true,
+    "docs_required": [
+      "einvoice",
+      "delivery_note_with_lot_expiry",
+      "buyer_license_copy"
+    ],
+    "docs_retention_years": 10,
+    "lot_trace_required": true,
+    "warn_above_declared_price": true,
+    "cold_chain_same_as_delivery": true
+  },
+  "platform": {
+    "role_clinic_data": "processor",
+    "dpa_required_before_data": true,
+    "dpa_min_terms": [
+      "purpose_scope",
+      "instructions_only",
+      "security_measures",
+      "sub_processors",
+      "breach_notice",
+      "data_subject_request_help",
+      "return_or_delete",
+      "audit",
+      "liability"
+    ],
+    "processor_breach_notice_hours": 24,
+    "dpia_file_days": 60,
+    "dpia_review_months": 6,
+    "data_residency": "VN",
+    "cross_border_allowed": false,
+    "important_data_sensitive_threshold": 10000,
+    "encrypt_at_rest_and_transit": true,
+    "support_access_max_hours": 8,
+    "export_always_allowed": true,
+    "export_window_days": 90,
+    "export_window_days_min": 60,
+    "export_formats": [
+      "pdf_a_per_record",
+      "json",
+      "xml_bhyt_1_5_7_15",
+      "csv",
+      "attachments_original"
+    ],
+    "post_termination_hold_days": 90,
+    "backup_retention_days": 35,
+    "medical_record_retention_owner": "clinic",
+    "vat_software_status": "not_subject",
+    "vat_rate_other_services_percent": 8,
+    "vat_reduction_end_date": "2026-12-31",
+    "einvoice_trigger": "earlier_of_collection_or_period_end",
+    "einvoice_max_days_after_period": 7,
+    "einvoice_with_tax_authority_code": true,
+    "einvoice_buyer_fields": [
+      "legal_name",
+      "tax_code",
+      "address"
+    ],
+    "overdue_grace_days": 15,
+    "overdue_restrict_after_days": 15,
+    "overdue_readonly_after_days": 60,
+    "overdue_clinical_write_exception": true,
+    "suspension_notice_days": 30,
+    "never_delete_for_debt": true
+  },
+  "noshow": {
+    "flag_after_consecutive": 3
+  }
+}

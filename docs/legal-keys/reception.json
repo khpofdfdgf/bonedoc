@@ -1,0 +1,219 @@
+{
+  "module": "reception",
+  "note": "Khóa pháp lý/chính sách module reception đọc từ q.legal (config/legal-params.json). Thiếu khóa thì dùng mặc định (cột default). Agent reception không sửa config/legal-params.json; pháp chế cần thêm các khóa dưới đây (T-17).",
+  "keys_to_add": [
+    {
+      "key": "data_protection.consent_text",
+      "default": "(mẫu trong code: DEFAULT_CONSENT_TEXT)",
+      "basis": "Luật BVDLCN: nội dung đồng ý phải rõ ràng, có phiên bản; hiển thị trên trang đặt lịch online (T-8). Đổi nội dung thì phải tăng data_protection.consent_version",
+      "status": "[C] pháp chế duyệt nội dung"
+    },
+    {
+      "key": "merge_approval_hours",
+      "default": 24,
+      "basis": "T-7: thời hạn hiệu lực xác nhận của bác sĩ khi gộp hai hồ sơ cùng có bệnh án",
+      "status": "chính sách"
+    },
+    {
+      "key": "merge_undo_days",
+      "default": 30,
+      "basis": "chính sách nội bộ: thời hạn hoàn tác gộp hồ sơ",
+      "status": "chính sách"
+    },
+    {
+      "key": "minor_guardian_age",
+      "default": 16,
+      "basis": "Luật BVDLCN/Nghị định 13/2023 Đ20: dưới 16 tuổi cần người giám hộ đồng ý",
+      "status": "chưa xác minh"
+    },
+    {
+      "key": "child_phone_age",
+      "default": 14,
+      "basis": "chính sách nội bộ: trẻ dưới 14 tuổi dùng SĐT người thân",
+      "status": "chính sách"
+    },
+    {
+      "key": "insurance_expiry_warning_days",
+      "default": 30,
+      "basis": "chính sách nội bộ: cảnh báo thẻ BHYT sắp hết hạn",
+      "status": "chính sách"
+    },
+    {
+      "key": "bhyt_benefit_rates",
+      "default": [
+        80,
+        95,
+        100
+      ],
+      "basis": "Luật BHYT Đ22: mức hưởng 80/95/100%",
+      "status": "chưa xác minh"
+    },
+    {
+      "key": "dedupe.threshold",
+      "default": 60,
+      "basis": "chính sách nội bộ: ngưỡng điểm nghi trùng hồ sơ",
+      "status": "chính sách"
+    },
+    {
+      "key": "queue_priority.child_under_age",
+      "default": 6,
+      "basis": "ưu tiên trẻ dưới 6 tuổi (chính sách/TT 54/2017/TT-BYT về hướng dẫn tiếp đón)",
+      "status": "chưa xác minh"
+    },
+    {
+      "key": "queue_priority.elderly_from_age",
+      "default": 75,
+      "basis": "chính sách nội bộ, tham chiếu Luật Người cao tuổi",
+      "status": "chính sách"
+    },
+    {
+      "key": "queue_priority.normal_per_priority",
+      "default": 3,
+      "basis": "chính sách nội bộ: xen kẽ 1 ưu tiên : 3 thường",
+      "status": "chính sách"
+    },
+    {
+      "key": "queue.wait_alert_minutes",
+      "default": 45,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "queue.max_calls",
+      "default": 3,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "queue.absent_push_back",
+      "default": 5,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "appointment.default_minutes",
+      "default": 15,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "appointment.on_time_minutes",
+      "default": 15,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "appointment.reminder_hours",
+      "default": 24,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "appointment.free_cancel_hours",
+      "default": 2,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "clinic_hours",
+      "default": {
+        "closed_weekdays": [
+          0
+        ],
+        "shifts": [
+          [
+            "07:30",
+            "11:30"
+          ],
+          [
+            "13:30",
+            "17:00"
+          ]
+        ]
+      },
+      "basis": "chính sách nội bộ: giờ làm việc mặc định khi bác sĩ chưa có ca",
+      "status": "chính sách"
+    },
+    {
+      "key": "public_booking.max_days_ahead",
+      "default": 60,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "public_booking.max_open_per_phone",
+      "default": 3,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "public_booking.max_requests_per_10min",
+      "default": 10,
+      "basis": "chính sách nội bộ (TH-5)",
+      "status": "chính sách"
+    },
+    {
+      "key": "followup.lost_after_days",
+      "default": 30,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "followup.reminder_days",
+      "default": 3,
+      "basis": "chính sách nội bộ",
+      "status": "chính sách"
+    },
+    {
+      "key": "followup.severe_icd_prefixes",
+      "default": [
+        "C",
+        "I20",
+        "I21",
+        "I22",
+        "I60",
+        "I61",
+        "I63",
+        "I64",
+        "J96",
+        "N17",
+        "N18",
+        "K70",
+        "K74"
+      ],
+      "basis": "TD-22: mã ICD-10 coi là bệnh nặng khi bệnh nhân bỏ tái khám (đẩy lên đầu danh sách gọi lại)",
+      "status": "[C] bác sĩ/chuyên gia xác nhận danh mục"
+    },
+    {
+      "key": "noshow.flag_after_consecutive",
+      "default": 3,
+      "basis": "TD-22: số lần vắng liên tiếp thì yêu cầu đặt cọc hoặc xác nhận qua điện thoại",
+      "status": "chính sách"
+    },
+    {
+      "key": "queue.notify_ahead",
+      "default": 3,
+      "basis": "TD-26: báo bệnh nhân khi còn ngần này người đứng trước",
+      "status": "chính sách"
+    },
+    {
+      "key": "appointment.early_warning_minutes",
+      "default": 30,
+      "basis": "TD-11: cảnh báo đến sớm hơn giờ hẹn",
+      "status": "chính sách"
+    },
+    {
+      "key": "appointment.late_warning_minutes",
+      "default": 15,
+      "basis": "TD-11: cảnh báo đến muộn hơn giờ hẹn",
+      "status": "chính sách"
+    }
+  ],
+  "env": [
+    {
+      "name": "TRUST_PROXY",
+      "value": "1",
+      "basis": "TH-5: chỉ khi chạy sau reverse proxy tin cậy thì reception đọc X-Forwarded-For (phần tử cuối). Cần core cung cấp q.headers (xem docs/modules/reception.md, mục Đề xuất sửa core)"
+    }
+  ]
+}

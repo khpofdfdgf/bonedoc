@@ -1,0 +1,21 @@
+body.pub-booking { background: var(--bg); margin: 0; }
+.bk { max-width: 720px; margin: 0 auto; padding: 16px; font-size: 14px; }
+.bk .hp { position: absolute; left: -9999px; }
+.bk .ok { text-align: center; }
+.bk .ok .code { font-size: 34px; font-weight: 700; letter-spacing: 3px; color: var(--brand); }
+.bk .qr { display: inline-block; width: 180px; line-height: 0; }
+.bk .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.bk .field input { width: 100%; }
+.bk .consent { font-size: 90%; white-space: pre-wrap; }
+.bk .msg { margin: 8px 0 0; color: var(--bad); min-height: 1.4em; }
+.bk .res { margin-top: 12px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius); }
+.bk .res b { color: var(--brand); letter-spacing: 1px; }
+.bk .lk-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bk .lk-row input { width: 100%; }
+@media (max-width: 640px) {
+  .bk { padding: 10px; }
+  .bk .form-grid { grid-template-columns: 1fr; }
+  .bk .lk-row { grid-template-columns: 1fr; }
+  .bk button.pri { width: 100%; height: 44px; }
+  .bk input, .bk select { height: 42px; font-size: 16px; }
+}

@@ -1,0 +1,782 @@
+{
+  "module": "Khám & Điều trị",
+  "summary": "Nhóm chức năng cốt lõi phục vụ bác sĩ trong quá trình khám: lập bệnh án điện tử (sinh hiệu, triệu chứng, chẩn đoán ICD-10, mẫu theo chuyên khoa), kê đơn thuốc có cảnh báo dị ứng/tương tác và liên thông đơn thuốc quốc gia, chỉ định và nhận kết quả xét nghiệm/chẩn đoán hình ảnh, giấy chuyển tuyến/nghỉ ốm, theo dõi bệnh mạn tính và ký số các văn bản y tế theo quy định của Bộ Y tế (Thông tư 46/2018/TT-BYT, Thông tư 04/2022/TT-BYT về đơn thuốc, Nghị định 13/2023/NĐ-CP về dữ liệu cá nhân).",
+  "features": [
+    {
+      "id": "KB-01",
+      "name": "Tạo và mở bệnh án điện tử theo lượt khám",
+      "description": "Mỗi lượt khám tạo một bệnh án gắn với bệnh nhân, bác sĩ, phòng khám, chuyên khoa, thời gian vào khám, loại khám (khám mới, tái khám, cấp cứu, khám sức khỏe). Bác sĩ mở từ danh sách chờ khám; hệ thống tự điền thông tin hành chính từ hồ sơ bệnh nhân và hiển thị nhanh tiền sử, dị ứng, thuốc đang dùng.",
+      "roles": [
+        "Bác sĩ",
+        "Điều dưỡng",
+        "Lễ tân"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Từ danh sách chờ, bác sĩ mở bệnh án trong dưới 2 giây; thông tin hành chính tự điền đúng 100%; một lượt khám chỉ có một bệnh án; dị ứng của bệnh nhân hiển thị nổi bật ở đầu trang.",
+      "status": "done",
+      "status_note": "Mở bệnh án từ hàng chờ, một lượt khám một bệnh án, dị ứng hiển thị nổi bật; test có."
+    },
+    {
+      "id": "KB-02",
+      "name": "Ghi nhận sinh hiệu và chỉ số cơ thể",
+      "description": "Nhập mạch, nhiệt độ, huyết áp (tâm thu/tâm trương), nhịp thở, SpO2, cân nặng, chiều cao, vòng bụng, đường huyết mao mạch. Tự tính BMI, diện tích da, phân loại huyết áp; với trẻ em tính Z-score theo tuổi. Giá trị ngoài ngưỡng được tô màu cảnh báo; có biểu đồ xu hướng qua các lần khám.",
+      "roles": [
+        "Điều dưỡng",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "BMI tính đúng với sai số làm tròn 0,1; giá trị ngoài ngưỡng cấu hình hiển thị màu đỏ; không cho lưu giá trị phi lý (ví dụ nhiệt độ > 45 °C) mà không xác nhận; biểu đồ hiển thị tối thiểu 10 lần đo gần nhất.",
+      "status": "done",
+      "status_note": "BMI/BSA, cờ ngoài ngưỡng tô đỏ, giá trị phi lý cần xác nhận. Ngưỡng cảnh báo đang cố định trong code (chưa cấu hình được qua giao diện)."
+    },
+    {
+      "id": "KB-03",
+      "name": "Ghi lý do khám, bệnh sử và triệu chứng",
+      "description": "Nhập lý do đến khám, quá trình bệnh lý, triệu chứng cơ năng và thực thể bằng văn bản tự do hoặc chọn từ danh mục triệu chứng gợi ý theo chuyên khoa; hỗ trợ cụm từ gõ tắt và nhập giọng nói. Lưu thời điểm khởi phát, mức độ, vị trí.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Gợi ý triệu chứng xuất hiện sau khi gõ 2 ký tự có dấu hoặc không dấu; nội dung tự lưu nháp mỗi 30 giây; khôi phục được bản nháp khi mất kết nối.",
+      "status": "done",
+      "status_note": "Gợi ý triệu chứng (≥2 ký tự, có/không dấu) từ danh mục dựng sẵn; tự lưu nháp 30 giây + khôi phục từ localStorage. Danh mục triệu chứng rút gọn, cần bác sĩ bổ sung."
+    },
+    {
+      "id": "KB-04",
+      "name": "Khám lâm sàng theo hệ cơ quan",
+      "description": "Ghi kết quả khám toàn thân và từng bộ phận (tim mạch, hô hấp, tiêu hóa, thần kinh, cơ xương khớp, da liễu...) bằng mẫu có sẵn lựa chọn 'bình thường' một chạm và sửa phần bất thường.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Chọn 'bình thường' điền sẵn nội dung chuẩn cho toàn bộ hệ cơ quan; chỉ phần sửa đổi được đánh dấu khác biệt; in được trên bệnh án.",
+      "status": "done",
+      "status_note": "Khám theo 11 hệ cơ quan, điền sẵn nội dung bình thường, đánh dấu \"khác chuẩn\", in bệnh án. Nội dung chuẩn cần bác sĩ chuyên môn rà soát."
+    },
+    {
+      "id": "KB-05",
+      "name": "Chẩn đoán theo ICD-10",
+      "description": "Tìm mã ICD-10 theo mã hoặc tên tiếng Việt/tiếng Anh (không phân biệt dấu); phân biệt chẩn đoán chính, chẩn đoán kèm theo, chẩn đoán sơ bộ và chẩn đoán xác định; cho phép ghi chú mô tả bổ sung. Danh mục ICD-10 theo bản của Bộ Y tế, cập nhật được khi có bản mới.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tìm 'tăng huyết áp' trả về I10 trong 3 kết quả đầu; mỗi lượt khám có đúng một chẩn đoán chính; không cho hoàn tất khám nếu thiếu chẩn đoán chính (trừ khám sức khỏe); mã cũ đã lưu vẫn hiển thị sau khi cập nhật danh mục.",
+      "status": "done",
+      "status_note": "ICD-10 ~150 mã ngoại trú (không dấu), một chẩn đoán chính, chặn hoàn tất khi thiếu. Cần nạp đầy đủ danh mục ICD-10 do Bộ Y tế ban hành."
+    },
+    {
+      "id": "KB-06",
+      "name": "Mẫu bệnh án theo chuyên khoa",
+      "description": "Thư viện mẫu bệnh án cấu hình được cho nội tổng quát, nhi, sản phụ khoa, tai mũi họng, răng hàm mặt, mắt, da liễu, tim mạch, nội tiết, cơ xương khớp, y học cổ truyền. Quản trị tạo/sửa mẫu bằng trình dựng biểu mẫu (trường văn bản, số, chọn, nhiều lựa chọn, ngày, bảng, hình vẽ sơ đồ); mẫu có phiên bản, bệnh án cũ giữ nguyên phiên bản đã dùng.",
+      "roles": [
+        "Quản trị",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Tạo được mẫu mới không cần lập trình; bác sĩ đổi mẫu giữa chừng mà không mất dữ liệu trùng trường; sửa mẫu không làm thay đổi bệnh án đã lưu; có ít nhất 8 mẫu chuyên khoa dựng sẵn.",
+      "status": "done",
+      "status_note": "13 mẫu chuyên khoa dựng sẵn, tạo/sửa mẫu không cần lập trình, đổi mẫu giữ dữ liệu trùng trường, sửa mẫu không đổi bệnh án đã lưu (bản chụp mẫu)."
+    },
+    {
+      "id": "KB-07",
+      "name": "Sơ đồ răng và hình vẽ minh họa",
+      "description": "Với nha khoa: sơ đồ răng người lớn/trẻ em (FDI) để đánh dấu tình trạng từng răng, mặt răng, thủ thuật. Với các chuyên khoa khác: vẽ chú thích trên hình giải phẫu có sẵn.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Thấp",
+      "phase": 5,
+      "acceptance": "Đánh dấu được từng mặt răng theo mã FDI; lịch sử tình trạng răng hiển thị theo thời gian; hình vẽ lưu kèm bệnh án và in được.",
+      "status": "done",
+      "status_note": "Phase 5: sơ đồ răng FDI (người lớn/trẻ em) theo từng mặt, lịch sử theo thời gian, vô hiệu có lý do; hình vẽ chú thích trên 5 hình giải phẫu có sẵn; lưu kèm bệnh án và in được."
+    },
+    {
+      "id": "KB-08",
+      "name": "Lịch sử khám và dòng thời gian bệnh nhân",
+      "description": "Xem toàn bộ lượt khám, chẩn đoán, đơn thuốc, kết quả cận lâm sàng, thủ thuật của bệnh nhân theo dòng thời gian, lọc theo thời gian, chuyên khoa, bác sĩ, từ khóa; so sánh hai lần khám; sao chép nội dung lần khám trước vào lần hiện tại.",
+      "roles": [
+        "Bác sĩ",
+        "Điều dưỡng"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Tải dòng thời gian 100 lượt khám dưới 3 giây; lọc theo mã ICD-10 chính xác; nội dung sao chép được đánh dấu để bác sĩ rà soát trước khi lưu.",
+      "status": "done",
+      "status_note": "Dòng thời gian lọc ICD/ngày/bác sĩ; sao chép từ lượt trước được đánh dấu và buộc rà soát trước khi kết thúc khám. Chưa đo hiệu năng 100 lượt khám."
+    },
+    {
+      "id": "KB-09",
+      "name": "Tệp đính kèm bệnh án",
+      "description": "Đính kèm ảnh, PDF, phim X-quang/siêu âm, kết quả bên ngoài vào bệnh án bằng tải lên, kéo thả hoặc chụp từ camera/máy quét; phân loại tệp, ghi chú, xem trước ngay trên trang; hỗ trợ JPG, PNG, PDF, DICOM cơ bản; giới hạn dung lượng cấu hình được.",
+      "roles": [
+        "Bác sĩ",
+        "Điều dưỡng",
+        "Lễ tân"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Tải được tệp tới 20 MB; từ chối định dạng không cho phép; mọi lượt xem/tải tệp được ghi nhật ký; tệp được mã hóa khi lưu trữ.",
+      "status": "done",
+      "status_note": "Tải theo phần (≤1 MB/phần) tới 20 MB, whitelist định dạng + kiểm tra chữ ký tệp, mã hóa AES-256-GCM khi lưu, ghi nhật ký xem/tải. Giới hạn thân yêu cầu 2 MB của core nên không tải một lần."
+    },
+    {
+      "id": "KB-10",
+      "name": "Khóa, sửa đổi và nhật ký bệnh án",
+      "description": "Bệnh án có trạng thái: nháp, đang khám, hoàn tất, đã ký số. Sau hoàn tất chỉ cho sửa bằng bản điều chỉnh có lý do; lưu phiên bản cũ, người sửa, thời điểm, nội dung thay đổi. Nhật ký truy cập ghi mọi lượt xem bệnh án.",
+      "roles": [
+        "Bác sĩ",
+        "Quản trị",
+        "Quản lý"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Bệnh án đã ký số không thể sửa trực tiếp; mỗi chỉnh sửa tạo phiên bản mới xem lại được; nhật ký không thể xóa bởi người dùng thường; xuất được nhật ký theo bệnh nhân.",
+      "status": "done",
+      "status_note": "Mỗi chỉnh sửa lưu phiên bản (giá trị cũ mã hóa) xem lại được, bệnh án đã hoàn tất/ký chỉ bổ sung (addendum), xuất nhật ký theo bệnh án (JSON/CSV) và theo bệnh nhân."
+    },
+    {
+      "id": "KB-11",
+      "name": "Danh mục thuốc và kê đơn",
+      "description": "Danh mục thuốc có tên thương mại, hoạt chất, hàm lượng, dạng bào chế, đơn vị, nhà sản xuất, nhóm thuốc, mã thuốc theo danh mục dùng chung của Bộ Y tế, cờ thuốc kiểm soát đặc biệt (gây nghiện, hướng thần, tiền chất). Bác sĩ tìm theo tên hoặc hoạt chất, thêm vào đơn, xem tồn kho nhà thuốc phòng khám.",
+      "roles": [
+        "Bác sĩ",
+        "Dược sĩ",
+        "Quản trị"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tìm thuốc theo tên hoặc hoạt chất trả kết quả dưới 1 giây; hiển thị tồn kho theo thời gian thực; thuốc ngừng sử dụng không còn xuất hiện khi kê nhưng vẫn hiện trong đơn cũ.",
+      "status": "done",
+      "status_note": "Tìm thuốc theo tên/hoạt chất, hiện tồn kho (ph_batches, theo chi nhánh), thuốc ngừng không kê được nhưng vẫn hiện trong đơn cũ. Đợt 2: tùy chọn Giao thuốc tận nơi (bảng clinical_rx_delivery, chặn thuốc kiểm soát đặc biệt, ctx.services.rxDelivery)."
+    },
+    {
+      "id": "KB-12",
+      "name": "Liều dùng, đường dùng, cách dùng và số ngày",
+      "description": "Mỗi dòng thuốc gồm: liều một lần, đơn vị, số lần/ngày, thời điểm (sáng/trưa/chiều/tối, trước/sau ăn), đường dùng (uống, tiêm bắp, tiêm tĩnh mạch, nhỏ mắt, bôi, đặt, hít...), số ngày; hệ thống tự tính tổng số lượng cần cấp và làm tròn theo quy cách đóng gói. Hỗ trợ liều theo cân nặng cho trẻ em và liều giảm dần.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Ví dụ 1 viên x 3 lần x 5 ngày ra 15 viên; liều trẻ em tính theo mg/kg đúng với cân nặng ghi trong sinh hiệu; cảnh báo khi liều vượt liều tối đa/ngày cấu hình.",
+      "status": "done",
+      "status_note": "Số lượng tự tính, quy đổi mg/kg theo cân nặng, cảnh báo vượt liều tối đa/ngày (cần lý do). Bảng liều tối đa rút gọn 18 hoạt chất, cần dược sĩ lâm sàng rà soát."
+    },
+    {
+      "id": "KB-13",
+      "name": "Dặn dò và hướng dẫn sử dụng thuốc",
+      "description": "Ghi lời dặn chung (chế độ ăn, nghỉ ngơi, dấu hiệu cần tái khám ngay) và hướng dẫn riêng từng thuốc; thư viện câu dặn dò dùng lại; ngày hẹn tái khám tự sinh lịch hẹn.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Chọn câu dặn dò từ thư viện chỉ với một chạm; ngày tái khám tạo lịch hẹn nhắc bệnh nhân; lời dặn in đầy đủ trên đơn.",
+      "status": "done",
+      "status_note": "Thư viện dặn dò chọn một chạm (thêm được câu riêng), in trên đơn; ngày tái khám tạo lịch hẹn/nhắc qua module lễ tân."
+    },
+    {
+      "id": "KB-14",
+      "name": "Cảnh báo dị ứng thuốc",
+      "description": "Đối chiếu từng thuốc kê với dị ứng đã ghi nhận của bệnh nhân (theo hoạt chất và nhóm thuốc, ví dụ dị ứng penicillin chặn cả amoxicillin). Cảnh báo chặn bằng hộp thoại, bắt buộc nhập lý do để tiếp tục. Cho phép ghi nhận dị ứng mới ngay khi khám.",
+      "roles": [
+        "Bác sĩ",
+        "Dược sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Kê thuốc cùng nhóm với dị ứng đã ghi luôn hiện cảnh báo; việc bỏ qua cảnh báo ghi lại người, lý do, thời gian; dị ứng mới lưu vào hồ sơ và có hiệu lực ngay.",
+      "status": "done",
+      "status_note": "Cảnh báo cùng nhóm dị ứng, ghi vết bỏ qua (người, lý do, giờ); dị ứng mới ghi vào patients.allergy có hiệu lực ngay."
+    },
+    {
+      "id": "KB-15",
+      "name": "Cảnh báo tương tác thuốc và trùng lặp",
+      "description": "Kiểm tra tương tác giữa các thuốc trong đơn và với thuốc bệnh nhân đang dùng; phân mức nghiêm trọng (chống chỉ định, nghiêm trọng, trung bình, nhẹ); cảnh báo trùng hoạt chất, chống chỉ định theo thai kỳ, cho con bú, suy gan, suy thận (dựa trên eGFR nếu có). Cơ sở dữ liệu tương tác cập nhật được.",
+      "roles": [
+        "Bác sĩ",
+        "Dược sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Phát hiện đúng các cặp tương tác chống chỉ định trong bộ dữ liệu kiểm thử; mức chống chỉ định yêu cầu xác nhận lý do; cảnh báo trùng hoạt chất hiện khi 2 dòng thuốc có cùng hoạt chất.",
+      "status": "done",
+      "status_note": "~35 cặp tương tác (chống chỉ định/nghiêm trọng bắt buộc lý do), cảnh báo trùng hoạt chất. Cần cơ sở dữ liệu tương tác có thẩm quyền do dược sĩ lâm sàng rà soát."
+    },
+    {
+      "id": "KB-16",
+      "name": "Đơn thuốc mẫu và đơn kê lại",
+      "description": "Bác sĩ lưu đơn mẫu theo bệnh/ICD-10 (cá nhân hoặc dùng chung toàn phòng khám), áp dụng một chạm; kê lại đơn lần trước có kiểm tra lại dị ứng, tồn kho, thuốc đã ngừng lưu hành.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Áp dụng đơn mẫu 10 thuốc trong dưới 2 giây; thuốc hết hàng hoặc ngừng dùng được đánh dấu để thay thế; đơn mẫu cá nhân chỉ chủ sở hữu thấy.",
+      "status": "done",
+      "status_note": "Đơn mẫu riêng/chung, áp dụng đơn mẫu và kê lại đơn cũ kèm cờ thuốc ngừng/hết hàng."
+    },
+    {
+      "id": "KB-17",
+      "name": "In đơn thuốc và gửi đơn điện tử",
+      "description": "In đơn theo mẫu quy định (khổ A5/A4, thông tin phòng khám, bác sĩ, số chứng chỉ hành nghề, chẩn đoán, thuốc, lời dặn, ngày tái khám, chữ ký); đơn người dưới 72 tháng tuổi ghi tháng tuổi, cân nặng và tên bố/mẹ/người giám hộ; gửi đơn qua SMS/Zalo/email dưới dạng PDF hoặc mã QR.",
+      "roles": [
+        "Bác sĩ",
+        "Điều dưỡng",
+        "Lễ tân"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Đơn in đủ các trường bắt buộc theo Thông tư 04/2022/TT-BYT; đơn trẻ em có đủ trường người giám hộ; mã QR quét ra đúng đơn; in lại đơn có dấu 'bản sao'.",
+      "status": "done",
+      "status_note": "In đơn theo TT 52/2017 (sửa đổi 04/2022), trẻ em có giám hộ, in lại có \"BẢN SAO\", mã QR (RX|mã đơn|mã xác thực) kiểm tra bằng /verify-rx. Chưa gửi đơn điện tử qua Zalo/SMS."
+    },
+    {
+      "id": "KB-18",
+      "name": "Liên thông đơn thuốc quốc gia",
+      "description": "Đẩy đơn thuốc và dữ liệu khám bệnh lên Hệ thống đơn thuốc quốc gia (donthuocquocgia.vn) và cổng giám định BHYT qua API; nhận mã đơn thuốc liên thông in lên đơn; theo dõi trạng thái gửi, thử gửi lại khi lỗi, xử lý đơn bị từ chối.",
+      "roles": [
+        "Bác sĩ",
+        "Quản trị",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Mỗi đơn có mã liên thông trả về từ hệ thống quốc gia; đơn lỗi vào hàng đợi gửi lại tự động tối đa 5 lần; màn hình theo dõi liệt kê đơn chưa gửi/đã gửi/lỗi kèm lý do; mã liên thông không bị trùng.",
+      "status": "partial",
+      "status_note": "Adapter mock: tự gửi khi kê đơn, hàng đợi lỗi thử lại tối đa 5 lần, màn hình theo dõi. Chế độ thật cần đăng ký cơ sở với cơ quan quản lý và đặc tả API chính thức."
+    },
+    {
+      "id": "KB-19",
+      "name": "Chỉ định xét nghiệm",
+      "description": "Bác sĩ chọn xét nghiệm lẻ hoặc gói (công thức máu, sinh hóa, miễn dịch, nước tiểu, vi sinh...), ghi lâm sàng, mức ưu tiên; hệ thống sinh phiếu, mã vạch mẫu bệnh phẩm và đẩy yêu cầu sang khoa xét nghiệm/đối tác; cảnh báo chỉ định trùng trong khoảng thời gian cấu hình.",
+      "roles": [
+        "Bác sĩ",
+        "Kỹ thuật viên xét nghiệm"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Phiếu chỉ định sinh mã vạch duy nhất; cảnh báo khi cùng xét nghiệm đã chỉ định trong 24 giờ; chỉ định tự chuyển sang thanh toán/viện phí; hủy chỉ định chưa thực hiện được và ghi nhật ký.",
+      "status": "done",
+      "status_note": "Mã vạch phiếu chỉ định duy nhất, cảnh báo trùng 24 giờ, tự vào viện phí (visit_services), hủy cần lý do, KTV nhận mẫu có mã mẫu."
+    },
+    {
+      "id": "KB-20",
+      "name": "Nhận và hiển thị kết quả xét nghiệm",
+      "description": "Nhập tay hoặc nhận tự động từ máy xét nghiệm (HL7/ASTM) hay hệ thống LIS đối tác; hiển thị theo khoảng tham chiếu theo giới/tuổi, đánh dấu cao/thấp/bất thường, kết quả nguy kịch thông báo ngay cho bác sĩ chỉ định; biểu đồ xu hướng chỉ số qua các lần.",
+      "roles": [
+        "Kỹ thuật viên xét nghiệm",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Kết quả ngoài khoảng tham chiếu đánh dấu H/L đúng theo giới và tuổi; giá trị nguy kịch phát thông báo tới bác sĩ trong 1 phút; kết quả đã duyệt không sửa trực tiếp; in được phiếu kết quả.",
+      "status": "done",
+      "status_note": "Kết quả nhập theo chỉ số, cờ H/L/LL/HH, khoảng tham chiếu mặc định theo giới và tuổi, cảnh báo nguy kịch cho bác sĩ chỉ định. Chưa đo \"trong 1 phút\" (cần thông báo đẩy); khoảng tham chiếu cần trưởng khoa xét nghiệm xác nhận."
+    },
+    {
+      "id": "KB-21",
+      "name": "Chỉ định chẩn đoán hình ảnh",
+      "description": "Chỉ định X-quang, siêu âm, CT, MRI, nội soi, điện tim, đo loãng xương; ghi vùng chụp, lâm sàng, yêu cầu tiền sử (thai, thuốc cản quang, creatinin); sinh worklist gửi tới thiết bị qua DICOM Modality Worklist hoặc phân công cho kỹ thuật viên.",
+      "roles": [
+        "Bác sĩ",
+        "Kỹ thuật viên hình ảnh"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Phiếu có đủ thông tin lâm sàng; worklist hiển thị trên máy chụp tương thích trong 30 giây; cảnh báo dị ứng cản quang và thai kỳ trước khi chỉ định CT/X-quang.",
+      "status": "partial",
+      "status_note": "Chỉ định CĐHA kèm lâm sàng, cảnh báo dị ứng cản quang/thai kỳ; danh sách chờ chụp DICOM MWL là mock. Kết nối máy chụp thật cần cấu hình với nhà cung cấp thiết bị."
+    },
+    {
+      "id": "KB-22",
+      "name": "Kết quả chẩn đoán hình ảnh và liên kết PACS",
+      "description": "Bác sĩ chuyên khoa hình ảnh nhập mô tả và kết luận từ mẫu theo từng loại; xem ảnh DICOM trên trình xem tích hợp hoặc liên kết PACS; gắn ảnh in và báo cáo vào bệnh án; báo cáo có ký số.",
+      "roles": [
+        "Bác sĩ chẩn đoán hình ảnh",
+        "Bác sĩ"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Mở ảnh DICOM từ bệnh án trong một lần bấm; kết luận hiển thị trong bệnh án khi báo cáo được duyệt; báo cáo chưa duyệt không hiển thị cho bệnh nhân.",
+      "status": "partial",
+      "status_note": "Phase 5: báo cáo CĐHA theo 8 mẫu, nháp/duyệt/ký mô phỏng, nháp ẩn với người không có quyền đọc, liên kết PACS bằng Study UID + URL cấu hình, trình xem DICOM tích hợp (chỉ DICOM không nén); còn thiếu: kết nối PACS thật (cần đăng ký/cấu hình nhà cung cấp), DICOM nén, chữ ký số thật."
+    },
+    {
+      "id": "KB-23",
+      "name": "Giấy chuyển tuyến",
+      "description": "Lập giấy chuyển tuyến theo mẫu của Bộ Y tế/BHYT: cơ sở nhận, chẩn đoán, tóm tắt bệnh án, kết quả cận lâm sàng chính, thuốc đã dùng, tình trạng lúc chuyển, lý do chuyển, phương tiện, người đi kèm; liên thông cổng giám định BHYT khi đối tượng có thẻ BHYT.",
+      "roles": [
+        "Bác sĩ",
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Giấy tự điền chẩn đoán và tóm tắt từ bệnh án; có số giấy duy nhất theo năm; in và ký số được; chuyển tuyến BHYT ghi nhận đúng mã cơ sở nhận.",
+      "status": "partial",
+      "status_note": "Giấy tự điền chẩn đoán/tóm tắt, số liên tục theo năm, mã cơ sở nhận BHYT 5 số, in được; ký số là adapter mock, cần nhà cung cấp chữ ký số để có giá trị pháp lý."
+    },
+    {
+      "id": "KB-24",
+      "name": "Giấy nghỉ ốm và giấy chứng nhận khác",
+      "description": "Cấp giấy nghỉ việc hưởng BHXH (mẫu C65-HD) và giấy xác nhận nghỉ ốm thông thường, giấy chứng nhận khám sức khỏe, giấy xác nhận điều trị; ghi số ngày nghỉ, từ ngày đến ngày, chẩn đoán, ghi chú; ngăn cấp trùng khoảng thời gian cho cùng bệnh nhân.",
+      "roles": [
+        "Bác sĩ"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Tự tính ngày kết thúc từ số ngày nghỉ; cảnh báo khi khoảng nghỉ chồng với giấy cũ; giấy có số thứ tự liên tục và truy vết được; hủy giấy cần lý do.",
+      "status": "done",
+      "status_note": "Tự tính số ngày, cảnh báo chồng khoảng nghỉ (cần xác nhận), số liên tục theo năm kể cả giấy hủy, hủy cần lý do. Số ngày tối đa mỗi giấy cần pháp chế xác nhận."
+    },
+    {
+      "id": "KB-25",
+      "name": "Theo dõi điều trị bệnh mạn tính",
+      "description": "Lập hồ sơ theo dõi bệnh mạn tính (tăng huyết áp, đái tháo đường, hen/COPD, rối loạn lipid máu, bệnh thận mạn, gút...): mục tiêu điều trị, chỉ số cần đo, tần suất tái khám, phác đồ đang dùng; biểu đồ HbA1c, huyết áp, đường huyết; đánh giá đạt/không đạt mục tiêu mỗi lần khám.",
+      "roles": [
+        "Bác sĩ",
+        "Điều dưỡng"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Mỗi bệnh nhân gắn nhiều bệnh mạn tính; biểu đồ hiển thị chỉ số theo thời gian kèm đường mục tiêu; đánh dấu 'chưa đạt mục tiêu' khi 2 lần liên tiếp vượt ngưỡng.",
+      "status": "done",
+      "status_note": "Nhiều bệnh mạn tính/bệnh nhân, biểu đồ chỉ số theo thời gian kèm đường mục tiêu, \"chưa đạt\" khi 2 lần liên tiếp vượt ngưỡng. Mục tiêu mặc định (HA, đường huyết, HbA1c, LDL...) cần bác sĩ chuyên khoa xác nhận."
+    },
+    {
+      "id": "KB-26",
+      "name": "Nhắc tái khám và nhắc dùng thuốc mạn tính",
+      "description": "Tự tạo lịch nhắc tái khám, xét nghiệm định kỳ (HbA1c mỗi 3 tháng...), nhắc đơn sắp hết thuốc; gửi nhắc qua SMS/Zalo/ứng dụng; danh sách bệnh nhân mạn tính quá hạn tái khám cho điều dưỡng gọi điện.",
+      "roles": [
+        "Điều dưỡng",
+        "Lễ tân",
+        "Bác sĩ"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Nhắc gửi trước ngày hẹn theo số ngày cấu hình; bệnh nhân từ chối nhận nhắc không bị gửi; báo cáo tỷ lệ tái khám đúng hẹn theo bệnh.",
+      "status": "partial",
+      "status_note": "Nhắc/lịch tái khám do module lễ tân tạo từ ngày hẹn (tôn trọng từ chối nhận tin ở CRM); báo cáo tỷ lệ tái khám đúng hẹn theo bệnh có ở clinical. Chưa có nhắc dùng thuốc mạn tính định kỳ."
+    },
+    {
+      "id": "KB-27",
+      "name": "Chữ ký số trên bệnh án, đơn thuốc, kết quả",
+      "description": "Bác sĩ ký số bằng chữ ký số chuyên dùng (USB token, HSM/ký số từ xa - remote signing) lên bệnh án, đơn thuốc, giấy chuyển tuyến, giấy nghỉ ốm, kết quả cận lâm sàng; tệp PDF ký chuẩn PAdES có dấu thời gian; kiểm tra hiệu lực chứng thư; ký hàng loạt cuối buổi khám.",
+      "roles": [
+        "Bác sĩ",
+        "Quản trị"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Tài liệu đã ký xác thực hợp lệ trên trình đọc PDF thông dụng; ký thất bại không làm mất tài liệu; chứng thư hết hạn hoặc bị thu hồi bị chặn ký; ký hàng loạt 50 tài liệu hoàn tất không cần nhập lại PIN từng tài liệu trong một phiên.",
+      "status": "partial",
+      "status_note": "Phase 5: ký nội bộ SHA-256 + chứng thư số (hết hạn/thu hồi bị chặn ký) + ký hàng loạt tối đa 100 tài liệu một lần xác nhận, lỗi từng tài liệu không ảnh hưởng; chữ ký vẫn là mô phỏng, chưa PAdES/dấu thời gian, cần nhà cung cấp chữ ký số (CA)."
+    },
+    {
+      "id": "KB-28",
+      "name": "Quản lý quyền truy cập và bảo mật hồ sơ",
+      "description": "Phân quyền xem/sửa bệnh án theo vai trò, chuyên khoa, cơ sở; chế độ 'phá kính' cho tình huống khẩn cấp có ghi lý do; che dữ liệu nhạy cảm (HIV, sức khỏe tâm thần, sản phụ khoa) với người không có quyền; ghi sự đồng ý của bệnh nhân về xử lý dữ liệu cá nhân.",
+      "roles": [
+        "Quản trị",
+        "Quản lý",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Người không có quyền không thấy dữ liệu nhạy cảm; truy cập phá kính bắt buộc lý do và gửi thông báo cho quản lý; có bản ghi đồng ý của bệnh nhân gắn hồ sơ.",
+      "status": "done",
+      "status_note": "Phân quyền theo bác sĩ điều trị/ca chờ/chi nhánh, phá kính bắt buộc lý do + quản lý xem lại, nhật ký mọi lần xem; ghi nhận đồng ý (consent) của bệnh nhân hiển thị trong bệnh án. Đợt 2: phạm vi khu vực (q.scope): hàng chờ theo chi nhánh, bệnh án theo phần records của khu vực liên kết (chỉ đọc, audit kèm khu vực nguồn), tìm bệnh nhân theo phần patients, ngoài phạm vi chỉ qua truy cập khẩn cấp."
+    },
+    {
+      "id": "KB-29",
+      "name": "Báo cáo chuyên môn khám & điều trị",
+      "description": "Báo cáo số lượt khám theo bác sĩ/chuyên khoa/chẩn đoán, top bệnh theo ICD-10, thuốc kê nhiều nhất, tỷ lệ kê kháng sinh, tỷ lệ cảnh báo bị bỏ qua, thời gian khám trung bình, tỷ lệ bệnh mạn tính đạt mục tiêu; xuất Excel/PDF; báo cáo thống kê theo biểu mẫu Bộ Y tế.",
+      "roles": [
+        "Quản lý",
+        "Bác sĩ"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Số liệu khớp với dữ liệu gốc theo kiểm tra đối chiếu mẫu; lọc theo khoảng thời gian, cơ sở, bác sĩ; xuất báo cáo 10.000 dòng dưới 30 giây.",
+      "status": "partial",
+      "status_note": "Phase 6: báo cáo số lượt khám theo bác sĩ/chuyên khoa/ICD-10, top bệnh, thuốc kê nhiều, tỷ lệ kháng sinh, cảnh báo bị bỏ qua, thời gian khám TB, bệnh mạn tính đạt mục tiêu; lọc theo ngày/chi nhánh/bác sĩ, theo phạm vi khu vực (phần reports), xuất CSV/in; 10.000 dòng trong vài giây. Chưa đối chiếu biểu mẫu thống kê Bộ Y tế."
+    },
+    {
+      "id": "KB-30",
+      "name": "Hoạt động ngoại tuyến và đồng bộ trên máy tính bảng",
+      "description": "Điều dưỡng/bác sĩ ghi sinh hiệu và bệnh án nháp trên máy tính bảng khi mất mạng; dữ liệu lưu cục bộ mã hóa và đồng bộ khi có mạng, phát hiện xung đột khi hai người sửa cùng bệnh án.",
+      "roles": [
+        "Điều dưỡng",
+        "Bác sĩ"
+      ],
+      "priority": "Thấp",
+      "phase": 7,
+      "acceptance": "Dữ liệu nhập khi ngoại tuyến đồng bộ đủ sau khi có mạng; xung đột hiển thị cho người dùng chọn bản giữ; dữ liệu cục bộ được xóa sau khi đồng bộ hoặc khi đăng xuất.",
+      "status": "partial",
+      "status_note": "Phase 7: gói tải về, nhập sinh hiệu/bệnh án nháp khi mất mạng, lưu cục bộ mã hóa AES-GCM, đồng bộ idempotent, phát hiện xung đột theo lịch sử sửa và cho chọn bản giữ, xóa dữ liệu cục bộ sau đồng bộ/đăng xuất; chưa có service worker/PWA cache để mở lại ứng dụng khi offline hoàn toàn (cần sửa khung public/index.html của lõi)."
+    }
+  ],
+  "entities": [
+    {
+      "name": "BenhNhan",
+      "fields": [
+        "id",
+        "ma_benh_nhan",
+        "ho_ten",
+        "ngay_sinh",
+        "gioi_tinh",
+        "cccd",
+        "so_the_bhyt",
+        "dia_chi",
+        "so_dien_thoai",
+        "nguoi_giam_ho",
+        "di_ung[]",
+        "tien_su"
+      ]
+    },
+    {
+      "name": "LuotKham",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "bac_si_id",
+        "chuyen_khoa_id",
+        "loai_kham",
+        "thoi_gian_vao",
+        "thoi_gian_ra",
+        "trang_thai",
+        "phong_kham_id"
+      ]
+    },
+    {
+      "name": "BenhAn",
+      "fields": [
+        "id",
+        "luot_kham_id",
+        "mau_benh_an_id",
+        "phien_ban_mau",
+        "ly_do_kham",
+        "benh_su",
+        "kham_lam_sang",
+        "du_lieu_dong(JSON)",
+        "trang_thai",
+        "phien_ban",
+        "da_ky_so"
+      ]
+    },
+    {
+      "name": "SinhHieu",
+      "fields": [
+        "id",
+        "luot_kham_id",
+        "mach",
+        "nhiet_do",
+        "huyet_ap_tam_thu",
+        "huyet_ap_tam_truong",
+        "nhip_tho",
+        "spo2",
+        "can_nang",
+        "chieu_cao",
+        "bmi",
+        "duong_huyet",
+        "thoi_gian_do",
+        "nguoi_do_id"
+      ]
+    },
+    {
+      "name": "ChanDoan",
+      "fields": [
+        "id",
+        "benh_an_id",
+        "ma_icd10",
+        "ten_chan_doan",
+        "loai(chinh|kem_theo|so_bo|xac_dinh)",
+        "ghi_chu"
+      ]
+    },
+    {
+      "name": "MauBenhAn",
+      "fields": [
+        "id",
+        "ten",
+        "chuyen_khoa_id",
+        "phien_ban",
+        "cau_truc_truong(JSON)",
+        "dang_su_dung"
+      ]
+    },
+    {
+      "name": "TepDinhKem",
+      "fields": [
+        "id",
+        "benh_an_id",
+        "ten_tep",
+        "loai",
+        "dung_luong",
+        "duong_dan_luu_tru",
+        "mo_ta",
+        "nguoi_tai_len_id",
+        "thoi_gian"
+      ]
+    },
+    {
+      "name": "Thuoc",
+      "fields": [
+        "id",
+        "ma_thuoc",
+        "ten_thuong_mai",
+        "hoat_chat",
+        "ham_luong",
+        "dang_bao_che",
+        "don_vi",
+        "nhom_thuoc",
+        "kiem_soat_dac_biet",
+        "ma_lien_thong",
+        "ngung_su_dung"
+      ]
+    },
+    {
+      "name": "DonThuoc",
+      "fields": [
+        "id",
+        "luot_kham_id",
+        "bac_si_id",
+        "chan_doan_text",
+        "loi_dan",
+        "ngay_tai_kham",
+        "ma_don_quoc_gia",
+        "trang_thai_lien_thong",
+        "so_ngay",
+        "da_ky_so",
+        "loai_don(ngoai_tru|mau)"
+      ]
+    },
+    {
+      "name": "ChiTietDonThuoc",
+      "fields": [
+        "id",
+        "don_thuoc_id",
+        "thuoc_id",
+        "lieu_mot_lan",
+        "don_vi_lieu",
+        "so_lan_ngay",
+        "duong_dung",
+        "cach_dung",
+        "so_ngay",
+        "tong_so_luong",
+        "huong_dan"
+      ]
+    },
+    {
+      "name": "DonThuocMau",
+      "fields": [
+        "id",
+        "ten",
+        "chu_so_huu_id",
+        "pham_vi(ca_nhan|dung_chung)",
+        "ma_icd10",
+        "chi_tiet(JSON)"
+      ]
+    },
+    {
+      "name": "DiUng",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "tac_nhan(hoat_chat|nhom_thuoc|khac)",
+        "phan_ung",
+        "muc_do",
+        "nguon_ghi_nhan",
+        "thoi_gian_ghi"
+      ]
+    },
+    {
+      "name": "TuongTacThuoc",
+      "fields": [
+        "id",
+        "hoat_chat_a",
+        "hoat_chat_b",
+        "muc_do",
+        "mo_ta",
+        "khuyen_cao",
+        "nguon"
+      ]
+    },
+    {
+      "name": "CanhBaoBoQua",
+      "fields": [
+        "id",
+        "loai",
+        "don_thuoc_id",
+        "nguoi_dung_id",
+        "ly_do",
+        "thoi_gian"
+      ]
+    },
+    {
+      "name": "ChiDinhCLS",
+      "fields": [
+        "id",
+        "luot_kham_id",
+        "loai(xet_nghiem|cdha)",
+        "danh_muc_dich_vu_id",
+        "lam_sang",
+        "uu_tien",
+        "ma_vach",
+        "trang_thai",
+        "bac_si_chi_dinh_id",
+        "thoi_gian"
+      ]
+    },
+    {
+      "name": "KetQuaXetNghiem",
+      "fields": [
+        "id",
+        "chi_dinh_id",
+        "chi_so",
+        "gia_tri",
+        "don_vi",
+        "khoang_tham_chieu",
+        "co_bat_thuong",
+        "nguy_kich",
+        "nguoi_duyet_id",
+        "thoi_gian_tra"
+      ]
+    },
+    {
+      "name": "KetQuaCDHA",
+      "fields": [
+        "id",
+        "chi_dinh_id",
+        "mo_ta",
+        "ket_luan",
+        "study_uid_dicom",
+        "bac_si_doc_id",
+        "trang_thai_duyet"
+      ]
+    },
+    {
+      "name": "GiayChuyenTuyen",
+      "fields": [
+        "id",
+        "so_giay",
+        "luot_kham_id",
+        "co_so_nhan",
+        "chan_doan",
+        "tom_tat_benh_an",
+        "ly_do",
+        "phuong_tien",
+        "nguoi_di_kem",
+        "da_ky_so"
+      ]
+    },
+    {
+      "name": "GiayNghiOm",
+      "fields": [
+        "id",
+        "so_giay",
+        "luot_kham_id",
+        "tu_ngay",
+        "den_ngay",
+        "so_ngay",
+        "chan_doan",
+        "loai(BHXH|thuong)",
+        "da_huy",
+        "da_ky_so"
+      ]
+    },
+    {
+      "name": "HoSoMonTinh",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "loai_benh",
+        "ma_icd10",
+        "muc_tieu(JSON)",
+        "phac_do",
+        "tan_suat_tai_kham",
+        "ngay_tai_kham_tiep",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "ChiSoTheoDoi",
+      "fields": [
+        "id",
+        "ho_so_man_tinh_id",
+        "ten_chi_so",
+        "gia_tri",
+        "don_vi",
+        "dat_muc_tieu",
+        "thoi_gian"
+      ]
+    },
+    {
+      "name": "ChuKySo",
+      "fields": [
+        "id",
+        "doi_tuong_loai",
+        "doi_tuong_id",
+        "nguoi_ky_id",
+        "so_serial_chung_thu",
+        "thoi_gian_ky",
+        "dau_thoi_gian",
+        "gia_tri_bam",
+        "trang_thai_xac_thuc"
+      ]
+    },
+    {
+      "name": "NhatKyTruyCap",
+      "fields": [
+        "id",
+        "nguoi_dung_id",
+        "benh_nhan_id",
+        "hanh_dong",
+        "doi_tuong",
+        "ly_do_pha_kinh",
+        "dia_chi_ip",
+        "thoi_gian"
+      ]
+    },
+    {
+      "name": "HangDoiLienThong",
+      "fields": [
+        "id",
+        "loai(don_thuoc|kham_benh|bhyt)",
+        "doi_tuong_id",
+        "so_lan_thu",
+        "trang_thai",
+        "ma_loi",
+        "phan_hoi",
+        "thoi_gian_gui"
+      ]
+    }
+  ],
+  "rules": [
+    "Mỗi lượt khám có đúng một bệnh án và tối đa một chẩn đoán chính; bệnh án không có chẩn đoán chính không được chuyển sang trạng thái hoàn tất (trừ loại khám sức khỏe).",
+    "Bệnh án, đơn thuốc, giấy chuyển tuyến, giấy nghỉ ốm sau khi ký số không được sửa trực tiếp; mọi điều chỉnh tạo phiên bản mới có lý do, người sửa và thời gian; thời hạn lưu trữ bệnh án tối thiểu theo quy định hiện hành của Bộ Y tế (ngoại trú tối thiểu 10 năm).",
+    "Chỉ bác sĩ có chứng chỉ hành nghề còn hiệu lực và đúng phạm vi chuyên môn mới được kê đơn, chỉ định và ký số; số chứng chỉ hành nghề in trên đơn và giấy tờ.",
+    "Đơn thuốc ngoại trú tuân thủ Thông tư 04/2022/TT-BYT: ghi tên thuốc theo tên chung quốc tế (kèm tên thương mại nếu có), hàm lượng, số lượng, liều, cách dùng, thời gian dùng; đơn cho người dưới 72 tháng tuổi bắt buộc ghi tháng tuổi, cân nặng, tên bố/mẹ/người giám hộ; đơn có chẩn đoán bệnh; đơn thuốc không quá 30 ngày (bệnh mạn tính theo quy định riêng), thuốc gây nghiện/hướng thần/tiền chất theo quy định kiểm soát đặc biệt về số ngày và mẫu đơn.",
+    "Cảnh báo dị ứng và tương tác mức chống chỉ định phải chặn kê đơn cho đến khi bác sĩ nhập lý do; mọi lần bỏ qua cảnh báo được ghi nhật ký và đưa vào báo cáo chuyên môn.",
+    "Tổng số lượng thuốc cấp tính tự động từ liều x số lần x số ngày, làm tròn lên theo quy cách đóng gói tối thiểu có thể cấp; bác sĩ được sửa tay kèm xác nhận.",
+    "Đơn thuốc phải được gửi lên Hệ thống đơn thuốc quốc gia; đơn chưa có mã liên thông vẫn được in nhưng hệ thống tự gửi lại và cảnh báo quản trị nếu quá 24 giờ chưa thành công.",
+    "Mã ICD-10 chỉ nhận từ danh mục chuẩn của Bộ Y tế; thay đổi danh mục không làm thay đổi mã đã lưu trong bệnh án cũ.",
+    "Chỉ định cận lâm sàng phải gắn lượt khám và bác sĩ chỉ định; chỉ hủy được khi chưa lấy mẫu/thực hiện; kết quả đã được duyệt chỉ sửa bằng phiên bản hiệu chỉnh có lý do.",
+    "Kết quả nguy kịch phải được thông báo trực tiếp cho bác sĩ chỉ định và ghi nhận thời điểm đã đọc.",
+    "Giấy chuyển tuyến và giấy nghỉ ốm có số thứ tự liên tục theo năm và cơ sở, không được xóa, chỉ hủy kèm lý do; không cấp giấy nghỉ ốm chồng khoảng thời gian cho cùng bệnh nhân.",
+    "Chữ ký số chỉ dùng chứng thư số hợp lệ, còn hạn, không bị thu hồi, thuộc chính người ký; tài liệu ký có dấu thời gian; mất hiệu lực chứng thư sau thời điểm ký không làm mất giá trị bản đã ký.",
+    "Hồ sơ bệnh án là dữ liệu cá nhân nhạy cảm (Nghị định 13/2023/NĐ-CP): chỉ truy cập theo quyền và nhu cầu điều trị, mã hóa khi truyền và khi lưu, ghi nhật ký mọi lần xem, che dữ liệu nhạy cảm đặc biệt, bệnh nhân có quyền yêu cầu bản sao hồ sơ.",
+    "Truy cập khẩn cấp (phá kính) phải nhập lý do, ghi nhật ký và gửi thông báo cho quản lý để rà soát trong 24 giờ.",
+    "Nội dung nháp được tự lưu; bệnh án nháp quá thời hạn cấu hình (mặc định 48 giờ) chưa hoàn tất sẽ nhắc bác sĩ phụ trách.",
+    "Hồ sơ bệnh mạn tính phải có mục tiêu điều trị và tần suất tái khám; hệ thống tạo nhắc tái khám tự động và chỉ gửi khi bệnh nhân đồng ý nhận thông báo.",
+    "Tệp đính kèm chỉ nhận định dạng cho phép, quét mã độc trước khi lưu, giới hạn dung lượng cấu hình; xóa tệp là xóa mềm kèm lý do và vẫn truy vết được.",
+    "Kê thuốc bị chặn khi tồn kho bằng 0 đối với thuốc phòng khám tự cấp, trừ khi bác sĩ chọn 'kê ngoài' (bệnh nhân mua nơi khác); thuốc ngừng sử dụng không kê được nhưng đơn cũ vẫn hiển thị đúng."
+  ]
+}

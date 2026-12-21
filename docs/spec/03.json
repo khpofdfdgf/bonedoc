@@ -1,0 +1,980 @@
+{
+  "module": "Kho thuốc & Đối tác",
+  "summary": "Phân hệ quản lý toàn bộ vòng đời thuốc và vật tư y tế của phòng khám: danh mục, nhập kho theo lô/hạn dùng, phát thuốc theo đơn, kiểm kê, cảnh báo tồn thấp và cận date, thuốc kiểm soát đặc biệt, hủy thuốc, chuyển kho giữa các chi nhánh; quản lý nhà cung cấp, đơn đặt hàng, công nợ NCC; và quản lý đối tác (công ty bảo hiểm, phòng xét nghiệm, bệnh viện chuyển tuyến) cùng hợp đồng và hoa hồng. Tuân thủ quy định của Bộ Y tế Việt Nam (GPP, Luật Dược 2016, Thông tư 20/2017/TT-BYT về thuốc kiểm soát đặc biệt) và nguyên tắc xuất theo FEFO.",
+  "features": [
+    {
+      "id": "KT-01",
+      "name": "Danh mục thuốc",
+      "description": "Quản lý danh mục thuốc gồm: mã thuốc, tên thương mại, hoạt chất (có thể nhiều hoạt chất), hàm lượng, dạng bào chế, đường dùng, nhà sản xuất, nước sản xuất, số đăng ký lưu hành, nhóm thuốc (kháng sinh, giảm đau, vitamin...), cờ thuốc kê đơn/không kê đơn, cờ thuốc kiểm soát đặc biệt, điều kiện bảo quản, trạng thái hoạt động. Hỗ trợ tìm kiếm theo tên/hoạt chất/mã vạch, nhập hàng loạt từ Excel và có thể đối chiếu với danh mục thuốc dùng chung của Bộ Y tế.",
+      "roles": [
+        "Dược sĩ",
+        "Quản lý kho",
+        "Quản trị viên"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo/sửa/ngừng sử dụng thuốc thành công; không cho trùng mã thuốc hoặc trùng bộ (tên + hàm lượng + dạng bào chế + nhà sản xuất); tìm theo hoạt chất trả kết quả dưới 1 giây với 10.000 thuốc; nhập Excel báo rõ từng dòng lỗi; thuốc đã phát sinh giao dịch chỉ được ngừng sử dụng, không được xóa.",
+      "status": "done",
+      "status_note": "Danh mục có NSX/nước SX/mã vạch/nhóm/bảo quản, chặn trùng mã và trùng bộ (có NSX), tìm theo hoạt chất/mã vạch, nhập hàng loạt bằng CSV (lưu từ Excel) báo từng dòng lỗi. Chưa đọc .xlsx trực tiếp, chưa đối chiếu danh mục BYT."
+    },
+    {
+      "id": "KT-02",
+      "name": "Danh mục vật tư y tế",
+      "description": "Quản lý vật tư tiêu hao (bơm kim tiêm, găng tay, bông băng, que thử, hóa chất xét nghiệm...) với mã, tên, quy cách, đơn vị, nhà sản xuất, hạn dùng bắt buộc hay không, định mức tồn tối thiểu. Phân biệt vật tư bán cho bệnh nhân và vật tư dùng nội bộ để trừ kho theo dịch vụ/thủ thuật.",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo vật tư với loại 'bán' hoặc 'nội bộ'; vật tư nội bộ không xuất hiện trong màn hình kê đơn/bán; có thể gắn định mức vật tư vào dịch vụ để tự trừ kho khi hoàn thành dịch vụ.",
+      "status": "done",
+      "status_note": "Vật tư (kind=supply) loại bán/nội bộ, nội bộ ẩn khỏi kê đơn/bán, định mức theo dịch vụ tự trừ kho khi dịch vụ done (đồng bộ khi xem tồn/cảnh báo hoặc POST /api/ph/norms/sync)."
+    },
+    {
+      "id": "KT-03",
+      "name": "Đơn vị tính và quy đổi",
+      "description": "Mỗi thuốc/vật tư có đơn vị cơ bản (viên, ống, chai...) và nhiều đơn vị quy đổi (vỉ = 10 viên, hộp = 10 vỉ). Mỗi đơn vị có hệ số quy đổi và có thể có mã vạch riêng. Tồn kho luôn lưu theo đơn vị cơ bản; nhập, xuất, bán chọn đơn vị bất kỳ và hệ thống tự quy đổi.",
+      "roles": [
+        "Dược sĩ",
+        "Quản lý kho"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Nhập 2 hộp (hộp = 100 viên) tồn hiển thị 200 viên; bán 15 viên trừ đúng 15 viên cơ bản; hệ số quy đổi phải là số nguyên dương, không cho sửa khi đã phát sinh tồn kho trừ khi có quyền quản trị và ghi log.",
+      "status": "done",
+      "status_note": "Bảng đơn vị quy đổi (hệ số nguyên dương), nhập/bán theo đơn vị quy đổi, sửa hệ số khi đã có tồn cần quyền pharmacy.unit_factor và ghi log. Phát theo đơn vẫn theo đơn vị cơ bản."
+    },
+    {
+      "id": "KT-04",
+      "name": "Quản lý giá thuốc và bảng giá",
+      "description": "Quản lý giá nhập, giá bán lẻ, giá bán theo đối tượng (bệnh nhân thường, bảo hiểm, đối tác) theo từng đơn vị tính. Hỗ trợ quy tắc tính giá bán theo % lãi trên giá nhập, làm tròn, giá có hiệu lực theo ngày, lưu lịch sử thay đổi giá và cảnh báo khi giá bán thấp hơn giá vốn. Có tùy chọn thuế VAT theo từng mặt hàng.",
+      "roles": [
+        "Quản lý kho",
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Đổi giá có ngày hiệu lực tương lai không ảnh hưởng hóa đơn cũ; lịch sử giá hiển thị người sửa, thời điểm, giá cũ/mới; cảnh báo và yêu cầu quyền quản lý khi giá bán nhỏ hơn giá vốn bình quân.",
+      "status": "done",
+      "status_note": "Giá có ngày hiệu lực tương lai, lịch sử giá (người sửa, thời điểm, giá cũ/mới), giá thấp hơn vốn bình quân cần quản lý và xác nhận. Chưa có giá theo đối tượng/% lãi tự tính."
+    },
+    {
+      "id": "KT-05",
+      "name": "Quản lý kho và chi nhánh",
+      "description": "Khai báo nhiều kho (kho chính, tủ thuốc phòng khám, kho lẻ quầy thuốc) thuộc từng chi nhánh, với người phụ trách và loại kho (thuốc, vật tư, thuốc kiểm soát đặc biệt). Phân quyền người dùng theo kho; mọi giao dịch kho phải gắn với một kho cụ thể.",
+      "roles": [
+        "Quản trị viên",
+        "Quản lý kho"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Người dùng chỉ thấy và thao tác trên các kho được cấp quyền; không thể xóa kho còn tồn hoặc đã có giao dịch; báo cáo tồn kho lọc được theo kho và theo chi nhánh.",
+      "status": "done",
+      "status_note": "Kho = chi nhánh, quyền theo chi nhánh, báo cáo tồn lọc theo chi nhánh. Xóa chi nhánh thuộc core. Phạm vi khu vực phần pharmacy: chỉ chọn/mở chi nhánh cùng khu vực hoặc khu vực liên kết phần kho thuốc; báo cáo theo phần reports."
+    },
+    {
+      "id": "KT-06",
+      "name": "Nhập kho theo lô và hạn dùng",
+      "description": "Phiếu nhập kho ghi nhận nhà cung cấp, số hóa đơn/chứng từ, ngày nhập, và từng dòng thuốc với số lô, ngày sản xuất, hạn dùng, số lượng, đơn vị, đơn giá, chiết khấu, VAT. Thuốc bắt buộc có số lô và hạn dùng. Có thể tạo phiếu nhập từ đơn đặt hàng (nhập đủ hoặc nhập từng phần), quét mã vạch/QR, và đính kèm ảnh hóa đơn, phiếu kiểm nghiệm. Phiếu có trạng thái Nháp - Chờ duyệt - Đã nhập kho.",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ",
+        "Thủ kho"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Phiếu đã duyệt tăng tồn đúng theo từng lô; không lưu được dòng thiếu số lô/hạn dùng; chặn nhập thuốc có hạn dùng còn dưới ngưỡng cấu hình (mặc định 6 tháng) nếu không có quyền ngoại lệ; phiếu đã duyệt không sửa được, chỉ hủy bằng phiếu điều chỉnh có lý do.",
+      "status": "done",
+      "status_note": "Nhập theo lô/hạn/đơn vị, chặn cận date (ngoại lệ có quyền), phiếu ghi sổ là bất biến, đính chính bằng điều chỉnh. Chưa có trạng thái Nháp/Chờ duyệt và đính kèm ảnh hóa đơn."
+    },
+    {
+      "id": "KT-07",
+      "name": "Tồn kho theo lô và tra cứu thẻ kho",
+      "description": "Hiển thị tồn kho theo thuốc, theo lô, theo kho, kèm hạn dùng, giá vốn. Thẻ kho ghi mọi biến động (nhập, xuất, chuyển, hủy, điều chỉnh kiểm kê) với số dư sau mỗi giao dịch, người thực hiện và chứng từ liên quan. Tính giá vốn theo bình quân gia quyền hoặc theo lô (cấu hình được).",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Tổng tồn các lô bằng tồn của thuốc; số dư thẻ kho khớp tồn tại thời điểm bất kỳ; xuất báo cáo nhập-xuất-tồn theo kỳ ra Excel/PDF; số liệu khớp với tổng các phiếu trong kỳ.",
+      "status": "done",
+      "status_note": "Tồn theo lô, thẻ kho, báo cáo nhập-xuất-tồn; xuất CSV mở bằng Excel (chưa có PDF)."
+    },
+    {
+      "id": "KT-08",
+      "name": "Xuất/phát thuốc theo đơn",
+      "description": "Dược sĩ nhận đơn thuốc đã được bác sĩ kê trong hồ sơ khám, kiểm tra tương tác thuốc/dị ứng đã ghi nhận, rồi phát thuốc. Hệ thống tự chọn lô theo nguyên tắc FEFO (hết hạn trước xuất trước), cho phép đổi lô thủ công có lý do. Hỗ trợ phát một phần khi thiếu tồn, thay thế thuốc cùng hoạt chất khi được bác sĩ đồng ý, in nhãn hướng dẫn sử dụng và in phiếu xuất. Phát xong tự trừ kho và đẩy chi phí sang thu ngân.",
+      "roles": [
+        "Dược sĩ",
+        "Bác sĩ",
+        "Thu ngân"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Phát thuốc trừ đúng lô FEFO; không cho phát lô đã hết hạn hoặc bị khóa; thiếu tồn hiển thị cảnh báo và cho phát một phần; đơn đã phát một phần còn dư số lượng chờ phát; mỗi đơn chỉ phát một lần cho cùng dòng thuốc đã đủ, thao tác thu hồi cần quyền và ghi log; tổng hợp theo bệnh nhân khớp với hóa đơn.",
+      "status": "done",
+      "status_note": "Phát FEFO, bỏ lô hết hạn/khóa, phát một phần, chọn số lượng từng dòng; thu hồi/trả qua phiếu trả có quyền và log. Chưa có thay thế thuốc cùng hoạt chất và in nhãn."
+    },
+    {
+      "id": "KT-09",
+      "name": "Bán thuốc lẻ không theo đơn",
+      "description": "Bán thuốc không kê đơn và vật tư cho khách vãng lai tại quầy: tìm theo tên/mã vạch, chọn đơn vị, áp dụng giảm giá, thu tiền và in hóa đơn. Thuốc kê đơn bắt buộc có đơn thuốc đính kèm hoặc chọn đơn từ hồ sơ khám. Không bán thuốc kiểm soát đặc biệt nếu thiếu đơn hợp lệ.",
+      "roles": [
+        "Dược sĩ",
+        "Thu ngân"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Bán thuốc kê đơn không có đơn bị chặn; hóa đơn lẻ trừ kho đúng lô FEFO; giảm giá vượt ngưỡng cần quản lý duyệt; báo cáo doanh thu quầy thuốc tách khỏi doanh thu khám.",
+      "status": "done",
+      "status_note": "Bán lẻ FEFO, thuốc kê đơn cần đơn đính kèm, KSĐB bị chặn, giảm giá vượt ngưỡng cần quản lý duyệt, báo cáo doanh thu quầy riêng (ph_sales). Thanh toán/in hóa đơn chỉ ghi phương thức, chưa đẩy sang thu ngân."
+    },
+    {
+      "id": "KT-10",
+      "name": "Trả thuốc về kho",
+      "description": "Xử lý trường hợp bệnh nhân trả lại thuốc hoặc bác sĩ hủy đơn sau khi phát. Chỉ cho nhập lại kho khi thuốc còn nguyên bao bì, đúng lô và chưa quá hạn; ngược lại chuyển vào danh sách chờ hủy. Liên kết với hoàn tiền ở thu ngân.",
+      "roles": [
+        "Dược sĩ",
+        "Thu ngân",
+        "Quản lý kho"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Phiếu trả phải tham chiếu phiếu xuất gốc; số lượng trả không vượt số đã xuất; trả nhập lại đúng lô gốc; thuốc không đủ điều kiện nhập lại được chuyển sang trạng thái chờ hủy, không cộng tồn khả dụng.",
+      "status": "done",
+      "status_note": "Phiếu trả tham chiếu phiếu phát/hóa đơn bán lẻ, không vượt số đã xuất, nhập lại đúng lô gốc khi còn nguyên và còn hạn, ngược lại chờ hủy (không cộng tồn). Hoàn tiền chỉ ghi số tiền, chưa nối thu ngân."
+    },
+    {
+      "id": "KT-11",
+      "name": "Kiểm kê kho",
+      "description": "Tạo đợt kiểm kê theo kho/nhóm thuốc/vị trí, chốt số liệu tồn hệ thống tại thời điểm bắt đầu, nhập số lượng thực tế theo từng lô (trên web hoặc bằng quét mã vạch), tự tính chênh lệch, yêu cầu giải trình, rồi duyệt để tạo phiếu điều chỉnh tăng/giảm. Hỗ trợ kiểm kê định kỳ, kiểm kê đột xuất và kiểm kê mù (không hiển thị tồn hệ thống). Có biên bản kiểm kê in được với chữ ký các bên.",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ",
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Trong lúc kiểm kê kho bị khóa giao dịch theo cấu hình hoặc cảnh báo; chênh lệch được tính đúng theo lô; điều chỉnh chỉ có hiệu lực sau khi được duyệt; biên bản lưu lại số liệu trước/sau và người duyệt; chênh lệch trên ngưỡng cấu hình bắt buộc có giải trình.",
+      "status": "done",
+      "status_note": "Kiểm kê định kỳ/đột xuất/mù, khóa giao dịch theo cấu hình, chênh lệch theo lô, giải trình, duyệt mới điều chỉnh. Chưa quét mã vạch và in biên bản."
+    },
+    {
+      "id": "KT-12",
+      "name": "Cảnh báo tồn kho thấp",
+      "description": "Cấu hình mức tồn tối thiểu và mức đặt lại theo từng thuốc/kho. Khi tồn khả dụng (đã trừ số đã giữ cho đơn chưa phát) thấp hơn mức tối thiểu, hệ thống tạo cảnh báo trên bảng điều khiển và thông báo cho người phụ trách. Đề xuất số lượng cần đặt dựa trên mức tiêu thụ trung bình 30/60/90 ngày và có thể tạo nhanh đơn đặt hàng từ danh sách cảnh báo.",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Cảnh báo xuất hiện trong vòng 5 phút sau khi tồn xuống dưới ngưỡng và tự tắt khi tồn phục hồi; đề xuất số lượng đặt hiển thị công thức; từ cảnh báo tạo được đơn đặt hàng nháp gom theo nhà cung cấp mặc định.",
+      "status": "done",
+      "status_note": "Cảnh báo tồn khả dụng tính trực tiếp (tự tắt khi hồi phục), đề xuất đặt có công thức, thông báo người phụ trách, tạo PO nháp gom theo NCC mặc định/giá thấp nhất. Mức tiêu thụ chỉ dùng 30 ngày."
+    },
+    {
+      "id": "KT-13",
+      "name": "Cảnh báo cận date và hết hạn",
+      "description": "Quét hằng ngày các lô còn hạn dùng ngắn theo mốc cấu hình (mặc định 180, 90, 30 ngày) và gắn nhãn màu cho từng mốc. Lô hết hạn tự động chuyển sang trạng thái 'Hết hạn - khóa', không thể xuất bán. Gửi báo cáo tổng hợp định kỳ cho thủ kho, đề xuất xử lý: ưu tiên xuất, trả nhà cung cấp, giảm giá hoặc hủy.",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Lô hết hạn không xuất hiện trong lựa chọn khi phát/bán; danh sách cận date sắp xếp theo hạn dùng và giá trị tồn; mốc cảnh báo cấu hình được theo nhóm thuốc; gửi được thông báo tới đúng người phụ trách.",
+      "status": "done",
+      "status_note": "Mốc cận date cấu hình chung và theo nhóm thuốc, lô hết hạn bị khóa, danh sách xếp theo hạn/giá trị, gửi thông báo tới dược sĩ/quản lý (ph_notifications). Chưa tự gửi định kỳ."
+    },
+    {
+      "id": "KT-14",
+      "name": "Khóa/biệt trữ lô thuốc",
+      "description": "Cho phép khóa một lô khi có thông báo thu hồi của nhà sản xuất/cơ quan quản lý hoặc nghi ngờ chất lượng. Lô bị khóa chuyển vào khu biệt trữ, không thể xuất; hệ thống truy vết các bệnh nhân đã nhận lô đó để phục vụ thông báo thu hồi.",
+      "roles": [
+        "Dược sĩ",
+        "Quản lý kho",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Khóa lô có lý do và người thực hiện; lô khóa không được chọn khi phát; tra cứu truy vết theo số lô trả danh sách bệnh nhân/đơn đã phát kèm ngày; mở khóa cần quyền quản lý và ghi log.",
+      "status": "done",
+      "status_note": "Khóa/mở khóa lô có lý do và log, truy vết theo số lô gồm cả bán lẻ."
+    },
+    {
+      "id": "KT-15",
+      "name": "Quản lý thuốc kiểm soát đặc biệt",
+      "description": "Quản lý riêng thuốc gây nghiện, hướng thần, tiền chất theo quy định. Bao gồm: kho/tủ riêng với quyền truy cập hạn chế, sổ theo dõi xuất nhập từng lô, bắt buộc có đơn của bác sĩ có thẩm quyền và thông tin người nhận (họ tên, giấy tờ, địa chỉ), xác nhận hai người (dược sĩ + người thứ hai) khi xuất, kiểm kê tồn cuối ngày, báo cáo định kỳ theo mẫu quy định.",
+      "roles": [
+        "Dược sĩ phụ trách",
+        "Quản lý phòng khám",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Không thể phát thuốc kiểm soát đặc biệt nếu thiếu đơn hợp lệ hoặc thiếu thông tin người nhận; mỗi lần xuất yêu cầu xác nhận của hai người dùng khác nhau; sổ theo dõi có số dư khớp thực tế; xuất được báo cáo theo mẫu quy định; mọi truy cập và thao tác lưu log không xóa được.",
+      "status": "done",
+      "status_note": "Thuốc KSĐB: giấy phép, đơn đúng mẫu, người nhận, hai người xác nhận, sổ theo dõi, báo cáo, kiểm tra hằng ngày."
+    },
+    {
+      "id": "KT-16",
+      "name": "Hủy thuốc và vật tư",
+      "description": "Lập phiếu hủy cho thuốc hết hạn, hư hỏng, vỡ, thu hồi. Phiếu nêu lý do, danh sách lô, số lượng, giá trị, phương án hủy, hội đồng hủy (với thuốc kiểm soát đặc biệt bắt buộc có biên bản và người chứng kiến), đính kèm ảnh/biên bản. Sau khi duyệt, hệ thống trừ tồn, hạch toán giá trị tổn thất và lưu hồ sơ phục vụ thanh tra.",
+      "roles": [
+        "Quản lý kho",
+        "Dược sĩ",
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Phiếu hủy phải được duyệt mới trừ tồn; hủy thuốc kiểm soát đặc biệt yêu cầu biên bản có tối thiểu hai người ký xác nhận; báo cáo tổn thất hủy theo kỳ, theo lý do; không hủy quá số tồn của lô.",
+      "status": "done",
+      "status_note": "Phiếu hủy duyệt mới trừ tồn, KSĐB cần hội đồng >= 2 và người chứng kiến, báo cáo theo lý do."
+    },
+    {
+      "id": "KT-17",
+      "name": "Chuyển kho giữa các chi nhánh",
+      "description": "Quy trình chuyển hàng gồm: chi nhánh nhận tạo yêu cầu, chi nhánh gửi duyệt và xuất kho (chọn lô), hàng chuyển sang trạng thái 'Đang vận chuyển', chi nhánh nhận kiểm đếm và xác nhận nhập. Hỗ trợ chuyển giữa các kho trong cùng chi nhánh, xử lý chênh lệch thiếu/hỏng khi nhận, giữ nguyên số lô, hạn dùng và giá vốn.",
+      "roles": [
+        "Quản lý kho",
+        "Thủ kho",
+        "Quản lý chi nhánh"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Hàng đang vận chuyển không tính vào tồn của cả hai kho nhưng hiển thị ở báo cáo 'đang chuyển'; nhận lệch số lượng tạo phiếu chênh lệch chờ xử lý; lô, hạn dùng và giá vốn được bảo toàn; tổng tồn toàn hệ thống không đổi sau khi chuyển hoàn tất.",
+      "status": "done",
+      "status_note": "Chuyển kho có trạng thái đang vận chuyển, nhận lệch tạo phiếu chênh lệch, bảo toàn lô/hạn/giá vốn. Chỉ chuyển giữa chi nhánh cùng khu vực hoặc hai khu vực cùng nhóm liên kết phần pharmacy (không bắc cầu)."
+    },
+    {
+      "id": "KT-18",
+      "name": "Quản lý nhà cung cấp",
+      "description": "Hồ sơ nhà cung cấp: mã, tên, mã số thuế, địa chỉ, người liên hệ, điều khoản thanh toán (số ngày nợ), giấy phép kinh doanh dược/GDP và ngày hết hạn, danh mục mặt hàng cung cấp kèm giá thỏa thuận, đánh giá chất lượng (giao đúng hạn, tỷ lệ trả hàng). Cảnh báo khi giấy phép sắp hết hạn.",
+      "roles": [
+        "Quản lý kho",
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Không trùng mã số thuế; chặn tạo đơn đặt hàng cho nhà cung cấp có giấy phép hết hạn (trừ khi có quyền ngoại lệ); lưu lịch sử giá theo nhà cung cấp; có thể ngừng hợp tác nhưng giữ nguyên lịch sử giao dịch.",
+      "status": "done",
+      "status_note": "Chặn trùng MST, chặn PO khi giấy phép hết hạn (ngoại lệ quản lý), bảng giá NCC có lịch sử, gợi ý NCC rẻ nhất, hiệu suất giao đúng hạn/tỷ lệ trả, ngừng hợp tác giữ lịch sử."
+    },
+    {
+      "id": "KT-19",
+      "name": "Đơn đặt hàng nhà cung cấp",
+      "description": "Lập đơn đặt hàng (PO) từ cảnh báo tồn thấp hoặc thủ công, với luồng Nháp - Chờ duyệt - Đã gửi - Nhận một phần - Hoàn tất - Hủy. Phân cấp duyệt theo giá trị đơn. Xuất PO ra PDF/Excel để gửi nhà cung cấp, theo dõi ngày giao dự kiến, so sánh số đã nhận với số đã đặt và gợi ý nhà cung cấp theo giá thỏa thuận thấp nhất.",
+      "roles": [
+        "Quản lý kho",
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "PO vượt hạn mức phải được cấp trên duyệt; nhập kho từ PO tự cập nhật số lượng đã nhận và trạng thái; PO quá hạn giao hiển thị cảnh báo; không sửa PO đã gửi trừ khi tạo phiên bản điều chỉnh có ghi log.",
+      "status": "done",
+      "status_note": "Luồng nháp-duyệt-gửi-nhận, vượt hạn mức cần duyệt, nhập từ PO cập nhật số nhận, cảnh báo quá hạn giao, PO đã gửi chỉ điều chỉnh qua phiên bản có log, xuất CSV (chưa PDF)."
+    },
+    {
+      "id": "KT-20",
+      "name": "Trả hàng nhà cung cấp",
+      "description": "Lập phiếu trả hàng cho nhà cung cấp với thuốc cận date, lỗi, giao sai. Xuất kho theo lô, tạo ghi nhận giảm công nợ hoặc yêu cầu hoàn tiền/đổi hàng và theo dõi trạng thái xử lý của nhà cung cấp.",
+      "roles": [
+        "Quản lý kho",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Phiếu trả tham chiếu phiếu nhập gốc; không trả quá số lượng còn tồn của lô; sau khi duyệt công nợ NCC giảm đúng giá trị; theo dõi được trạng thái Chờ NCC xác nhận - Đã đổi/hoàn tiền.",
+      "status": "done",
+      "status_note": "Phiếu trả NCC tham chiếu phiếu nhập, không quá số nhập/tồn lô, quản lý duyệt mới trừ tồn và giảm công nợ, theo dõi chờ NCC/đã đổi/đã hoàn tiền."
+    },
+    {
+      "id": "KT-21",
+      "name": "Công nợ nhà cung cấp",
+      "description": "Tự ghi nhận công nợ phải trả từ phiếu nhập kho đã duyệt theo điều khoản thanh toán. Lập phiếu chi thanh toán toàn bộ hoặc một phần, phân bổ vào từng hóa đơn, ghi nhận chiết khấu thanh toán và các khoản trừ do trả hàng. Báo cáo tuổi nợ (0-30, 31-60, 61-90, >90 ngày), sổ chi tiết công nợ theo nhà cung cấp, cảnh báo nợ đến hạn/quá hạn.",
+      "roles": [
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Số dư công nợ bằng tổng hóa đơn nhập trừ thanh toán trừ trả hàng; thanh toán một phần phân bổ đúng hóa đơn; báo cáo tuổi nợ khớp sổ chi tiết; cảnh báo trước hạn theo số ngày cấu hình; không xóa được phiếu chi đã ghi sổ.",
+      "status": "done",
+      "status_note": "Số dư = nhập − chi − trả hàng, phân bổ thanh toán theo hóa đơn, tuổi nợ, sổ chi tiết có dòng trả hàng, cảnh báo sắp đến hạn, phiếu chi bất biến."
+    },
+    {
+      "id": "KT-22",
+      "name": "Quản lý đối tác",
+      "description": "Hồ sơ đối tác phân theo loại: công ty bảo hiểm, phòng xét nghiệm, bệnh viện/cơ sở nhận chuyển tuyến, đối tác khác. Lưu thông tin pháp lý, người liên hệ, địa chỉ, tài khoản ngân hàng, danh sách dịch vụ liên kết, trạng thái hợp tác. Hỗ trợ nhiều đầu mối liên hệ và ghi chú trao đổi.",
+      "roles": [
+        "Quản lý phòng khám",
+        "Kế toán",
+        "Lễ tân"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Tạo và phân loại đối tác; một đối tác có thể thuộc nhiều loại; tìm kiếm theo loại/trạng thái; ngừng hợp tác vẫn giữ lịch sử giao dịch; mỗi đối tác xem được tổng hợp hợp đồng, chuyển tuyến, công nợ liên quan.",
+      "status": "done",
+      "status_note": "Đối tác nhiều loại, tìm theo loại/tên, ngừng hợp tác giữ lịch sử, xem tổng hợp hợp đồng. Chưa có tổng hợp chuyển tuyến/công nợ liên quan. Thêm loại buyer (đối tác mua thuốc) và logistics."
+    },
+    {
+      "id": "KT-23",
+      "name": "Quản lý hợp đồng đối tác",
+      "description": "Lưu hợp đồng với đối tác: số hợp đồng, loại, thời hạn hiệu lực, phạm vi dịch vụ, bảng giá/chiết khấu, điều khoản thanh toán, tỷ lệ hoa hồng, file đính kèm và các phụ lục. Cảnh báo hợp đồng sắp hết hạn (60/30/7 ngày), hỗ trợ gia hạn, chấm dứt và lưu phiên bản.",
+      "roles": [
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Hợp đồng có ngày bắt đầu/kết thúc hợp lệ, không chồng lấn cùng phạm vi với hợp đồng khác của cùng đối tác; hết hạn thì tự chuyển trạng thái và không áp dụng bảng giá/hoa hồng cho giao dịch mới; mọi chỉnh sửa lưu phiên bản có người sửa.",
+      "status": "done",
+      "status_note": "Hợp đồng chống chồng lấn cùng phạm vi, hết hạn tự đổi trạng thái, phiên bản thay đổi, cảnh báo sắp hết hạn."
+    },
+    {
+      "id": "KT-24",
+      "name": "Tích hợp công ty bảo hiểm",
+      "description": "Quản lý các công ty bảo hiểm đối tác và gói bảo hiểm: danh mục dịch vụ/thuốc được chi trả, tỷ lệ đồng chi trả, hạn mức, điều kiện loại trừ. Khi khám và phát thuốc, hệ thống tính phần bảo hiểm chi trả và phần bệnh nhân tự trả; gom hồ sơ thanh toán theo kỳ để gửi công ty bảo hiểm; theo dõi trạng thái hồ sơ (Đã gửi, Đã duyệt, Từ chối, Đã thanh toán) và công nợ phải thu.",
+      "roles": [
+        "Kế toán",
+        "Thu ngân",
+        "Lễ tân"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Phân tách đúng phần bảo hiểm và phần tự trả trên hóa đơn; không vượt hạn mức gói; tạo được bảng kê hồ sơ theo kỳ ra Excel/PDF; hồ sơ bị từ chối ghi lý do và có thể gửi lại; công nợ phải thu bảo hiểm khớp với tổng hồ sơ chưa thanh toán.",
+      "status": "partial",
+      "status_note": "Đã làm: gói bảo hiểm (tỷ lệ, hạn mức, danh mục chi trả), hợp đồng của bệnh nhân, tách phần BH/tự trả theo lượt khám (ctx.services.insurance.split cho tài chính), hồ sơ theo kỳ, trạng thái Đã gửi/Đã duyệt/Từ chối (có lý do, gửi lại)/Đã thanh toán, công nợ phải thu khớp hồ sơ, xuất CSV mở bằng Excel. Còn thiếu: gửi hồ sơ điện tử cho từng công ty bảo hiểm (cần đăng ký), xuất PDF, in phần tách trực tiếp trên hóa đơn (do module tài chính gọi dịch vụ)."
+    },
+    {
+      "id": "KT-25",
+      "name": "Quản lý phòng xét nghiệm đối tác",
+      "description": "Danh mục xét nghiệm gửi ngoài kèm giá gốc (phải trả đối tác) và giá bán cho bệnh nhân. Tạo phiếu gửi mẫu với mã mẫu, ngày giờ lấy, tình trạng mẫu, theo dõi trạng thái (Đã lấy mẫu, Đã gửi, Đã có kết quả), nhận kết quả (file PDF hoặc nhập tay) gắn vào hồ sơ bệnh nhân, đối chiếu chi phí phải trả phòng xét nghiệm theo kỳ.",
+      "roles": [
+        "Kỹ thuật viên xét nghiệm",
+        "Bác sĩ",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Mỗi mẫu có mã duy nhất và truy vết được người lấy mẫu, thời gian; kết quả nhận về tự gắn vào đúng bệnh nhân và thông báo bác sĩ chỉ định; bảng đối chiếu chi phí theo kỳ khớp tổng các xét nghiệm đã gửi; mẫu quá thời gian trả kết quả cam kết được cảnh báo.",
+      "status": "partial",
+      "status_note": "Đã làm: danh mục xét nghiệm gửi ngoài (giá gốc/giá bán/hạn trả), phiếu gửi mẫu mã duy nhất + người lấy + thời điểm + đồng ý của bệnh nhân, trạng thái Đã lấy/Đã gửi/Đã có kết quả, nhập kết quả hoặc PDF gắn đúng bệnh nhân và báo bác sĩ chỉ định, cảnh báo quá hạn, đối chiếu chi phí theo kỳ khớp tổng. Còn thiếu: liên thông điện tử với phòng xét nghiệm (cần đăng ký), mã hóa cột kết quả (đề xuất sửa core)."
+    },
+    {
+      "id": "KT-26",
+      "name": "Chuyển tuyến bệnh viện",
+      "description": "Lập phiếu/giấy chuyển tuyến cho bệnh nhân sang bệnh viện hoặc cơ sở đối tác: tóm tắt bệnh án, chẩn đoán, lý do chuyển, thuốc và xét nghiệm đã thực hiện, ghi nhận bệnh viện tiếp nhận và ngày chuyển. Theo dõi phản hồi (kết quả điều trị, giấy ra viện) và là căn cứ tính hoa hồng chuyển tuyến nếu hợp đồng có quy định.",
+      "roles": [
+        "Bác sĩ",
+        "Lễ tân",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Tạo phiếu chuyển tuyến chỉ khi có chẩn đoán và lý do; in được giấy chuyển tuyến theo mẫu; gắn phiếu vào hồ sơ bệnh nhân; thống kê số ca chuyển theo bệnh viện/thời gian; có thể đính kèm phản hồi từ bệnh viện nhận.",
+      "status": "done",
+      "status_note": "Phiếu chuyển tuyến chỉ khi có chẩn đoán, lý do và đồng ý của bệnh nhân; tự gom thuốc/xét nghiệm của lượt khám; in giấy chuyển tuyến (HTML); gắn vào hồ sơ bệnh nhân; thống kê theo bệnh viện/tháng; đính kèm phản hồi; lọc theo phạm vi khu vực."
+    },
+    {
+      "id": "KT-27",
+      "name": "Tính và đối soát hoa hồng đối tác",
+      "description": "Cấu hình quy tắc hoa hồng theo hợp đồng: phần trăm hoặc số tiền cố định, theo loại dịch vụ, theo bậc doanh số, theo chiều thu (phòng khám trả đối tác hay đối tác trả phòng khám). Cuối kỳ tự tổng hợp giao dịch phát sinh, loại trừ giao dịch hoàn/hủy, lập bảng đối soát để hai bên xác nhận, rồi tạo công nợ phải trả/phải thu và phiếu thanh toán hoa hồng.",
+      "roles": [
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Hoa hồng tính đúng theo quy tắc của hợp đồng đang hiệu lực tại ngày giao dịch; giao dịch hoàn/hủy bị loại khỏi kỳ; bảng đối soát liệt kê chi tiết từng giao dịch và tổng khớp số tiền hạch toán; bảng đã chốt kỳ không thể sửa, chỉ có thể điều chỉnh ở kỳ sau.",
+      "status": "done",
+      "status_note": "Quy tắc phần trăm/cố định/bậc doanh số, chiều thu (trả/thu); hợp đồng hiệu lực tại ngày giao dịch; loại giao dịch hủy và hồ sơ bảo hiểm bị từ chối; bảng đối soát chi tiết từng giao dịch, đối tác xác nhận, chốt (bất biến bằng trigger), thanh toán, công nợ phải trả/phải thu, điều chỉnh sang kỳ sau, xuất CSV. Nguồn giao dịch: xét nghiệm, chuyển tuyến, bảo hiểm."
+    },
+    {
+      "id": "KT-28",
+      "name": "Báo cáo kho và đối tác",
+      "description": "Bộ báo cáo: nhập-xuất-tồn, giá trị tồn kho, thuốc bán chạy/tồn chậm, thuốc cận date/hết hạn, hủy thuốc, sổ thuốc kiểm soát đặc biệt, công nợ NCC theo tuổi nợ, hiệu suất nhà cung cấp, hoa hồng và chuyển tuyến theo đối tác, doanh thu bảo hiểm. Lọc theo kỳ/chi nhánh/kho, xuất Excel/PDF và đặt lịch gửi email.",
+      "roles": [
+        "Quản lý phòng khám",
+        "Kế toán",
+        "Quản lý kho"
+      ],
+      "priority": "Trung bình",
+      "phase": 7,
+      "acceptance": "Số liệu các báo cáo khớp nhau và khớp thẻ kho/sổ công nợ; báo cáo 12 tháng dữ liệu tải dưới 10 giây; xuất file đúng định dạng và đúng phân quyền chi nhánh; báo cáo theo lịch gửi đúng giờ cấu hình.",
+      "status": "partial",
+      "status_note": "Đã làm (lọc theo phạm vi khu vực phần reports): nhập-xuất-tồn, giá trị tồn, bán chạy/tồn chậm, báo cáo gộp theo chi nhánh (CSV), doanh thu bán lẻ và bán buôn, công nợ NCC/đối tác theo tuổi nợ, hủy, sổ KSĐB, hoa hồng/chuyển tuyến/xét nghiệm/bảo hiểm theo đối tác. Chưa làm: xuất PDF (không dùng thư viện ngoài), gửi báo cáo theo lịch qua email (cần nhà cung cấp email), chưa đo tải 12 tháng dữ liệu."
+    },
+    {
+      "id": "KT-29",
+      "name": "Nhật ký kiểm toán và phân quyền kho",
+      "description": "Ghi log bất biến mọi thao tác nhạy cảm: sửa giá, điều chỉnh tồn, hủy, mở khóa lô, xuất thuốc kiểm soát đặc biệt, sửa hợp đồng/hoa hồng (ai, khi nào, giá trị cũ/mới, IP). Phân quyền chi tiết theo chức năng (xem, tạo, duyệt, hủy) và theo kho/chi nhánh, hỗ trợ ngưỡng giá trị cần cấp trên duyệt.",
+      "roles": [
+        "Quản trị viên",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Mọi thao tác nhạy cảm đều có log không thể sửa/xóa qua giao diện; tra cứu log theo người, đối tượng, thời gian; người dùng không có quyền không thấy và không gọi được chức năng tương ứng (kể cả qua API); log lưu tối thiểu 5 năm.",
+      "status": "done",
+      "status_note": "Mọi thao tác nhạy cảm ghi audit_log (chỉ thêm, trigger chặn sửa/xóa); màn tra cứu nhật ký kho theo người/đối tượng/thời gian (quyền pharmacy.audit); quyền duyệt đơn đối tác (pharmacy.b2b_approve), hoa hồng (pharmacy.commission); mọi route kiểm vai trò/quyền ở API; lọc theo phạm vi chi nhánh. Thời hạn lưu 5 năm do core giữ (không có mã xóa nhật ký)."
+    },
+    {
+      "id": "KT-30",
+      "name": "Kho bán buôn và điều kiện pháp lý bán buôn",
+      "description": "Kho loại wholesale riêng (điểm tồn riêng) mang số giấy chứng nhận đủ điều kiện kinh doanh dược phạm vi bán buôn, GDP, địa chỉ kho, người chịu trách nhiệm chuyên môn, hạn. Công tắc bật cổng bán buôn của phòng khám. Phòng khám/nhà thuốc nội bộ không bán buôn bằng tồn bán lẻ hoặc cấp phát.",
+      "roles": [
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Chưa khai báo kho bán buôn có giấy phép còn hạn thì cổng báo chưa đủ điều kiện và không cho đặt; đơn đối tác chỉ xuất từ kho wholesale; kho wholesale không bán lẻ/phát thuốc cho bệnh nhân.",
+      "status": "done",
+      "status_note": "Bảng ph_warehouses, API /api/ph/warehouses và /api/ph/b2b/config, có test. Khóa pháp lý partner_sales.* đọc theo mặc định (chưa qua luật sư)."
+    },
+    {
+      "id": "KT-31",
+      "name": "Hồ sơ đối tác mua thuốc",
+      "description": "Loại cơ sở mua (bán buôn, nhà thuốc, quầy thuốc, cơ sở KCB), số + hạn giấy chứng nhận, địa chỉ theo giấy phép, bản sao giấy phép, nhóm giá, hạn mức, kỳ hạn 7/15/30 ngày; mỗi lần bán kiểm tra giấy phép còn hạn và lưu bản chụp vào đơn.",
+      "roles": [
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Hết hạn hoặc thiếu hồ sơ thì chặn đặt/duyệt/đóng gói; đơn lưu số, hạn, địa chỉ, tham chiếu bản sao giấy phép tại thời điểm bán; giao đến địa chỉ ghi trên giấy phép.",
+      "status": "done",
+      "status_note": "ph_partners thêm cột; tài khoản đăng nhập do admin tạo (kind partner, partner_type buyer). Có test."
+    },
+    {
+      "id": "KT-32",
+      "name": "Bảng giá nhóm và chiết khấu theo số lượng",
+      "description": "Nhóm giá đối tác (chiết khấu mặc định + giá riêng từng thuốc) và bậc chiết khấu theo số lượng (theo nhóm/thuốc hoặc chung).",
+      "roles": [
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Giá trong cổng và trong đơn đúng nhóm giá và bậc số lượng; mọi thay đổi ghi nhật ký.",
+      "status": "done",
+      "status_note": "Có test."
+    },
+    {
+      "id": "KT-33",
+      "name": "Hạn mức và công nợ đối tác mua",
+      "description": "Hạn mức công nợ, kỳ hạn 7/15/30 ngày, thanh toán trừ dần vào đơn cũ nhất, tuổi nợ; chặn đơn mới khi vượt hạn mức hoặc có nợ quá hạn.",
+      "roles": [
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Đơn vượt hạn mức hoặc đối tác nợ quá hạn bị chặn; thanh toán bất biến, không vượt công nợ.",
+      "status": "done",
+      "status_note": "Có test. Đơn thu hộ (COD) không cộng vào công nợ ghi nợ; đối soát COD do module tài chính."
+    },
+    {
+      "id": "KT-34",
+      "name": "Đơn đối tác, xuất kho FEFO và phiếu xuất theo lô",
+      "description": "Duyệt đơn, đóng gói xuất kho theo lô hết hạn trước xuất trước từ kho bán buôn (bỏ lô khóa, hết hạn, dưới hạn dùng tối thiểu, thuốc không có số đăng ký), chặn nhóm kiểm soát đặc biệt (narcotic, psychotropic, precursor, radioactive, toxic, special_control), tạo dòng deliveries, hóa đơn điện tử qua ctx.services.einvoice.issueExternal.",
+      "roles": [
+        "Dược sĩ",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Phiếu xuất ghi số lô, hạn dùng, số lượng; chưa có dịch vụ hóa đơn thì ở trạng thái chờ xuất hóa đơn; mỗi dòng xuất truy vết được tới đối tác.",
+      "status": "done",
+      "status_note": "Có test. Cảnh báo giá cao hơn giá kê khai (partner_sales.warn_above_declared_price) chưa làm: thiếu dữ liệu giá kê khai."
+    },
+    {
+      "id": "KT-35",
+      "name": "Cổng đối tác mua thuốc",
+      "description": "Menu nhóm Cổng đối tác (vai trò partner, chỉ partner_type buyer, luôn lọc theo partner_id): danh mục + giá + tồn khả dụng, giỏ hàng, đặt hàng, theo dõi đơn và giao hàng (đọc deliveries), công nợ, hóa đơn, phiếu xuất theo lô. Tính năng gói partner_sales.",
+      "roles": [
+        "Đối tác mua thuốc"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Đối tác không thấy dữ liệu của đối tác khác hay route nội bộ; giao diện dùng được trên điện thoại 390x844.",
+      "status": "done",
+      "status_note": "Có test cô lập và ảnh chụp 1366 và 390x844. Công bố giấy phép bán buôn và thông báo thương mại điện tử cần pháp chế xác nhận."
+    },
+    {
+      "id": "KT-36",
+      "name": "Đơn thuốc giao tận nơi",
+      "description": "Danh sách yêu cầu giao từ ctx.services.rxDelivery; dược sĩ soạn, đóng gói, mã niêm phong, tạo dòng deliveries (patient_id, người nhận/địa chỉ/SĐT, cod_amount, requires_cold). Chỉ từ đơn đã ký sau khi dược sĩ xuất thuốc; không có giỏ hàng bán lẻ thuốc kê đơn trực tuyến.",
+      "roles": [
+        "Dược sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Không đóng gói đơn chưa ký, quá hạn, thiếu tồn hoặc có thuốc thuộc nhóm kiểm soát đặc biệt; phát thuốc FEFO và tạo đơn giao trong một giao dịch.",
+      "status": "done",
+      "status_note": "Có test. Đơn đã ký: bệnh án điện tử của lượt khám ở trạng thái signed, hoặc (khi chưa có bệnh án) bác sĩ kê còn giấy phép hợp lệ; cần module khám xác nhận."
+    },
+    {
+      "id": "KT-37",
+      "name": "Nhận hàng hoàn về kho",
+      "description": "Đơn giao trạng thái returned: nhận về kho đúng lô gốc khi còn nguyên bao bì; hàng lạnh cần xác nhận chuỗi lạnh; hàng hỏng/đã mở chờ hủy. Dịch vụ ctx.services.pharmacy.returnDelivery.",
+      "roles": [
+        "Dược sĩ",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 7,
+      "acceptance": "Tồn về đúng lô, thẻ kho có dòng delivery_return; mỗi đơn nhận một lần; đơn đối tác hoàn thì hết công nợ; đơn thuốc quay về chờ phát.",
+      "status": "done",
+      "status_note": "Có test. Chính sách biệt trữ trước khi bán lại (delivery.return_to_stock_policy) làm ở mức chờ hủy cho hàng không đủ điều kiện, chưa có khu biệt trữ riêng."
+    }
+  ],
+  "entities": [
+    {
+      "name": "Thuoc",
+      "fields": [
+        "ma_thuoc",
+        "ten_thuong_mai",
+        "hoat_chat",
+        "ham_luong",
+        "dang_bao_che",
+        "duong_dung",
+        "nha_san_xuat",
+        "nuoc_san_xuat",
+        "so_dang_ky",
+        "nhom_thuoc",
+        "la_thuoc_ke_don",
+        "la_thuoc_kiem_soat_dac_biet",
+        "dieu_kien_bao_quan",
+        "don_vi_co_ban",
+        "ton_toi_thieu",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "VatTu",
+      "fields": [
+        "ma_vat_tu",
+        "ten_vat_tu",
+        "quy_cach",
+        "don_vi_co_ban",
+        "loai_su_dung (ban/noi_bo)",
+        "bat_buoc_han_dung",
+        "ton_toi_thieu",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "DonViQuyDoi",
+      "fields": [
+        "thuoc_id",
+        "ten_don_vi",
+        "he_so_quy_doi",
+        "ma_vach",
+        "la_don_vi_ban_mac_dinh"
+      ]
+    },
+    {
+      "name": "BangGia",
+      "fields": [
+        "mat_hang_id",
+        "don_vi_id",
+        "loai_gia (nhap/ban_le/bao_hiem/doi_tac)",
+        "gia",
+        "vat",
+        "hieu_luc_tu",
+        "hieu_luc_den",
+        "nguoi_cap_nhat"
+      ]
+    },
+    {
+      "name": "Kho",
+      "fields": [
+        "ma_kho",
+        "ten_kho",
+        "chi_nhanh_id",
+        "loai_kho",
+        "nguoi_phu_trach",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "LoThuoc",
+      "fields": [
+        "mat_hang_id",
+        "kho_id",
+        "so_lo",
+        "ngay_san_xuat",
+        "han_dung",
+        "so_luong_ton",
+        "gia_von",
+        "trang_thai (kha_dung/biet_tru/het_han/khoa)",
+        "phieu_nhap_id"
+      ]
+    },
+    {
+      "name": "PhieuNhapKho",
+      "fields": [
+        "so_phieu",
+        "nha_cung_cap_id",
+        "don_dat_hang_id",
+        "kho_id",
+        "so_hoa_don",
+        "ngay_nhap",
+        "tong_tien",
+        "trang_thai",
+        "nguoi_lap",
+        "nguoi_duyet",
+        "file_dinh_kem"
+      ]
+    },
+    {
+      "name": "ChiTietPhieuNhap",
+      "fields": [
+        "phieu_nhap_id",
+        "mat_hang_id",
+        "so_lo",
+        "han_dung",
+        "so_luong",
+        "don_vi_id",
+        "don_gia",
+        "chiet_khau",
+        "vat"
+      ]
+    },
+    {
+      "name": "PhieuXuatKho",
+      "fields": [
+        "so_phieu",
+        "loai_xuat (theo_don/ban_le/noi_bo/huy/tra_ncc)",
+        "don_thuoc_id",
+        "benh_nhan_id",
+        "kho_id",
+        "ngay_xuat",
+        "nguoi_xuat",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "ChiTietPhieuXuat",
+      "fields": [
+        "phieu_xuat_id",
+        "mat_hang_id",
+        "lo_id",
+        "so_luong",
+        "don_vi_id",
+        "don_gia",
+        "ghi_chu_thay_the"
+      ]
+    },
+    {
+      "name": "TheKho",
+      "fields": [
+        "mat_hang_id",
+        "kho_id",
+        "lo_id",
+        "thoi_diem",
+        "loai_giao_dich",
+        "chung_tu_id",
+        "so_luong_thay_doi",
+        "so_du_sau",
+        "nguoi_thuc_hien"
+      ]
+    },
+    {
+      "name": "DotKiemKe",
+      "fields": [
+        "ma_dot",
+        "kho_id",
+        "pham_vi",
+        "loai (dinh_ky/dot_xuat/mu)",
+        "thoi_diem_chot_ton",
+        "trang_thai",
+        "nguoi_tao",
+        "nguoi_duyet"
+      ]
+    },
+    {
+      "name": "ChiTietKiemKe",
+      "fields": [
+        "dot_kiem_ke_id",
+        "lo_id",
+        "ton_he_thong",
+        "ton_thuc_te",
+        "chenh_lech",
+        "ly_do_giai_trinh"
+      ]
+    },
+    {
+      "name": "SoThuocKiemSoatDacBiet",
+      "fields": [
+        "thuoc_id",
+        "lo_id",
+        "ngay",
+        "so_don",
+        "ten_nguoi_nhan",
+        "giay_to_nguoi_nhan",
+        "dia_chi_nguoi_nhan",
+        "so_luong_nhap",
+        "so_luong_xuat",
+        "so_du",
+        "nguoi_xuat",
+        "nguoi_xac_nhan_thu_hai"
+      ]
+    },
+    {
+      "name": "PhieuHuy",
+      "fields": [
+        "so_phieu",
+        "kho_id",
+        "ly_do",
+        "phuong_an_huy",
+        "thanh_vien_hoi_dong",
+        "tong_gia_tri",
+        "trang_thai",
+        "file_bien_ban"
+      ]
+    },
+    {
+      "name": "PhieuChuyenKho",
+      "fields": [
+        "so_phieu",
+        "kho_di_id",
+        "kho_den_id",
+        "ngay_xuat",
+        "ngay_nhan",
+        "trang_thai (cho_duyet/dang_chuyen/da_nhan/co_chenh_lech)",
+        "nguoi_gui",
+        "nguoi_nhan",
+        "ghi_chu_chenh_lech"
+      ]
+    },
+    {
+      "name": "CanhBaoKho",
+      "fields": [
+        "loai (ton_thap/can_date/het_han/thu_hoi)",
+        "mat_hang_id",
+        "lo_id",
+        "muc_do",
+        "ngay_tao",
+        "nguoi_nhan_thong_bao",
+        "trang_thai_xu_ly"
+      ]
+    },
+    {
+      "name": "NhaCungCap",
+      "fields": [
+        "ma_ncc",
+        "ten_ncc",
+        "ma_so_thue",
+        "dia_chi",
+        "nguoi_lien_he",
+        "so_dien_thoai",
+        "email",
+        "so_ngay_no",
+        "giay_phep_kinh_doanh",
+        "han_giay_phep",
+        "danh_gia",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "DonDatHang",
+      "fields": [
+        "so_don",
+        "nha_cung_cap_id",
+        "ngay_dat",
+        "ngay_giao_du_kien",
+        "tong_tien",
+        "trang_thai",
+        "nguoi_lap",
+        "nguoi_duyet",
+        "phien_ban"
+      ]
+    },
+    {
+      "name": "ChiTietDonDatHang",
+      "fields": [
+        "don_dat_hang_id",
+        "mat_hang_id",
+        "so_luong_dat",
+        "so_luong_da_nhan",
+        "don_vi_id",
+        "don_gia"
+      ]
+    },
+    {
+      "name": "CongNoNCC",
+      "fields": [
+        "nha_cung_cap_id",
+        "chung_tu_id",
+        "loai (hoa_don/tra_hang/dieu_chinh)",
+        "so_tien",
+        "ngay_phat_sinh",
+        "han_thanh_toan",
+        "so_tien_da_tra",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "PhieuChiNCC",
+      "fields": [
+        "so_phieu",
+        "nha_cung_cap_id",
+        "ngay_chi",
+        "hinh_thuc_thanh_toan",
+        "so_tien",
+        "phan_bo_hoa_don"
+      ]
+    },
+    {
+      "name": "DoiTac",
+      "fields": [
+        "ma_doi_tac",
+        "ten",
+        "loai (bao_hiem/xet_nghiem/benh_vien/khac)",
+        "ma_so_thue",
+        "dia_chi",
+        "nguoi_lien_he",
+        "tai_khoan_ngan_hang",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "HopDongDoiTac",
+      "fields": [
+        "so_hop_dong",
+        "doi_tac_id",
+        "loai",
+        "ngay_bat_dau",
+        "ngay_ket_thuc",
+        "pham_vi_dich_vu",
+        "dieu_khoan_thanh_toan",
+        "file_dinh_kem",
+        "phien_ban",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "QuyTacHoaHong",
+      "fields": [
+        "hop_dong_id",
+        "loai_dich_vu",
+        "kieu_tinh (phan_tram/co_dinh/bac_thang)",
+        "gia_tri",
+        "chieu_thu (tra_doi_tac/nhan_tu_doi_tac)",
+        "hieu_luc_tu",
+        "hieu_luc_den"
+      ]
+    },
+    {
+      "name": "BangDoiSoatHoaHong",
+      "fields": [
+        "doi_tac_id",
+        "ky_tu_ngay",
+        "ky_den_ngay",
+        "tong_giao_dich",
+        "tong_hoa_hong",
+        "trang_thai (nhap/da_xac_nhan/da_thanh_toan)",
+        "nguoi_lap",
+        "nguoi_xac_nhan"
+      ]
+    },
+    {
+      "name": "GoiBaoHiem",
+      "fields": [
+        "doi_tac_id",
+        "ten_goi",
+        "ty_le_dong_chi_tra",
+        "han_muc",
+        "danh_muc_duoc_chi_tra",
+        "dieu_kien_loai_tru"
+      ]
+    },
+    {
+      "name": "HoSoThanhToanBaoHiem",
+      "fields": [
+        "doi_tac_id",
+        "ky_thanh_toan",
+        "danh_sach_hoa_don",
+        "tong_tien_de_nghi",
+        "tong_tien_duoc_duyet",
+        "trang_thai",
+        "ly_do_tu_choi"
+      ]
+    },
+    {
+      "name": "PhieuGuiXetNghiem",
+      "fields": [
+        "ma_mau",
+        "benh_nhan_id",
+        "doi_tac_id",
+        "danh_sach_xet_nghiem",
+        "ngay_gio_lay_mau",
+        "tinh_trang_mau",
+        "trang_thai",
+        "file_ket_qua",
+        "gia_goc",
+        "gia_ban"
+      ]
+    },
+    {
+      "name": "PhieuChuyenTuyen",
+      "fields": [
+        "so_phieu",
+        "benh_nhan_id",
+        "doi_tac_id",
+        "chan_doan",
+        "ly_do_chuyen",
+        "tom_tat_benh_an",
+        "ngay_chuyen",
+        "bac_si_chi_dinh",
+        "phan_hoi"
+      ]
+    },
+    {
+      "name": "NhatKyThaoTac",
+      "fields": [
+        "nguoi_dung_id",
+        "thoi_diem",
+        "ham_thao_tac",
+        "doi_tuong",
+        "gia_tri_cu",
+        "gia_tri_moi",
+        "dia_chi_ip"
+      ]
+    }
+  ],
+  "rules": [
+    "Mọi thuốc nhập kho bắt buộc có số lô và hạn dùng; tồn kho luôn được lưu và quản lý theo lô.",
+    "Xuất thuốc theo nguyên tắc FEFO (hết hạn trước xuất trước); đổi lô thủ công phải có lý do và được ghi log.",
+    "Lô hết hạn, lô bị khóa/biệt trữ không được xuất bán hoặc phát cho bệnh nhân.",
+    "Tồn kho không được âm; phát một phần khi thiếu tồn thay vì cho âm.",
+    "Tồn khả dụng = tồn thực tế trừ số lượng đã giữ cho đơn chưa phát; cảnh báo tồn thấp tính theo tồn khả dụng.",
+    "Chứng từ kho đã duyệt không được sửa hoặc xóa; việc đính chính thực hiện bằng phiếu điều chỉnh/phiếu hủy có lý do và người duyệt.",
+    "Thuốc kê đơn chỉ được phát khi có đơn thuốc hợp lệ của bác sĩ; thuốc kiểm soát đặc biệt cần đơn đúng mẫu, thông tin người nhận và xác nhận hai người.",
+    "Sổ theo dõi thuốc kiểm soát đặc biệt phải khớp tồn thực tế; kiểm kê cuối ngày; hồ sơ lưu theo thời hạn quy định (tối thiểu 2 năm kể từ ngày hết hạn của thuốc hoặc theo quy định hiện hành).",
+    "Chuyển kho giữa chi nhánh phải qua trạng thái 'Đang vận chuyển'; chỉ khi chi nhánh nhận xác nhận mới cộng tồn; số lô, hạn dùng, giá vốn được giữ nguyên.",
+    "Giá bán thấp hơn giá vốn bình quân cần quyền quản lý; mọi thay đổi giá có hiệu lực theo ngày và lưu lịch sử.",
+    "Phương pháp tính giá vốn (bình quân gia quyền hoặc theo lô) được cấu hình một lần cho phòng khám và không đổi giữa kỳ kế toán.",
+    "Hạn dùng còn lại tối thiểu khi nhập kho cấu hình được (mặc định 6 tháng); nhập dưới ngưỡng cần quyền ngoại lệ.",
+    "Mốc cảnh báo cận date cấu hình được theo nhóm thuốc (mặc định 180/90/30 ngày); hệ thống quét mỗi ngày.",
+    "Không đặt hàng với nhà cung cấp hết hạn giấy phép kinh doanh/GDP, trừ khi có quyền ngoại lệ được ghi log.",
+    "Đơn đặt hàng vượt hạn mức giá trị phải được cấp có thẩm quyền duyệt theo phân cấp cấu hình.",
+    "Công nợ NCC phát sinh khi phiếu nhập được duyệt; trả hàng NCC làm giảm công nợ; thanh toán phân bổ vào từng hóa đơn.",
+    "Hoa hồng đối tác chỉ tính theo hợp đồng đang hiệu lực tại ngày phát sinh giao dịch và loại trừ giao dịch hoàn/hủy; kỳ đã chốt không được sửa.",
+    "Một đối tác không có hai hợp đồng cùng phạm vi dịch vụ chồng lấn thời gian hiệu lực.",
+    "Hồ sơ chuyển tuyến, kết quả xét nghiệm và dữ liệu bệnh nhân gửi cho đối tác chỉ chia sẻ trong phạm vi cần thiết và có ghi nhận sự đồng ý của bệnh nhân theo quy định bảo vệ dữ liệu cá nhân.",
+    "Thuốc, vật tư và đối tác đã phát sinh giao dịch chỉ được ngừng sử dụng, không được xóa.",
+    "Phân quyền theo chức năng và theo kho/chi nhánh; mọi thao tác nhạy cảm (giá, điều chỉnh tồn, hủy, mở khóa lô, thuốc kiểm soát đặc biệt, hoa hồng) ghi nhật ký bất biến, lưu tối thiểu 5 năm.",
+    "Tiền tệ là VND, làm tròn đến đồng; số lượng thuốc cho phép số thập phân tùy đơn vị (ví dụ ml) nhưng đơn vị đếm (viên, ống) chỉ nhận số nguyên."
+  ]
+}

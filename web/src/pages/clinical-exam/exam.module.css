@@ -1,0 +1,25 @@
+.layout { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.side { flex: 0 0 290px; max-width: 100%; }
+.main { flex: 1 1 620px; min-width: 0; }
+.qlist { display: flex; flex-direction: column; gap: 6px; }
+.qitem { height: auto; padding: 8px 10px; justify-content: space-between; white-space: normal; text-align: left; border: 1px solid var(--border-soft); width: 100%; }
+.qitem.on { background: var(--brand-soft); }
+.qtags { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
+.pick { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
+.pickBtn { justify-content: flex-start; height: auto; padding: 5px 8px; white-space: normal; text-align: left; }
+.warnBox { border-left: 4px solid var(--bad); background: var(--bad-bg); }
+.warnBox h3 { color: var(--bad); }
+.noteBox { border-left: 4px solid var(--warn); }
+.sticky { position: sticky; bottom: 0; z-index: 5; }
+.dx { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.tplGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.rxRow input { min-width: 0; }
+.advice { height: auto; padding: 3px 8px; white-space: normal; text-align: left; border: 1px solid var(--border-soft); }
+.inline { display: flex; align-items: center; gap: 6px; flex-direction: row; }
+.stack { display: flex; flex-direction: column; gap: 2px; }
+.rxCard { margin-bottom: 8px; background: var(--surface-2); }
+.addendum { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; align-items: end; }
+.sysName { width: 150px; }
+@media (max-width: 700px) {
+  .dx, .addendum { grid-template-columns: 1fr; }
+}

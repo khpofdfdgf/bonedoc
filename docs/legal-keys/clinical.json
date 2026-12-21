@@ -1,0 +1,105 @@
+{
+    "module": "clinical",
+    "note": "Khóa cần thêm vào config/legal-params.json (module đang dùng giá trị mặc định ghi dưới đây khi khóa chưa có). Tất cả là giá trị ĐỀ XUẤT, cần pháp chế xác nhận.",
+    "keys": [
+        {
+            "key": "prescription.chronic_icd_prefixes",
+            "default": [
+                "E10",
+                "E11",
+                "E12",
+                "E13",
+                "E14",
+                "E03",
+                "E78",
+                "I10",
+                "I11",
+                "I12",
+                "I13",
+                "I15",
+                "I20",
+                "I25",
+                "I50",
+                "J44",
+                "J45",
+                "N18",
+                "G40"
+            ],
+            "used_in": "modules/clinical.js prepareItems (TH-10, T-17)",
+            "note": "Tiền tố ICD-10 của bệnh mạn tính được kê đến prescription.max_days_chronic (90 ngày). CẦN ĐỐI CHIẾU danh mục bệnh mạn tính do Bộ Y tế ban hành (TT 52/2017/TT-BYT và văn bản thay thế sau Luật Dược 2024)."
+        },
+        {
+            "key": "prescription.max_days_psychotropic",
+            "default": "bằng prescription.max_days_narcotic_acute (10)",
+            "used_in": "modules/clinical.js prepareItems",
+            "note": "Số ngày tối đa đơn thuốc hướng thần/tiền chất; hiện dùng chung giá trị gây nghiện cấp tính (10)."
+        },
+        {
+            "key": "sick_leave.max_days_per_certificate",
+            "default": 30,
+            "used_in": "modules/clinical.js (giấy nghỉ ốm)",
+            "note": "Số ngày nghỉ tối đa trên mỗi giấy; cần đối chiếu TT 18/2022/TT-BYT."
+        },
+        {
+            "key": "clinical.required_fields_on_finish",
+            "default": [
+                "dx_primary_icd",
+                "reason"
+            ],
+            "used_in": "modules/clinical.js finish (T-2b)",
+            "note": "Trường bệnh án bắt buộc để hoàn tất khám. Giá trị cho phép: reason, history, exam, conclusion, disposition, dx_primary_icd. Khuyến nghị bổ sung history và exam (mẫu bệnh án theo TT 32/2023/TT-BYT, cần đối chiếu)."
+        },
+        {
+            "key": "clinical.break_glass.minutes",
+            "default": 60,
+            "used_in": "modules/clinical.js POST /api/clinical/break-glass (C-1)",
+            "note": "Hiệu lực quyền truy cập khẩn cấp (phút)."
+        },
+        {
+            "key": "clinical.break_glass.min_reason_length",
+            "default": 15,
+            "used_in": "modules/clinical.js POST /api/clinical/break-glass (C-1)",
+            "note": "Độ dài tối thiểu của lý do truy cập khẩn cấp (ký tự)."
+        },
+        {
+            "key": "clinical.attachment_max_mb",
+            "default": 20,
+            "used_in": "modules/clinical/ext.js (KB-09)",
+            "note": "Dung lượng tối đa mỗi tệp đính kèm bệnh án (MB)."
+        },
+        {
+            "key": "clinical.attachment_allowed_ext",
+            "default": [
+                "pdf",
+                "jpg",
+                "jpeg",
+                "png",
+                "webp",
+                "gif",
+                "dcm",
+                "txt",
+                "csv",
+                "docx",
+                "xlsx"
+            ],
+            "used_in": "modules/clinical/ext.js (KB-09)",
+            "note": "Định dạng tệp đính kèm cho phép."
+        },
+        {
+            "key": "clinical.followup_grace_days",
+            "default": 3,
+            "used_in": "modules/clinical/ext.js (KB-26)",
+            "note": "Số ngày trễ tối đa sau ngày hẹn vẫn tính là tái khám đúng hẹn."
+        },
+        {
+            "key": "delivery.blocked_control_classes",
+            "default": [],
+            "note": "Bổ sung nhóm kiểm soát không được giao thuốc tận nơi. Luôn chặn sẵn: narcotic, psychotropic, precursor, radioactive, toxic, special_control (rà soát pháp lý 2026-12-20)."
+        },
+        {
+            "key": "clinical.pacs_url_template (settings)",
+            "default": "",
+            "note": "Khuôn URL PACS có {study_uid}; cần đăng ký/cấu hình với nhà cung cấp PACS."
+        }
+    ]
+}

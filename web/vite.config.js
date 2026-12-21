@@ -1,0 +1,117 @@
+// Cấu hình Vite cho giao diện React.
+//   npm run build            -> web/dist (máy chủ Node phục vụ thư mục này trước public/)
+//   npm run dev              -> http://127.0.0.1:5173, chuyển /api sang máy chủ ở 127.0.0.1:3000 (đổi bằng API_TARGET)
+// Biến môi trường (dùng khi kiểm tra riêng một nhóm trang, xem scripts/ui-check.js):
+//   WEB_OUT=<thư mục>           thư mục ra (mặc định web/dist)
+//   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, kiosk, track, tv, booking)
+//   WEB_PAGES=k1,k2              chỉ đưa các trang src/pages/<k>.jsx này vào gói (trang khác dùng giao diện cũ)
+//   WEB_PLATFORM_PAGES=k1,k2     như trên cho src/platform/pages
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const ENTRIES = {
+  index: 'index.html',
+  platform: 'platform.html',
+  kiosk: 'modules/queue_kiosk.html',
+  track: 'modules/queue_track.html',
+  tv: 'modules/queue_tv.html',
+  booking: 'modules/reception_booking.html',
+};
+const list = (v) => (v ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : null);
+
+function entries() {
+  const only = list(process.env.WEB_ENTRIES);
+  const out = {};
+  for (const [k, f] of Object.entries(ENTRIES)) {
+    if (only && !only.includes(k)) continue;
+    if (fs.existsSync(path.join(root, f))) out[k] = path.join(root, f);
+  }
+  return out;
+}
+
+// Mô-đun ảo: bảng { khóa: () => import(trang) } từ các tệp <khóa>.jsx ở thư mục cấp 1 (thư mục con là mã dùng chung).
+// Lọc bằng biến môi trường để một trang đang viết dở của nhóm khác không làm hỏng bản dựng kiểm tra.
+function pageRegistry(id, dirRel, envName) {
+  const rid = '\0' + id;
+  const dir = path.join(root, dirRel);
+  const keys = () => {
+    if (!fs.existsSync(dir)) return [];
+    let ks = fs.readdirSync(dir).filter((f) => /^[a-z0-9_]+\.jsx$/.test(f)).map((f) => f.slice(0, -4)).sort();
+    const only = list(process.env[envName]);
+    if (only) ks = ks.filter((k) => only.includes(k));
+    return ks;
+  };
+  return {
+    name: 'clinic-pages:' + id,
+    resolveId(s) { return s === id ? rid : null; },
+    load(i) {
+      if (i !== rid) return null;
+      const body = keys().map((k) => `  ${JSON.stringify(k)}: () => import(${JSON.stringify('/' + dirRel + '/' + k + '.jsx')}),`).join('\n');
+      return `export default {\n${body}\n};\n`;
+    },
+    configureServer(server) {
+      const touch = (f) => {
+        if (path.dirname(path.resolve(f)) !== dir) return;
+        const m = server.moduleGraph.getModuleById(rid);
+        if (m) { server.moduleGraph.invalidateModule(m); server.ws.send({ type: 'full-reload' }); }
+      };
+      server.watcher.on('add', touch);
+      server.watcher.on('unlink', touch);
+    },
+  };
+}
+
+// Khi chạy dev: /platform -> platform.html; tệp giao diện cũ (public/) lấy từ máy chủ Node.
+function devRoutes() {
+  return {
+    name: 'clinic-dev-routes',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === '/platform' || req.url.startsWith('/platform?') || req.url.startsWith('/platform#')) req.url = '/platform.html' + req.url.slice('/platform'.length);
+        next();
+      });
+    },
+  };
+}
+
+const API_TARGET = process.env.API_TARGET || 'http://127.0.0.1:3000';
+const existsInWeb = (url) => {
+  const p = decodeURIComponent(String(url).split('?')[0]);
+  return fs.existsSync(path.join(root, p)) || fs.existsSync(path.join(root, 'public', p));
+};
+const legacy = { target: API_TARGET, changeOrigin: false, bypass: (req) => (existsInWeb(req.url) ? req.url : undefined) };
+
+export default defineConfig({
+  root,
+  appType: 'mpa',
+  plugins: [
+    react(),
+    pageRegistry('virtual:pages', 'src/pages', 'WEB_PAGES'),
+    pageRegistry('virtual:platform-pages', 'src/platform/pages', 'WEB_PLATFORM_PAGES'),
+    devRoutes(),
+  ],
+  build: {
+    outDir: process.env.WEB_OUT ? path.resolve(process.env.WEB_OUT) : path.join(root, 'dist'),
+    emptyOutDir: true,
+    target: 'es2022',
+    chunkSizeWarningLimit: 900,
+    rolldownOptions: { input: entries() },
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: false,
+    proxy: {
+      '/api': { target: API_TARGET, changeOrigin: false },
+      '/modules': legacy,
+      '/platform/': legacy,
+      '/core.js': legacy,
+      '/icons.js': legacy,
+      '/style.css': legacy,
+    },
+  },
+});

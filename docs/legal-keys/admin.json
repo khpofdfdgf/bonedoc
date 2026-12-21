@@ -1,0 +1,21 @@
+{
+  "_note": "Khóa đề xuất thêm vào config/legal-params.json cho module admin (T-17). Mã hiện dùng giá trị mặc định này khi khóa chưa có. Chưa xác minh pháp lý: cần pháp chế xác nhận.",
+  "keys": [
+    { "path": "bhyt.benefit_levels", "default": {"1":100,"2":100,"3":95,"4":80,"5":100}, "used_in": "modules/admin/integrations.js benefitTable", "meaning": "Mức hưởng BHYT theo ký tự thứ 3 của mã thẻ (QĐ 1666/QĐ-BHXH; CHƯA xác minh, cần BHXH/pháp chế đối chiếu)" },
+    { "path": "data_protection.dsr_hours", "default": 72, "used_in": "modules/admin.js dsrHours", "meaning": "Hạn xử lý yêu cầu của chủ thể dữ liệu (giờ)" },
+    { "path": "data_protection.breach_notify_hours", "default": 72, "used_in": "modules/admin.js", "meaning": "Hạn báo vi phạm dữ liệu (đã có trong file)" },
+    { "path": "data_protection.dpia_review_months", "default": 12, "used_in": "modules/admin.js reviewMonths", "meaning": "Chu kỳ xem xét lại hồ sơ đánh giá tác động (tháng)" },
+    { "path": "data_protection.export_reason_min_length", "default": 10, "used_in": "modules/admin.js export", "meaning": "Số ký tự tối thiểu của lý do xuất CCCD đầy đủ" },
+    { "path": "records_retention_years.outpatient_medical_record", "default": 10, "used_in": "modules/admin.js retentionYears", "meaning": "Đã có trong file; mặc định trong code trùng" },
+    { "path": "records_retention_years.narcotic_psychotropic_rx", "default": 2, "used_in": "modules/admin.js retention", "meaning": "Đã có trong file; mặc định trong code trùng" },
+    { "path": "statistics.min_cell", "default": 3, "used_in": "modules/admin/reports.js diseasesReport", "meaning": "Ngưỡng ẩn ô thống kê bệnh phổ biến: ô dưới số này hiển thị <N (ẩn danh); cần pháp chế xác nhận" },
+    { "path": "security.bulk_read_threshold", "default": 50, "used_in": "modules/admin/reports.js scan", "meaning": "Cảnh báo khi một người đọc NHIỀU HƠN số hồ sơ bệnh nhân khác nhau trong cửa sổ (QL-35)" },
+    { "path": "security.window_minutes", "default": 10, "used_in": "modules/admin/reports.js scan", "meaning": "Cửa sổ trượt (phút) cho các quy tắc phát hiện đọc/xuất/đăng nhập sai" },
+    { "path": "security.export_rows_threshold", "default": 1000, "used_in": "modules/admin/reports.js scan", "meaning": "Một lần xuất từ số bản ghi này trở lên thì cảnh báo" },
+    { "path": "security.export_count_threshold", "default": 5, "used_in": "modules/admin/reports.js scan", "meaning": "Số lần xuất trong cửa sổ thì cảnh báo" },
+    { "path": "security.login_fail_threshold", "default": 5, "used_in": "modules/admin/reports.js scan", "meaning": "Số lần đăng nhập sai trong cửa sổ (theo IP hoặc tài khoản) thì cảnh báo" }
+  ],
+  "env": [
+    { "name": "CLINIC_BACKUP_KEY", "format": "64 ký tự hex, khác CLINIC_KEY", "meaning": "Khóa AES-256-GCM cho sao lưu; thiếu thì từ chối sao lưu" }
+  ]
+}

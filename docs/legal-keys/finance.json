@@ -1,0 +1,124 @@
+{
+    "module": "finance",
+    "note": "CÃ¡c khÃ³a module finance Ä‘á»c qua q.legal (cÃ³ máº·c Ä‘á»‹nh trong code, cáº£nh bÃ¡o má»™t láº§n khi thiáº¿u). ChÆ°a cÃ³ trong config/legal-params.json; phÃ¡p cháº¿/káº¿ toÃ¡n thÃªm vÃ o file Ä‘Ã³. Cá»™t status: policy = chÃ­nh sÃ¡ch ná»™i bá»™ (khÃ´ng pháº£i sá»‘ liá»‡u phÃ¡p lÃ½, chá»§ phÃ²ng khÃ¡m quyáº¿t Ä‘á»‹nh); legal-unverified = cÃ³ cÄƒn cá»© phÃ¡p lÃ½ nhÆ°ng CHÆ¯A Ä‘á»‘i chiáº¿u vÄƒn báº£n gá»‘c.",
+    "keys": [
+        {
+            "key": "finance.cashier_discount_max_pct",
+            "value": 5,
+            "basis": "Quy cháº¿ ná»™i bá»™: % giáº£m giÃ¡ tá»‘i Ä‘a thu ngÃ¢n tá»± Ã¡p, vÆ°á»£t cáº§n quáº£n lÃ½ duyá»‡t",
+            "status": "policy"
+        },
+        {
+            "key": "finance.expense_approval_limit",
+            "value": 5000000,
+            "basis": "Quy cháº¿ ná»™i bá»™: phiáº¿u chi vÆ°á»£t má»©c (VND) cáº§n quáº£n lÃ½ duyá»‡t",
+            "status": "policy"
+        },
+        {
+            "key": "finance.advance_low_threshold",
+            "value": 500000,
+            "basis": "Quy cháº¿ ná»™i bá»™: ngÆ°á»¡ng cáº£nh bÃ¡o sá»‘ dÆ° táº¡m á»©ng tháº¥p (VND)",
+            "status": "policy"
+        },
+        {
+            "key": "finance.alert_discount_pct",
+            "value": 20,
+            "basis": "Quy cháº¿ ná»™i bá»™: ngÆ°á»¡ng cáº£nh bÃ¡o giáº£m giÃ¡ báº¥t thÆ°á»ng (%)",
+            "status": "policy"
+        },
+        {
+            "key": "finance.alert_refund_count",
+            "value": 3,
+            "basis": "Quy cháº¿ ná»™i bá»™: sá»‘ yÃªu cáº§u hoÃ n tiá»n/ngÆ°á»i trong ká»³ gÃ¢y cáº£nh bÃ¡o",
+            "status": "policy"
+        },
+        {
+            "key": "finance.alert_shift_diff",
+            "value": 100000,
+            "basis": "Quy cháº¿ ná»™i bá»™: chÃªnh lá»‡ch chá»‘t ca gÃ¢y cáº£nh bÃ¡o (VND)",
+            "status": "policy"
+        },
+        {
+            "key": "bhyt_copay.default_patient_share",
+            "value": 0.2,
+            "basis": "Luáº­t BHYT 25/2008/QH12 sá»­a Ä‘á»•i bá»Ÿi 51/2024/QH15, Äiá»u 22. ÄÃ£ cÃ³ trong file; finance chá»‰ dÃ¹ng lÃ m máº·c Ä‘á»‹nh khi tháº» thiáº¿u má»©c hÆ°á»Ÿng",
+            "status": "exists (xÃ¡c minh chi tiáº¿t cÃ²n thiáº¿u)"
+        },
+        {
+            "key": "bhyt_copay.patient_share_by_benefit_level",
+            "value": {
+                "80": 0.2,
+                "95": 0.05,
+                "100": 0
+            },
+            "basis": "Luáº­t BHYT Äiá»u 22 (má»©c hÆ°á»Ÿng 100%/95%/80%). ÄÃ£ cÃ³ trong file; finance Ä‘á»c Ä‘á»ƒ tÃ­nh Ä‘á»“ng chi tráº£ theo benefit_rate cá»§a tháº» (C-2)",
+            "status": "exists"
+        },
+        {
+            "key": "vat.drugs",
+            "value": 0.05,
+            "basis": "Luáº­t Thuáº¿ GTGT 48/2024/QH15 Äiá»u 9. ÄÃ£ cÃ³ trong file; finance cáº£nh bÃ¡o khi thiáº¿u",
+            "status": "exists (CHÆ¯A xÃ¡c minh toÃ n vÄƒn)"
+        },
+        {
+            "key": "bhyt.card_no_pattern",
+            "value": "^[A-Z]{2}\\d{13}$",
+            "basis": "Äá»‹nh dáº¡ng sá»‘ tháº» BHYT 15 kÃ½ tá»± (2 chá»¯ + 13 sá»‘) theo hÆ°á»›ng dáº«n cá»§a BHXH Viá»‡t Nam; cáº§n Ä‘á»‘i chiáº¿u vÄƒn báº£n hiá»‡n hÃ nh",
+            "status": "legal-unverified"
+        },
+        {
+            "key": "e_invoice.symbol_pattern",
+            "value": "^[CK]\\d{2}[TDLM][A-Z]{2}$",
+            "basis": "KÃ½ hiá»‡u hÃ³a Ä‘Æ¡n theo TT 78/2021/TT-BTC. TT 91/2026/TT-BTC (hiá»‡u lá»±c 01/07/2026) Ä‘Ã£ thay tháº¿ khung cÅ©; quy táº¯c kÃ½ hiá»‡u má»›i CHÆ¯A xÃ¡c minh Ä‘Æ°á»£c tá»« vÄƒn báº£n gá»‘c",
+            "status": "legal-unverified"
+        },
+        {
+            "key": "e_invoice.tax_code_pattern",
+            "value": "^\\d{10}(-?\\d{3})?$",
+            "basis": "MÃ£ sá»‘ thuáº¿ 10 hoáº·c 13 sá»‘ (Luáº­t Quáº£n lÃ½ thuáº¿)",
+            "status": "legal-unverified"
+        },
+        {
+            "key": "e_invoice.xml_version",
+            "value": "2.0.0",
+            "basis": "PhiÃªn báº£n báº£n ghi XML (tháº» PBan) theo Ä‘áº·c táº£ cÅ© cá»§a cÆ¡ quan thuáº¿ (QÄ 1450/QÄ-TCT sá»­a Ä‘á»•i). Äáº·c táº£ theo NÄ 254/2026 + TT 91/2026 chÆ°a láº¥y Ä‘Æ°á»£c: cáº­p nháº­t khi nhÃ  cung cáº¥p HÄÄT/cÆ¡ quan thuáº¿ cÃ´ng bá»‘",
+            "status": "legal-unverified"
+        },
+        {
+            "key": "finance.attachment_max_bytes",
+            "value": 10485760,
+            "basis": "Quy chế nội bộ: dung lượng tối đa mỗi chứng từ đính kèm (10MB). Cần nâng MAX_BODY_BYTES của core tương ứng.",
+            "status": "policy"
+        },
+        {
+            "key": "finance.pay_link_ttl_minutes",
+            "value": 30,
+            "basis": "Chính sách nội bộ: hạn dùng liên kết thanh toán trực tuyến (phút)",
+            "status": "policy"
+        },
+        {
+            "key": "finance.budget_warn_pct",
+            "value": 90,
+            "basis": "Chính sách nội bộ: % ngân sách tháng gây cảnh báo sắp vượt",
+            "status": "policy"
+        },
+        {
+            "key": "finance.insurer_payment_days",
+            "value": 30,
+            "basis": "Thỏa thuận với hãng bảo hiểm: số ngày hạn thanh toán hồ sơ bảo hiểm tư nhân (mặc định, chỉnh theo hợp đồng từng hãng)",
+            "status": "policy"
+        },
+        {
+            "key": "tax.cit_rate",
+            "value": 0.2,
+            "basis": "Luật Thuế TNDN: thuế suất phổ thông 20%. CHƯA đối chiếu văn bản sửa đổi (Luật 67/2025/QH15) và mức ưu đãi cho doanh nghiệp nhỏ; kế toán xác nhận",
+            "status": "legal-unverified"
+        },
+        {
+            "key": "vat.medical_services",
+            "value": null,
+            "basis": "Luật Thuế GTGT 48/2024/QH15 Điều 5: dịch vụ khám chữa bệnh không chịu thuế (null = KCT). Đã có trong file; finance và sổ thuế đọc khóa này",
+            "status": "exists (CHƯA xác minh toàn văn)"
+        }
+    ]
+}

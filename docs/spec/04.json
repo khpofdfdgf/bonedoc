@@ -1,0 +1,795 @@
+{
+  "module": "Tài chính",
+  "summary": "Phân hệ Tài chính quản lý toàn bộ dòng tiền của phòng khám: bảng giá dịch vụ, thu viện phí đa phương thức (tiền mặt, chuyển khoản, QR, thẻ), tạm ứng, hoàn tiền, gói khám, giảm giá, thanh toán bảo hiểm y tế (BHYT) và bảo hiểm tư nhân, hóa đơn điện tử, công nợ bệnh nhân, thu chi nội bộ, sổ quỹ, kế toán cơ bản (sổ cái, doanh thu, chi phí, lãi lỗ, thuế), chốt ca thu ngân và đối soát. Mọi giao dịch có dấu vết kiểm toán, không xóa cứng, phân quyền theo vai trò.",
+  "features": [
+    {
+      "id": "TC-01",
+      "name": "Danh mục bảng giá dịch vụ",
+      "description": "Quản lý danh mục dịch vụ kỹ thuật, xét nghiệm, chẩn đoán hình ảnh, thủ thuật, tiền khám, giường/lưu trú. Mỗi dịch vụ có mã, tên, nhóm, đơn vị tính, thuế suất VAT, giá. Hỗ trợ nhập/xuất Excel và tìm kiếm theo mã/tên.",
+      "roles": [
+        "Quản trị",
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo, sửa, ngưng áp dụng dịch vụ; mã dịch vụ không trùng; nhập Excel 500 dòng báo rõ dòng lỗi; dịch vụ ngưng áp dụng không chọn được khi chỉ định mới nhưng vẫn hiển thị ở hồ sơ cũ.",
+      "status": "done",
+      "status_note": "Tạo/sửa/ngưng, mã không trùng, nhập hàng loạt báo dòng lỗi (dán từ Excel hoặc tệp CSV/TSV; chưa đọc trực tiếp .xlsx vì không dùng thư viện ngoài)."
+    },
+    {
+      "id": "TC-02",
+      "name": "Nhiều bảng giá theo đối tượng và thời gian hiệu lực",
+      "description": "Cho phép nhiều bảng giá song song: giá dịch vụ (viện phí), giá BHYT, giá bảo hiểm tư nhân theo hợp đồng, giá người nước ngoài, giá VIP. Mỗi bảng giá có ngày bắt đầu/kết thúc hiệu lực, lịch sử thay đổi giá. Hệ thống tự chọn bảng giá theo đối tượng bệnh nhân.",
+      "roles": [
+        "Quản trị",
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Giá áp dụng tại thời điểm chỉ định được lưu cố định trên phiếu; đổi giá sau đó không làm thay đổi phiếu đã tạo; xem được lịch sử giá theo từng dịch vụ kèm người sửa.",
+      "status": "done",
+      "status_note": "Lịch sử giá kèm người sửa, bảng giá theo đối tượng/hiệu lực; giá lúc chỉ định lưu cố định trên visit_services."
+    },
+    {
+      "id": "TC-03",
+      "name": "Phiếu thu viện phí",
+      "description": "Lập phiếu thu từ các dịch vụ đã chỉ định chưa thanh toán của lượt khám: chọn từng dịch vụ hoặc toàn bộ, tính tổng, giảm giá, phần BHYT chi trả, phần bệnh nhân đồng chi trả. In phiếu thu khổ A5/K80 có mã vạch/QR.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Phiếu thu có số liên tục theo năm/quầy; tổng tiền = tổng chi tiết - giảm giá; dịch vụ đã thu không thể thu lần hai; in lại ghi rõ 'Bản sao'.",
+      "status": "done",
+      "status_note": "Phiếu BK/PT liên tục theo quầy/năm, không thu hai lần, in lại ghi Bản sao; chưa có làm tròn tiền mặt cấu hình."
+    },
+    {
+      "id": "TC-04",
+      "name": "Thanh toán tiền mặt",
+      "description": "Nhận tiền mặt, nhập số tiền khách đưa, tự tính tiền thối, ghi nhận vào sổ quỹ tiền mặt của ca thu ngân hiện tại. Làm tròn theo cấu hình (đến 1.000đ hoặc không làm tròn).",
+      "roles": [
+        "Thu ngân"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tiền khách đưa nhỏ hơn số phải thu bị chặn hoặc chuyển thành thanh toán một phần; tiền thối tính đúng; giao dịch gắn mã ca và thu ngân.",
+      "status": "done",
+      "status_note": "Tiền thối, chặn tiền đưa thiếu hoặc thu một phần, gắn ca và thu ngân."
+    },
+    {
+      "id": "TC-05",
+      "name": "Thanh toán chuyển khoản và QR động",
+      "description": "Sinh mã QR VietQR theo số tiền và nội dung chứa mã phiếu thu; nhận xác nhận tự động từ ngân hàng (webhook/API) hoặc xác nhận thủ công kèm ảnh/mã giao dịch. Hỗ trợ nhiều tài khoản ngân hàng của phòng khám.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "QR đúng số tiền và nội dung; khi nhận biến động số dư khớp mã phiếu, phiếu tự chuyển 'Đã thanh toán' trong vòng 30 giây; giao dịch không khớp vào danh sách chờ đối soát.",
+      "status": "done",
+      "status_note": "VietQR đúng số tiền/nội dung; webhook có chữ ký ghi nhận ngay, giao dịch không khớp vào danh sách chờ; cần đăng ký với ngân hàng để nhận webhook thật."
+    },
+    {
+      "id": "TC-06",
+      "name": "Thanh toán thẻ qua máy POS",
+      "description": "Ghi nhận thanh toán thẻ ATM/Visa/Mastercard qua máy POS: nhập mã chuẩn chi, 4 số cuối thẻ, ngân hàng, phí thu hộ. Hỗ trợ tích hợp POS nếu có; không lưu số thẻ đầy đủ.",
+      "roles": [
+        "Thu ngân"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Bắt buộc nhập mã chuẩn chi; không lưu PAN/CVV; báo cáo ca tách riêng doanh thu thẻ theo ngân hàng; phí POS ghi nhận thành chi phí khi đối soát.",
+      "status": "done",
+      "status_note": "Bắt buộc mã chuẩn chi, chỉ lưu 4 số cuối, báo cáo ca tách theo ngân hàng, phí POS ghi thành chi phí khi đối soát (pos-settle); máy POS thật cần tích hợp riêng."
+    },
+    {
+      "id": "TC-07",
+      "name": "Thanh toán hỗn hợp và thanh toán một phần",
+      "description": "Một phiếu thu có thể trả bằng nhiều phương thức cùng lúc (ví dụ tiền mặt + chuyển khoản + thẻ) và cho phép thanh toán từng phần, phần còn lại chuyển thành công nợ hoặc trừ vào tạm ứng.",
+      "roles": [
+        "Thu ngân"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Tổng các phương thức bằng số phải thu; phần còn thiếu tạo công nợ gắn bệnh nhân; mỗi phương thức hiện thành dòng riêng trên báo cáo ca.",
+      "status": "done",
+      "status_note": "Nhiều phương thức, thanh toán một phần, phần thiếu ghi công nợ."
+    },
+    {
+      "id": "TC-08",
+      "name": "Tạm ứng viện phí",
+      "description": "Thu tiền tạm ứng trước (nội trú, thủ thuật, phẫu thuật, gói khám), theo dõi số dư tạm ứng của bệnh nhân, tự động trừ khi thanh toán, cảnh báo khi số dư thấp hơn ngưỡng cấu hình.",
+      "roles": [
+        "Thu ngân",
+        "Điều dưỡng",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Phiếu tạm ứng có số riêng; số dư = tạm ứng - đã trừ - đã hoàn; khi quyết toán tự đối trừ và hoàn phần dư hoặc thu phần thiếu.",
+      "status": "done",
+      "status_note": "Tạm ứng TU-, số dư, quyết toán trừ/hoàn, hoàn tạm ứng cần duyệt."
+    },
+    {
+      "id": "TC-09",
+      "name": "Hoàn tiền và hủy dịch vụ đã thu",
+      "description": "Hoàn tiền khi bệnh nhân hủy dịch vụ chưa thực hiện, thu thừa hoặc dịch vụ không thực hiện được. Quy trình: tạo yêu cầu, lý do bắt buộc, quản lý duyệt, thu ngân chi tiền, hoàn theo đúng phương thức đã thu khi có thể.",
+      "roles": [
+        "Thu ngân",
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Không hoàn quá số đã thu; dịch vụ đã thực hiện không hoàn trừ khi có quyền đặc biệt; hoàn tiền sinh phiếu chi và hóa đơn điều chỉnh/hủy tương ứng; có nhật ký người duyệt.",
+      "status": "done",
+      "status_note": "Hoàn tiền yêu cầu-duyệt-chi, quyền finance.refund_done cho dịch vụ đã thực hiện, hóa đơn điều chỉnh tự sinh, có nhật ký."
+    },
+    {
+      "id": "TC-10",
+      "name": "Chính sách giảm giá và miễn giảm",
+      "description": "Cấu hình giảm giá theo phần trăm hoặc số tiền: theo dịch vụ, theo đối tượng (nhân viên, người nghèo, thân nhân), theo chương trình khuyến mại có thời hạn, mã voucher. Giới hạn mức giảm tối đa theo vai trò, vượt mức phải được cấp trên duyệt.",
+      "roles": [
+        "Quản lý phòng khám",
+        "Thu ngân",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Giảm giá vượt hạn mức của thu ngân yêu cầu mã duyệt; voucher dùng một lần không dùng lại được; báo cáo tổng hợp giảm giá theo lý do và người áp dụng.",
+      "status": "done",
+      "status_note": "Giảm giá theo hạn mức + mã duyệt; voucher lấy từ CRM (check/redeem/void qua ctx.services.vouchers, hủy phiếu trả lượt dùng), mã cũ fin_vouchers vẫn dùng được, tài chính không còn tạo voucher mới."
+    },
+    {
+      "id": "TC-11",
+      "name": "Quản lý gói khám",
+      "description": "Tạo gói khám (khám sức khỏe tổng quát, tiền hôn nhân, thai sản, gói theo công ty) gồm danh sách dịch vụ, giá gói, hạn dùng, số lần sử dụng. Bán gói, theo dõi dịch vụ đã dùng/còn lại, hỗ trợ gói thanh toán trả góp.",
+      "roles": [
+        "Quản lý phòng khám",
+        "Thu ngân",
+        "Lễ tân"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Bán gói tạo phiếu thu một lần; mỗi dịch vụ trong gói trừ lượt khi thực hiện; hết hạn tự khóa; hoàn gói tính theo tỷ lệ dịch vụ chưa dùng.",
+      "status": "done",
+      "status_note": "Bán gói một phiếu, trừ lượt khi thực hiện, hết hạn tự khóa, hoàn theo tỷ lệ giá trị chưa dùng."
+    },
+    {
+      "id": "TC-12",
+      "name": "Khám sức khỏe theo hợp đồng công ty",
+      "description": "Quản lý hợp đồng với doanh nghiệp: danh sách người lao động, gói khám, đơn giá, tổng giá trị, nghiệm thu và xuất hóa đơn một lần cho công ty, theo dõi công nợ doanh nghiệp.",
+      "roles": [
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Người lao động khám không phải thanh toán tại quầy; số lượt khám thực tế đối chiếu với hợp đồng; xuất được bảng kê và hóa đơn công ty.",
+      "status": "done",
+      "status_note": "Hợp đồng công ty: danh sách người, gắn lượt khám (công ty trả, không thu tại quầy), đối chiếu số lượt, bảng kê CSV và hóa đơn công ty."
+    },
+    {
+      "id": "TC-13",
+      "name": "Thanh toán bảo hiểm y tế (BHYT)",
+      "description": "Áp dụng quyền lợi BHYT theo mã thẻ, mức hưởng (80/95/100%), tuyến, đúng/trái tuyến: tách phần quỹ BHYT chi trả và phần bệnh nhân cùng chi trả. Kiểm tra thẻ qua cổng giám định BHYT, kiểm soát danh mục dịch vụ được thanh toán.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán",
+        "Nhân viên BHYT"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Thẻ hết hạn hoặc sai thông tin bị cảnh báo; mức hưởng tính đúng theo đối tượng; phiếu thu chỉ thu phần đồng chi trả; lưu mã tra cứu thẻ và thời điểm kiểm tra.",
+      "status": "done",
+      "status_note": "Tra cứu thẻ qua adapter mock, cảnh báo hết hạn/sai định dạng, mức hưởng theo thẻ, chỉ thu đồng chi trả; cần đăng ký BHXH để tra cứu thật."
+    },
+    {
+      "id": "TC-14",
+      "name": "Lập hồ sơ và đề nghị thanh toán BHYT",
+      "description": "Tổng hợp dữ liệu khám chữa bệnh theo kỳ, sinh bảng kê chi phí (mẫu 79a/80a hoặc theo quy định hiện hành) và file XML gửi cổng giám định, theo dõi kết quả giám định, xuất toán và đối chiếu khoản được quỹ BHYT chi trả.",
+      "roles": [
+        "Nhân viên BHYT",
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "File XML qua kiểm tra cấu trúc trước khi gửi; liệt kê hồ sơ lỗi kèm lý do; ghi nhận số tiền bị xuất toán và chuyển thành khoản phải thu/điều chỉnh.",
+      "status": "partial",
+      "status_note": "Lô hồ sơ BHYT theo kỳ (số liệu chụp bất biến), kiểm cấu trúc XML1/2/3 và chặn gửi khi còn lỗi, gửi mock, ghi kết quả giám định và xuất toán, xử lý thành điều chỉnh có duyệt/phải thu BHXH/chuyển người bệnh; chưa gửi Cổng giám định thật (cần đăng ký BHXH, chứng thư số)."
+    },
+    {
+      "id": "TC-15",
+      "name": "Thanh toán bảo hiểm tư nhân",
+      "description": "Quản lý công ty bảo hiểm, hợp đồng, quyền lợi và hạn mức theo thẻ. Hỗ trợ bảo lãnh viện phí trực tiếp (bệnh nhân chỉ trả phần đồng chi trả/ngoài quyền lợi) hoặc bệnh nhân tự thanh toán rồi nhận bộ hồ sơ để yêu cầu bồi thường.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán",
+        "Nhân viên bảo hiểm"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Nhập được số thẻ, hạn mức còn lại, đồng chi trả; chi phí vượt quyền lợi được tách cho bệnh nhân; sinh bảng kê và hồ sơ gửi hãng bảo hiểm kèm chứng từ.",
+      "status": "done",
+      "status_note": "Hợp đồng BH tư nhân: hạn mức còn lại, đồng chi trả, phần vượt quyền lợi chuyển cho người bệnh, bảng kê/hồ sơ kèm chứng từ; chưa kết nối cổng hãng."
+    },
+    {
+      "id": "TC-16",
+      "name": "Theo dõi công nợ bảo hiểm tư nhân",
+      "description": "Theo dõi khoản phải thu từ từng hãng bảo hiểm: đã gửi hồ sơ, đã duyệt, bị từ chối, đã thanh toán; tuổi nợ; nhắc hạn; ghi nhận thanh toán theo lô và phân bổ vào từng hồ sơ.",
+      "roles": [
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Báo cáo tuổi nợ theo hãng (0-30, 31-60, 61-90, trên 90 ngày); phân bổ khoản thanh toán lô khớp tổng; hồ sơ bị từ chối chuyển được về bệnh nhân.",
+      "status": "done",
+      "status_note": "Hồ sơ công nợ tự sinh từ phiếu bảo hiểm tư nhân, gửi/duyệt/từ chối, thanh toán theo lô phân bổ khớp tổng và ghi sổ tiền gửi, tuổi nợ 0-30/31-60/61-90/>90, nhắc hạn, chuyển hồ sơ bị từ chối về bệnh nhân; chưa nối cổng hãng bảo hiểm."
+    },
+    {
+      "id": "TC-17",
+      "name": "Hóa đơn điện tử",
+      "description": "Phát hành hóa đơn điện tử (theo Nghị định 123/2020/NĐ-CP và Thông tư 78/2021/TT-BTC) từ phiếu thu qua nhà cung cấp hóa đơn (API): tạo, gửi email/SMS cho khách, tra cứu, hủy, thay thế, điều chỉnh. Hỗ trợ xuất cho cá nhân hoặc công ty (mã số thuế), hóa đơn khởi tạo từ máy tính tiền nếu có.",
+      "roles": [
+        "Kế toán",
+        "Thu ngân"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Hóa đơn có mã của cơ quan thuế khi phát hành thành công; lỗi API được xếp hàng thử lại; hóa đơn đã phát hành không sửa trực tiếp mà chỉ hủy/thay thế/điều chỉnh có biên bản; số hóa đơn liên tục theo ký hiệu.",
+      "status": "done",
+      "status_note": "Hóa đơn mock có mã CQT giả, hàng đợi thử lại, thay thế/điều chỉnh/hủy có biên bản, số liên tục; xuất hóa đơn cho đơn đối tác qua ctx.services.einvoice.issueExternal; thuộc tính năng gói einvoice; cần mẫu XML nhà cung cấp và đối chiếu NĐ 254/2026."
+    },
+    {
+      "id": "TC-18",
+      "name": "Công nợ bệnh nhân",
+      "description": "Ghi nhận các khoản bệnh nhân còn nợ (thanh toán một phần, nợ viện phí được duyệt), thu nợ nhiều lần, nhắc nợ qua SMS/Zalo, hạn trả, khóa dịch vụ mới khi nợ vượt hạn mức cấu hình.",
+      "roles": [
+        "Thu ngân",
+        "Kế toán",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Số dư nợ của bệnh nhân hiển thị trên hồ sơ và khi tiếp đón; mỗi lần thu nợ sinh phiếu thu; xóa nợ (miễn) cần duyệt và lý do; báo cáo tuổi nợ theo bệnh nhân.",
+      "status": "done",
+      "status_note": "Công nợ theo bệnh nhân, thu nợ sinh phiếu, miễn nợ cần duyệt, báo cáo tuổi nợ."
+    },
+    {
+      "id": "TC-19",
+      "name": "Phiếu thu - phiếu chi nội bộ",
+      "description": "Lập phiếu thu và phiếu chi cho các khoản ngoài viện phí: mua vật tư, chi lương, chi trả nhà cung cấp, chi phí điện nước, thu khác. Gắn danh mục thu chi, đối tượng, chứng từ đính kèm, quy trình duyệt theo hạn mức.",
+      "roles": [
+        "Kế toán",
+        "Thu ngân",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Phiếu chi vượt hạn mức chỉ có hiệu lực sau khi duyệt; bắt buộc chọn danh mục thu chi; chứng từ đính kèm tối đa 10MB mỗi tệp; số phiếu liên tục.",
+      "status": "done",
+      "status_note": "Chứng từ PDF/PNG/JPG tới 10 MB/tệp (route có giới hạn thân yêu cầu riêng 15 MB), kiểm tra nội dung tệp, chỉ thêm, có nhật ký."
+    },
+    {
+      "id": "TC-20",
+      "name": "Sổ quỹ tiền mặt và tiền gửi ngân hàng",
+      "description": "Sổ quỹ tiền mặt và sổ tiền gửi theo từng tài khoản ngân hàng: số dư đầu kỳ, thu, chi, số dư cuối kỳ. Kiểm kê quỹ định kỳ, ghi nhận chênh lệch, chuyển quỹ giữa tiền mặt và ngân hàng.",
+      "roles": [
+        "Kế toán",
+        "Thủ quỹ"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Số dư cuối kỳ = đầu kỳ + thu - chi; quỹ tiền mặt không âm; kiểm kê lệch tạo bút toán thừa/thiếu quỹ; xuất sổ quỹ theo mẫu S07-DN.",
+      "status": "done",
+      "status_note": "Sổ quỹ tiền mặt/tiền gửi, quỹ không âm, kiểm kê lệch tạo bút toán, xuất CSV theo mẫu S07-DN rút gọn."
+    },
+    {
+      "id": "TC-21",
+      "name": "Mở ca và chốt ca thu ngân",
+      "description": "Thu ngân mở ca với số tiền đầu ca; cuối ca kiểm đếm tiền mặt thực tế, hệ thống đối chiếu với số liệu phát sinh, in báo cáo chốt ca tách theo phương thức thanh toán, giảm giá, hoàn tiền, hủy phiếu. Bàn giao tiền cho thủ quỹ.",
+      "roles": [
+        "Thu ngân",
+        "Thủ quỹ",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Không thu tiền khi chưa mở ca; chốt ca ghi chênh lệch thừa/thiếu bắt buộc có giải trình khi khác 0; ca đã chốt không sửa được, chỉ điều chỉnh bằng bút toán có duyệt.",
+      "status": "done",
+      "status_note": "Không thu khi chưa mở ca, chốt ca bắt buộc giải trình khi lệch, ca đã chốt khóa bằng trigger; ca và phiếu thu theo chi nhánh người dùng (phạm vi khu vực), nhận tiền thu hộ COD của người giao."
+    },
+    {
+      "id": "TC-22",
+      "name": "Đối soát giao dịch",
+      "description": "Đối soát ba chiều giữa phiếu thu trong hệ thống, sao kê ngân hàng/cổng thanh toán/POS và hóa đơn điện tử. Nhập sao kê (CSV/API), tự ghép theo số tiền, mã phiếu, thời gian; xử lý thủ công các giao dịch lệch.",
+      "roles": [
+        "Kế toán"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Tỷ lệ tự khớp hiển thị; danh sách giao dịch chưa khớp, thừa, thiếu; giao dịch đã đối soát bị khóa sửa; xuất biên bản đối soát theo kỳ.",
+      "status": "done",
+      "status_note": "Tỷ lệ tự khớp, danh sách thừa/thiếu, khớp tay + xác nhận bởi người khác, bản ghi đã đối soát bị khóa, biên bản đối soát CSV theo kỳ."
+    },
+    {
+      "id": "TC-23",
+      "name": "Hệ thống tài khoản và sổ cái cơ bản",
+      "description": "Danh mục tài khoản kế toán (theo Thông tư 133/2016/TT-BTC cho doanh nghiệp nhỏ và vừa), bút toán tự động từ phiếu thu, phiếu chi, hóa đơn, tạm ứng; bút toán thủ công; sổ nhật ký chung, sổ cái, sổ chi tiết công nợ; khóa sổ kỳ.",
+      "roles": [
+        "Kế toán",
+        "Kế toán trưởng"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Mọi bút toán cân Nợ = Có; kỳ đã khóa không ghi thêm; truy ngược từ số liệu sổ cái về chứng từ gốc; có sổ cái và sổ chi tiết theo tài khoản.",
+      "status": "done",
+      "status_note": "Danh mục tài khoản TT 133, bút toán tự động từ phiếu thu/thanh toán/hoàn tiền/tạm ứng/hóa đơn/sổ quỹ (không trùng), bút toán thủ công và đảo, nhật ký chung, sổ cái, sổ chi tiết công nợ, bảng cân đối phát sinh, khóa kỳ (trigger), truy ngược chứng từ gốc; chưa có kết chuyển cuối kỳ tự động."
+    },
+    {
+      "id": "TC-24",
+      "name": "Báo cáo doanh thu",
+      "description": "Báo cáo doanh thu theo ngày/tháng/năm, theo nhóm dịch vụ, khoa/phòng, bác sĩ, nguồn thanh toán (tiền mặt, BHYT, bảo hiểm tư nhân, công ty), thu ngân; phân biệt doanh thu ghi nhận và tiền thực thu; xuất Excel/PDF.",
+      "roles": [
+        "Kế toán",
+        "Quản lý phòng khám",
+        "Chủ phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Tổng doanh thu báo cáo khớp sổ cái; lọc được theo nhiều tiêu chí; thời gian tải báo cáo một tháng dưới 5 giây; không tính phiếu đã hủy.",
+      "status": "done",
+      "status_note": "Báo cáo doanh thu nhiều chiều, loại phiếu hủy, xuất CSV, lọc theo khu vực/chi nhánh trong phạm vi báo cáo (chủ thấy toàn bộ, quản lý thấy khu vực mình và khu vực liên kết phần reports); thuộc tính năng gói reports."
+    },
+    {
+      "id": "TC-25",
+      "name": "Quản lý chi phí và lãi lỗ",
+      "description": "Phân loại chi phí (nhân sự, vật tư, thuốc, thuê mặt bằng, marketing, khấu hao...), phân bổ chi phí theo trung tâm chi phí/khoa; báo cáo kết quả kinh doanh (lãi lỗ) theo kỳ, so sánh kỳ trước và kế hoạch ngân sách.",
+      "roles": [
+        "Kế toán",
+        "Chủ phòng khám"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Lợi nhuận = doanh thu - giá vốn - chi phí; có so sánh cùng kỳ; chi phí truy ngược được phiếu chi/chứng từ; hỗ trợ lập ngân sách theo tháng và cảnh báo vượt ngân sách.",
+      "status": "done",
+      "status_note": "Báo cáo kết quả kinh doanh: doanh thu thuần − giá vốn thuốc (bình quân từ giá nhập của dược) − chi phí, so sánh kỳ trước/cùng kỳ, trung tâm chi phí, ngân sách tháng cảnh báo vượt, chi phí truy ngược phiếu chi; giá vốn là ước tính bình quân, kế toán xác nhận."
+    },
+    {
+      "id": "TC-26",
+      "name": "Quản lý thuế",
+      "description": "Cấu hình thuế suất GTGT (dịch vụ khám chữa bệnh thuộc diện không chịu thuế, bán thuốc/dịch vụ khác có thuế suất riêng), tổng hợp bảng kê hóa đơn đầu ra/đầu vào, tính tạm tờ khai thuế GTGT, thuế TNDN tạm tính, hỗ trợ xuất dữ liệu cho phần mềm kê khai thuế.",
+      "roles": [
+        "Kế toán",
+        "Kế toán trưởng"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Bảng kê đầu ra khớp hóa đơn điện tử đã phát hành; xuất được bảng kê theo kỳ; thuế suất theo từng dịch vụ có hiệu lực theo ngày; số liệu tạm tính có ghi chú tham khảo.",
+      "status": "done",
+      "status_note": "Thuế suất theo dịch vụ có hiệu lực theo ngày, bảng kê đầu ra khớp hóa đơn đã phát hành, bảng kê đầu vào, tờ khai GTGT và TNDN tạm tính (ghi chú tham khảo), xuất CSV; chưa đối chiếu thuế suất TNDN/ưu đãi theo văn bản mới và không tự gửi cơ quan thuế."
+    },
+    {
+      "id": "TC-27",
+      "name": "Phân quyền, duyệt và nhật ký kiểm toán tài chính",
+      "description": "Phân quyền chi tiết theo thao tác (thu, hủy, hoàn, giảm giá, sửa giá, chốt ca, khóa sổ), luồng duyệt nhiều cấp, ghi nhật ký toàn bộ thao tác (ai, khi nào, IP, giá trị trước/sau), cảnh báo giao dịch bất thường (hủy/hoàn nhiều, giảm giá cao).",
+      "roles": [
+        "Quản trị",
+        "Kế toán trưởng",
+        "Quản lý phòng khám"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Mọi thao tác tài chính có log không thể sửa/xóa; người dùng không có quyền không thấy nút thao tác; có báo cáo cảnh báo bất thường theo ngưỡng cấu hình.",
+      "status": "done",
+      "status_note": "Audit mọi thao tác, bảng tiền khóa bằng trigger, nút theo vai trò, báo cáo cảnh báo bất thường theo ngưỡng."
+    },
+    {
+      "id": "TC-28",
+      "name": "Bảng điều khiển tài chính và tích hợp thanh toán trực tuyến",
+      "description": "Dashboard thời gian thực: doanh thu hôm nay, tiền mặt tại quầy, công nợ, số lượt thanh toán theo phương thức. Cho phép bệnh nhân thanh toán trước/sau khám qua cổng online (link thanh toán, ví điện tử) và tự cập nhật trạng thái phiếu.",
+      "roles": [
+        "Chủ phòng khám",
+        "Quản lý phòng khám",
+        "Kế toán"
+      ],
+      "priority": "Thấp",
+      "phase": 7,
+      "acceptance": "Số liệu dashboard làm mới tối đa 1 phút; link thanh toán có hạn dùng và gắn đúng phiếu; thanh toán online thành công tự cập nhật phiếu và phát hành hóa đơn nếu cấu hình bật.",
+      "status": "done",
+      "status_note": "Bảng điều khiển làm mới ≤ 1 phút theo khu vực/chi nhánh; liên kết thanh toán có hạn gắn đúng phiếu, webhook HMAC tự cập nhật phiếu và phát hành hóa đơn khi bật; cổng thanh toán là adapter mock, cần đăng ký cổng/ví điện tử để dùng thật."
+    }
+  ],
+  "entities": [
+    {
+      "name": "DichVu",
+      "fields": [
+        "ma_dich_vu",
+        "ten",
+        "nhom_dich_vu_id",
+        "don_vi_tinh",
+        "thue_suat_vat",
+        "ma_bhyt",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "BangGia",
+      "fields": [
+        "id",
+        "ten",
+        "doi_tuong_ap_dung",
+        "hieu_luc_tu",
+        "hieu_luc_den",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "BangGiaChiTiet",
+      "fields": [
+        "bang_gia_id",
+        "dich_vu_id",
+        "don_gia",
+        "hieu_luc_tu",
+        "hieu_luc_den",
+        "nguoi_cap_nhat"
+      ]
+    },
+    {
+      "name": "PhieuThu",
+      "fields": [
+        "so_phieu",
+        "luot_kham_id",
+        "benh_nhan_id",
+        "ca_thu_ngan_id",
+        "tong_tien",
+        "giam_gia",
+        "bhyt_chi_tra",
+        "benh_nhan_phai_tra",
+        "da_thanh_toan",
+        "trang_thai",
+        "ngay_thu",
+        "nguoi_thu"
+      ]
+    },
+    {
+      "name": "PhieuThuChiTiet",
+      "fields": [
+        "phieu_thu_id",
+        "dich_vu_id",
+        "so_luong",
+        "don_gia",
+        "thanh_tien",
+        "giam_gia",
+        "thue_suat"
+      ]
+    },
+    {
+      "name": "ThanhToan",
+      "fields": [
+        "id",
+        "phieu_thu_id",
+        "phuong_thuc",
+        "so_tien",
+        "ma_giao_dich",
+        "ngan_hang",
+        "so_the_4_so_cuoi",
+        "thoi_gian",
+        "trang_thai_doi_soat"
+      ]
+    },
+    {
+      "name": "TamUng",
+      "fields": [
+        "so_phieu",
+        "benh_nhan_id",
+        "so_tien",
+        "da_su_dung",
+        "da_hoan",
+        "so_du",
+        "ngay_thu",
+        "nguoi_thu"
+      ]
+    },
+    {
+      "name": "HoanTien",
+      "fields": [
+        "id",
+        "phieu_thu_id",
+        "so_tien",
+        "ly_do",
+        "phuong_thuc_hoan",
+        "nguoi_de_nghi",
+        "nguoi_duyet",
+        "trang_thai",
+        "ngay_hoan"
+      ]
+    },
+    {
+      "name": "ChuongTrinhGiamGia",
+      "fields": [
+        "id",
+        "ten",
+        "loai",
+        "gia_tri",
+        "pham_vi_ap_dung",
+        "han_muc_toi_da",
+        "hieu_luc_tu",
+        "hieu_luc_den",
+        "ma_voucher"
+      ]
+    },
+    {
+      "name": "GoiKham",
+      "fields": [
+        "id",
+        "ten",
+        "gia_goi",
+        "han_su_dung_ngay",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "GoiKhamBenhNhan",
+      "fields": [
+        "id",
+        "goi_kham_id",
+        "benh_nhan_id",
+        "ngay_mua",
+        "ngay_het_han",
+        "phieu_thu_id",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "HopDongCongTy",
+      "fields": [
+        "id",
+        "ten_cong_ty",
+        "ma_so_thue",
+        "goi_kham_id",
+        "so_luong_du_kien",
+        "don_gia",
+        "ngay_ky",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "TheBHYT",
+      "fields": [
+        "ma_the",
+        "benh_nhan_id",
+        "muc_huong",
+        "noi_dkkcb_ban_dau",
+        "tu_ngay",
+        "den_ngay",
+        "ma_tra_cuu",
+        "thoi_diem_kiem_tra"
+      ]
+    },
+    {
+      "name": "HoSoThanhToanBHYT",
+      "fields": [
+        "id",
+        "ky_thanh_toan",
+        "so_ho_so",
+        "tong_chi_phi",
+        "quy_bhyt_de_nghi",
+        "quy_bhyt_duoc_duyet",
+        "xuat_toan",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "HopDongBaoHiem",
+      "fields": [
+        "id",
+        "hang_bao_hiem",
+        "so_hop_dong",
+        "ma_the_bao_hiem",
+        "han_muc",
+        "ty_le_dong_chi_tra",
+        "hieu_luc_tu",
+        "hieu_luc_den"
+      ]
+    },
+    {
+      "name": "YeuCauBaoLanh",
+      "fields": [
+        "id",
+        "hop_dong_bao_hiem_id",
+        "luot_kham_id",
+        "so_tien_de_nghi",
+        "so_tien_duoc_duyet",
+        "trang_thai",
+        "ngay_gui",
+        "ngay_thanh_toan"
+      ]
+    },
+    {
+      "name": "HoaDonDienTu",
+      "fields": [
+        "id",
+        "phieu_thu_id",
+        "ky_hieu",
+        "so_hoa_don",
+        "ma_co_quan_thue",
+        "ten_nguoi_mua",
+        "ma_so_thue",
+        "tong_tien",
+        "tien_thue",
+        "trang_thai",
+        "hoa_don_thay_the_id",
+        "ngay_phat_hanh"
+      ]
+    },
+    {
+      "name": "CongNo",
+      "fields": [
+        "id",
+        "doi_tuong_loai",
+        "doi_tuong_id",
+        "chung_tu_goc",
+        "so_tien_goc",
+        "da_thu",
+        "con_lai",
+        "han_thanh_toan",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "PhieuThuChiNoiBo",
+      "fields": [
+        "so_phieu",
+        "loai",
+        "danh_muc_thu_chi_id",
+        "doi_tuong",
+        "so_tien",
+        "ly_do",
+        "chung_tu_dinh_kem",
+        "nguoi_duyet",
+        "trang_thai",
+        "ngay"
+      ]
+    },
+    {
+      "name": "DanhMucThuChi",
+      "fields": [
+        "id",
+        "ten",
+        "loai",
+        "tai_khoan_ke_toan",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "SoQuy",
+      "fields": [
+        "id",
+        "loai_quy",
+        "tai_khoan_ngan_hang_id",
+        "so_du_dau_ky",
+        "tong_thu",
+        "tong_chi",
+        "so_du_cuoi_ky",
+        "ky"
+      ]
+    },
+    {
+      "name": "TaiKhoanNganHang",
+      "fields": [
+        "id",
+        "ngan_hang",
+        "so_tai_khoan",
+        "chu_tai_khoan",
+        "chi_nhanh",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "CaThuNgan",
+      "fields": [
+        "id",
+        "thu_ngan_id",
+        "quay_thu",
+        "gio_mo",
+        "gio_chot",
+        "tien_dau_ca",
+        "tien_mat_he_thong",
+        "tien_mat_kiem_dem",
+        "chenh_lech",
+        "giai_trinh",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "DoiSoat",
+      "fields": [
+        "id",
+        "nguon",
+        "ky",
+        "tong_giao_dich_he_thong",
+        "tong_giao_dich_doi_tac",
+        "so_khop",
+        "so_lech",
+        "nguoi_thuc_hien",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "TaiKhoanKeToan",
+      "fields": [
+        "so_tai_khoan",
+        "ten",
+        "cap",
+        "tai_khoan_cha",
+        "tinh_chat",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "ButToan",
+      "fields": [
+        "id",
+        "ngay_hach_toan",
+        "chung_tu_loai",
+        "chung_tu_id",
+        "dien_giai",
+        "tk_no",
+        "tk_co",
+        "so_tien",
+        "ky_ke_toan"
+      ]
+    },
+    {
+      "name": "KyKeToan",
+      "fields": [
+        "id",
+        "nam",
+        "thang",
+        "trang_thai_khoa",
+        "nguoi_khoa",
+        "ngay_khoa"
+      ]
+    },
+    {
+      "name": "NhatKyTaiChinh",
+      "fields": [
+        "id",
+        "nguoi_dung",
+        "thao_tac",
+        "doi_tuong",
+        "gia_tri_truoc",
+        "gia_tri_sau",
+        "ip",
+        "thoi_gian"
+      ]
+    }
+  ],
+  "rules": [
+    "Mọi giao dịch tài chính (phiếu thu, phiếu chi, hoàn tiền, hóa đơn) không được xóa cứng; chỉ hủy/đảo bút toán kèm lý do, người thực hiện, người duyệt và thời điểm.",
+    "Giá dịch vụ được chốt tại thời điểm chỉ định và lưu trên chi tiết phiếu; thay đổi bảng giá sau đó không ảnh hưởng chứng từ đã tạo.",
+    "Thu ngân chỉ được thu tiền khi đang có ca mở; mỗi ca thuộc một thu ngân và một quầy; ca đã chốt không được sửa, chỉ điều chỉnh bằng bút toán điều chỉnh có duyệt.",
+    "Tổng các phương thức thanh toán của một phiếu thu phải bằng số tiền phải thu hoặc phần thanh toán một phần; phần còn thiếu phải chuyển thành công nợ hoặc trừ tạm ứng.",
+    "Hoàn tiền không vượt số đã thu thực tế của dịch vụ; dịch vụ đã thực hiện chỉ hoàn khi có quyền đặc biệt và lý do; hoàn đúng phương thức gốc nếu có thể; có phiếu chi và hóa đơn điều chỉnh/hủy tương ứng.",
+    "Giảm giá và miễn giảm vượt hạn mức theo vai trò phải có mã duyệt của cấp trên; mọi mức giảm đều ghi lý do và người áp dụng.",
+    "Không lưu số thẻ đầy đủ, CVV hay dữ liệu thẻ nhạy cảm; chỉ lưu 4 số cuối, ngân hàng và mã chuẩn chi.",
+    "Với bệnh nhân BHYT, phần quỹ BHYT chi trả và phần đồng chi trả tính theo mức hưởng, tuyến và danh mục BHYT hiện hành; không thu bệnh nhân phần quỹ BHYT chi trả; dữ liệu thẻ kiểm tra tại thời điểm khám phải được lưu.",
+    "Hóa đơn điện tử đã phát hành không sửa trực tiếp; chỉ hủy, thay thế hoặc điều chỉnh theo quy định, có biên bản, số hóa đơn liên tục theo ký hiệu; phải phát hành đúng thời điểm theo quy định thuế hiện hành.",
+    "Dịch vụ khám chữa bệnh và các mặt hàng bán kèm có thuế suất GTGT riêng theo từng dịch vụ; thuế suất áp dụng theo ngày hiệu lực và phải rà soát theo quy định pháp luật hiện hành.",
+    "Mọi bút toán kế toán phải cân Nợ = Có; chứng từ thu/chi tự sinh bút toán theo cấu hình tài khoản; kỳ kế toán đã khóa không được ghi thêm hoặc sửa.",
+    "Số phiếu thu, phiếu chi, tạm ứng, hóa đơn được đánh số liên tục, không trùng, không bỏ số, theo năm và quầy/chi nhánh.",
+    "Sổ quỹ tiền mặt không được âm; chênh lệch kiểm kê quỹ phải được giải trình và ghi bút toán thừa/thiếu quỹ.",
+    "Giao dịch chuyển khoản, QR, thẻ đã đối soát bị khóa sửa; giao dịch lệch phải được xử lý trong thời hạn cấu hình (mặc định 3 ngày làm việc).",
+    "Công nợ bệnh nhân vượt hạn mức hoặc quá hạn sẽ cảnh báo tại bước tiếp đón; miễn/xóa nợ cần duyệt và có lý do.",
+    "Phân quyền theo nguyên tắc tối thiểu và tách biệt nhiệm vụ: người lập phiếu chi không được tự duyệt; người sửa giá không được tự duyệt thay đổi giá.",
+    "Số tiền lưu bằng kiểu số thập phân, đơn vị VND, không dùng số thực dấu phẩy động; quy tắc làm tròn thống nhất theo cấu hình.",
+    "Mọi thao tác tài chính ghi nhật ký không thể sửa (người dùng, thời gian, IP, giá trị trước/sau) và lưu tối thiểu 10 năm theo quy định lưu trữ chứng từ kế toán.",
+    "Dữ liệu bệnh nhân hiển thị trong báo cáo tài chính được che bớt thông tin nhạy cảm đối với vai trò không cần thiết (tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân).",
+    "Doanh thu ghi nhận theo dịch vụ đã thực hiện; tiền tạm ứng và gói khám chưa sử dụng được ghi nhận là khoản nhận trước, không tính là doanh thu cho đến khi dịch vụ được thực hiện."
+  ]
+}

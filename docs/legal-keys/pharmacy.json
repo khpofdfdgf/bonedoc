@@ -1,0 +1,15 @@
+{
+  "module": "pharmacy",
+  "note": "Khóa đề xuất thêm vào config/legal-params.json (pháp chế xác nhận). Code đọc qua modules/pharmacy/util.js legalKey(): thiếu khóa thì dùng default bên dưới và log cảnh báo một lần.",
+  "keys": [
+    { "key": "prescription.valid_days", "default": 5, "used_in": "modules/pharmacy/dispense.js (T-13)", "document": "Thông tư 52/2017/TT-BYT (sửa đổi TT 04/2022/TT-BYT)", "article": "thời hạn giá trị mua/lĩnh thuốc theo đơn: tối đa 5 ngày kể từ ngày kê", "confidence": "CHƯA xác minh; cần kiểm tra văn bản thay thế sau Luật Dược 2024 / NĐ 163/2025" },
+    { "key": "pharmacy.second_user_max_failures", "default": 5, "used_in": "modules/pharmacy/dispense.js (C-7)", "document": "chính sách nội bộ (an toàn xác thực)", "article": "không có điều luật; tương tự giới hạn đăng nhập sai", "confidence": "chính sách" },
+    { "key": "pharmacy.second_user_window_minutes", "default": 15, "used_in": "modules/pharmacy/dispense.js (C-7)", "document": "chính sách nội bộ", "article": "cửa sổ đếm lần sai", "confidence": "chính sách" },
+    { "key": "pharmacy.second_user_roles", "default": ["doctor", "pharmacist"], "used_in": "modules/pharmacy/dispense.js (C-7)", "document": "TT 20/2017/TT-BYT (sửa đổi TT 04/2022/TT-BYT); docs/phap-ly.md mục pharmacy: xác nhận 2 người (dược sĩ + bác sĩ)", "article": "xác nhận xuất thuốc kiểm soát đặc biệt", "confidence": "CHƯA xác minh; nếu pháp chế yêu cầu chặt thì chỉ để [\"doctor\"]" },
+    { "key": "pharmacy.near_expiry_days", "default": [180, 90, 30], "used_in": "modules/pharmacy/util.js config()", "document": "GPP / chính sách cơ sở", "article": "mốc cận date", "confidence": "chính sách" },
+    { "key": "pharmacy.min_shelf_months", "default": 6, "used_in": "util.js config()", "document": "chính sách cơ sở", "article": "hạn dùng còn lại tối thiểu khi nhập", "confidence": "chính sách" },
+    { "key": "pharmacy.po_approval_limit", "default": 20000000, "used_in": "util.js config()", "document": "chính sách cơ sở", "article": "hạn mức duyệt PO", "confidence": "chính sách" },
+    { "key": "pharmacy.stocktake_diff_pct", "default": 5, "used_in": "util.js config()", "document": "chính sách cơ sở", "article": "ngưỡng giải trình kiểm kê", "confidence": "chính sách" },
+    { "key": "pharmacy.adjust_approval_value", "default": 500000, "used_in": "modules/pharmacy/stock.js (T-14)", "document": "chính sách cơ sở", "article": "điều chỉnh tăng tồn trên giá trị này (VND) cần quản lý duyệt; mọi điều chỉnh giảm và thuốc KSĐB luôn cần duyệt", "confidence": "chính sách" }
+  ]
+}

@@ -1,0 +1,671 @@
+{
+  "module": "Tiếp đón & Lịch",
+  "summary": "Module điểm chạm đầu tiên của phòng khám: quản lý hồ sơ bệnh nhân (mã, CCCD, BHYT, người thân, dị ứng, gộp trùng), đăng ký khám (lấy số, ưu tiên, online, kiosk), đặt lịch hẹn theo bác sĩ/phòng/ca có chặn trùng và nhắc qua SMS/Zalo, tái khám tự động kèm theo dõi bỏ hẹn, và hàng chờ với gọi số, màn hình hiển thị. Dữ liệu từ module này là đầu vào cho Khám bệnh, Thu phí, Bảo hiểm và Báo cáo.",
+  "features": [
+    {
+      "id": "TD-01",
+      "name": "Tạo hồ sơ bệnh nhân mới",
+      "description": "Form nhập: họ tên (tự viết hoa chữ cái đầu), ngày sinh (cho phép chỉ nhập năm sinh), giới tính, SĐT, địa chỉ theo 3 cấp tỉnh/huyện/xã (danh mục hành chính chuẩn), nghề nghiệp, dân tộc, quốc tịch, ảnh chân dung chụp bằng webcam. Bắt buộc: họ tên, năm sinh, giới tính, SĐT hoặc SĐT người thân với trẻ dưới 14 tuổi. Lưu nháp tự động nếu thoát giữa chừng.",
+      "roles": [
+        "Lễ tân",
+        "Điều dưỡng"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo được hồ sơ trong dưới 60 giây với 5 trường bắt buộc; thiếu trường bắt buộc thì không lưu và báo lỗi đúng trường; hồ sơ lưu có mã bệnh nhân duy nhất.",
+      "status": "done",
+      "status_note": "Form tạo hồ sơ, bắt buộc đúng trường, nháp tự lưu trong phiên, ảnh webcam (PUT /patients/:id/photo, có audit)."
+    },
+    {
+      "id": "TD-02",
+      "name": "Sinh mã bệnh nhân tự động",
+      "description": "Mã dạng PK{mã cơ sở 2 ký tự}{YY}{số thứ tự 6 chữ số}, ví dụ PK01260000123. Sinh bằng sequence trong giao dịch DB để không trùng khi nhiều lễ tân tạo cùng lúc. Mã không sửa/xoá sau khi tạo. In mã dưới dạng barcode Code128 và QR trên thẻ/phiếu.",
+      "roles": [
+        "Hệ thống",
+        "Lễ tân"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Tạo đồng thời 50 hồ sơ từ 5 máy không phát sinh mã trùng; mã quét được bằng đầu đọc barcode và mở đúng hồ sơ.",
+      "status": "done",
+      "status_note": "Mã BN tuần tự không trùng; thẻ bệnh nhân có Code128 và mã QR (GET /patients/:id/qr, SVG dựng ở máy chủ), phiếu khám có QR mở trang theo dõi số."
+    },
+    {
+      "id": "TD-03",
+      "name": "Lưu và kiểm tra CCCD/CMND/Hộ chiếu",
+      "description": "Lưu loại giấy tờ, số, ngày cấp, nơi cấp. CCCD kiểm tra đúng 12 số, 3 số đầu là mã tỉnh hợp lệ, số thứ 4 suy ra giới tính và thế kỷ sinh, đối chiếu với giới tính/năm sinh đã nhập và cảnh báo nếu lệch. Hỗ trợ quét QR trên CCCD gắn chip để điền tự động họ tên, ngày sinh, địa chỉ. Số giấy tờ được mã hoá khi lưu và che 6 số giữa khi hiển thị cho vai trò không có quyền xem đầy đủ.",
+      "roles": [
+        "Lễ tân",
+        "Quản trị"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Nhập CCCD sai độ dài bị chặn; quét QR CCCD điền đúng 4 trường; hai hồ sơ cùng số CCCD bị cảnh báo trùng.",
+      "status": "done",
+      "status_note": "Kiểm tra CCCD (12 số, mã tỉnh, thế kỷ/giới tính, trùng số, che 6 số); đọc QR CCCD gắn chip POST /cccd/parse (7 phần, kiểm tra ngày, số CCCD, giới tính) rồi điền form; quét bằng camera (BarcodeDetector) hoặc dán chuỗi từ đầu đọc."
+    },
+    {
+      "id": "TD-04",
+      "name": "Tìm kiếm bệnh nhân nhanh",
+      "description": "Một ô tìm kiếm nhận mã BN, SĐT, CCCD, mã thẻ BHYT, họ tên không dấu hoặc có dấu, ngày sinh. Tìm gần đúng (fuzzy) theo tên, sắp xếp theo độ khớp rồi theo lần khám gần nhất. Hiển thị kết quả với ảnh, tuổi, SĐT che bớt, lần khám cuối, cờ dị ứng. Hỗ trợ quét barcode/QR.",
+      "roles": [
+        "Lễ tân",
+        "Bác sĩ",
+        "Thu ngân"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Với 100.000 hồ sơ, kết quả trả về dưới 500 ms; gõ 'nguyen van an' tìm ra 'Nguyễn Văn An'.",
+      "status": "done",
+      "status_note": "Tìm theo tên không dấu, mã, SĐT đầy đủ (phone_hash), CCCD, BHYT; có audit."
+    },
+    {
+      "id": "TD-05",
+      "name": "Quản lý thông tin bảo hiểm y tế",
+      "description": "Một bệnh nhân có nhiều thẻ BHYT theo thời gian. Lưu mã thẻ 15 ký tự, mức hưởng (80/95/100%), mã đối tượng, nơi đăng ký KCB ban đầu, ngày hiệu lực, ngày hết hạn, mã 5 năm liên tục. Kiểm tra thẻ qua cổng giám định BHXH khi đăng ký khám và hiển thị còn hạn/hết hạn/sai tuyến. Cảnh báo trước 30 ngày khi thẻ sắp hết hạn. Cho phép ghi chú khi cổng lỗi và xác minh lại sau.",
+      "roles": [
+        "Lễ tân",
+        "Kế toán BHYT"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Thẻ hết hạn hiển thị cảnh báo đỏ và không cho chọn hình thức khám BHYT; kết quả tra cổng được lưu kèm thời điểm kiểm tra.",
+      "status": "done",
+      "status_note": "Nhiều thẻ BHYT theo thời gian, cảnh báo hết hạn/sắp hết hạn, 5 năm liên tục; tra cứu cổng BHXH ở chế độ mock (cần đăng ký BHXH)."
+    },
+    {
+      "id": "TD-06",
+      "name": "Quản lý người thân và người giám hộ",
+      "description": "Liên kết bệnh nhân với người thân: quan hệ (cha, mẹ, vợ/chồng, con, giám hộ, khác), họ tên, SĐT, CCCD, cờ 'người liên hệ khẩn cấp', cờ 'người được phép nhận kết quả', cờ 'người thanh toán'. Với trẻ dưới 16 tuổi bắt buộc có ít nhất một người giám hộ. Một người thân có thể liên kết nhiều bệnh nhân (gia đình) và có chế độ xem 'hồ sơ gia đình' để đặt lịch hàng loạt.",
+      "roles": [
+        "Lễ tân"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Trẻ 5 tuổi không có giám hộ không lưu được; chọn một phụ huynh thấy danh sách các con và đặt lịch cho 2 con trong một thao tác.",
+      "status": "done",
+      "status_note": "Người giám hộ (tên, SĐT, quan hệ) bắt buộc với trẻ nhỏ, cảnh báo thiếu giám hộ."
+    },
+    {
+      "id": "TD-07",
+      "name": "Ghi nhận dị ứng và cảnh báo",
+      "description": "Danh mục dị ứng gồm thuốc (theo hoạt chất), thực phẩm, môi trường, latex, thuốc cản quang. Mỗi bản ghi có chất gây dị ứng, phản ứng (phát ban, sốc phản vệ...), mức độ (nhẹ/trung bình/nặng), ngày ghi nhận, người ghi nhận, nguồn (BN tự khai/bác sĩ xác nhận). Hiển thị biểu tượng đỏ và thanh cảnh báo cố định trên mọi màn hình liên quan đến bệnh nhân. Cung cấp API cho module kê đơn đối chiếu hoạt chất.",
+      "roles": [
+        "Lễ tân",
+        "Điều dưỡng",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Bệnh nhân có dị ứng mức nặng hiển thị thanh cảnh báo ở đăng ký, hàng chờ và hồ sơ; có API trả về danh sách hoạt chất dị ứng; xoá bản ghi chỉ ghi trạng thái 'ngừng hiệu lực' và có nhật ký.",
+      "status": "done",
+      "status_note": "Dị ứng ghi ở hồ sơ, hiện cảnh báo đỏ; chỉ bác sĩ/điều dưỡng thấy chi tiết, nơi khác chỉ thấy \"có dị ứng\"."
+    },
+    {
+      "id": "TD-08",
+      "name": "Phát hiện và gộp hồ sơ trùng",
+      "description": "Khi tạo mới, hệ thống chấm điểm trùng theo CCCD (khớp tuyệt đối), SĐT + họ tên, họ tên + ngày sinh + địa chỉ; điểm cao hiện popup yêu cầu chọn hồ sơ có sẵn. Có màn hình quét trùng định kỳ cho quản lý. Gộp: chọn hồ sơ chính, chọn từng trường lấy từ hồ sơ nào, chuyển toàn bộ lượt khám, đơn thuốc, hoá đơn, lịch hẹn về hồ sơ chính; hồ sơ phụ chuyển trạng thái 'đã gộp' và giữ liên kết. Có chức năng hoàn tác trong 30 ngày.",
+      "roles": [
+        "Quản lý",
+        "Quản trị"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Gộp 2 hồ sơ thì toàn bộ lượt khám xuất hiện ở hồ sơ chính và tra mã cũ tự chuyển sang hồ sơ chính; hoàn tác khôi phục đúng trạng thái trước gộp; mọi thao tác có audit log.",
+      "status": "done",
+      "status_note": "Phát hiện trùng khi tạo, quét trùng, gộp có lý do, bác sĩ xác nhận khi cả hai có bệnh án, hoàn tác 30 ngày, có audit."
+    },
+    {
+      "id": "TD-09",
+      "name": "Phân quyền và nhật ký truy cập hồ sơ",
+      "description": "Che dữ liệu nhạy cảm theo vai trò (CCCD, SĐT, địa chỉ, chẩn đoán HIV/tâm thần). Mở hồ sơ của người nổi tiếng hoặc nhân viên cần lý do. Ghi log ai xem/sửa trường nào, giá trị cũ/mới, IP, thời điểm. Người quản lý lọc log theo bệnh nhân hoặc theo người dùng.",
+      "roles": [
+        "Quản trị",
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Sửa SĐT bệnh nhân tạo một dòng log có giá trị cũ/mới; người dùng không đủ quyền không thấy đủ số CCCD.",
+      "status": "done",
+      "status_note": "Phân quyền theo vai trò, quyền riêng xem CCCD đầy đủ (ghi lý do + audit), thu ngân chỉ xem thông tin cơ bản."
+    },
+    {
+      "id": "TD-10",
+      "name": "Đăng ký khám tại quầy và cấp số thứ tự",
+      "description": "Lễ tân chọn bệnh nhân, hình thức (BHYT, dịch vụ, bảo hiểm tư nhân, miễn phí), chuyên khoa/dịch vụ, bác sĩ hoặc phòng, lý do khám, triệu chứng chính. Hệ thống cấp số thứ tự theo ngày và theo phòng/khoa (ví dụ A012), in phiếu khám có QR, mã BN, số, phòng, giờ dự kiến. Phát hiện bệnh nhân đã đăng ký cùng chuyên khoa trong ngày và cảnh báo.",
+      "roles": [
+        "Lễ tân"
+      ],
+      "priority": "Cao",
+      "phase": 1,
+      "acceptance": "Đăng ký xong có lượt khám trạng thái 'Chờ khám' và số thứ tự không trùng trong cùng phòng/ngày; phiếu in có QR quét được; đăng ký trùng chuyên khoa cùng ngày bị cảnh báo.",
+      "status": "done",
+      "status_note": "Đăng ký, cấp số theo phòng/ngày, ưu tiên, cảnh báo trùng chuyên khoa/ngày; phiếu in có Code128 và QR (mở trang theo dõi số), kèm mã BN, số, phòng."
+    },
+    {
+      "id": "TD-11",
+      "name": "Đăng ký khám từ lịch hẹn (check-in)",
+      "description": "Khi bệnh nhân có lịch hẹn trong ngày, lễ tân hoặc kiosk check-in bằng mã hẹn/QR/SĐT; lịch hẹn chuyển 'Đã đến' và tự tạo lượt khám với đúng bác sĩ, phòng, dịch vụ. Số thứ tự được cấp ưu tiên theo giờ hẹn. Đến sớm hơn 30 phút hoặc muộn quá 15 phút hiển thị cảnh báo để lễ tân xử lý (đổi giờ, nhận như khách vãng lai).",
+      "roles": [
+        "Lễ tân",
+        "Bệnh nhân"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Check-in bằng QR tạo lượt khám trong dưới 5 giây; lịch hẹn đổi trạng thái 'Đã đến'; trễ hơn 15 phút hiện cảnh báo.",
+      "status": "done",
+      "status_note": "Check-in bằng nút, mã hẹn hoặc QR (POST /checkin, /scan; camera hoặc ô nhập luôn có); số ưu tiên theo giờ hẹn; cảnh báo đến sớm >30 phút / muộn >15 phút (timing_warning)."
+    },
+    {
+      "id": "TD-12",
+      "name": "Quy tắc ưu tiên trong hàng chờ",
+      "description": "Cấu hình nhóm ưu tiên: cấp cứu, người trên 75 tuổi, phụ nữ có thai, trẻ dưới 6 tuổi, người khuyết tật, người có công, đặt hẹn đúng giờ, khách VIP. Mỗi nhóm có trọng số và cách chèn (chèn đầu, chèn sau N người, xen kẽ tỷ lệ 1 ưu tiên : 3 thường). Lễ tân chọn nhóm ưu tiên kèm lý do, hệ thống ghi log để kiểm tra lạm dụng. Cấp cứu nhảy lên đầu và gửi thông báo tới điều dưỡng.",
+      "roles": [
+        "Lễ tân",
+        "Quản lý"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Với tỷ lệ 1:3, khi 4 người ưu tiên và 10 người thường đang chờ, thứ tự gọi xen kẽ đúng; bệnh nhân cấp cứu lên đầu hàng ngay; báo cáo liệt kê số lượt ưu tiên theo lý do.",
+      "status": "done",
+      "status_note": "Nhóm ưu tiên, xen kẽ 1:3, cấp cứu lên đầu, lý do bắt buộc và ghi log."
+    },
+    {
+      "id": "TD-13",
+      "name": "Kiosk tự lấy số",
+      "description": "Giao diện cảm ứng chữ lớn, hai ngôn ngữ Việt/Anh. Luồng: quét CCCD hoặc nhập SĐT, chọn dịch vụ/chuyên khoa, nhận số thứ tự in ngay. Người chưa có hồ sơ được chuyển sang quầy hoặc tự điền biểu mẫu rút gọn. Chế độ khoá kiosk, tự quay về màn hình chờ sau 60 giây không thao tác, không hiển thị dữ liệu cá nhân đầy đủ trên màn hình. Báo lỗi hết giấy in về trang quản trị.",
+      "roles": [
+        "Bệnh nhân",
+        "Quản trị"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Bệnh nhân cũ lấy số bằng CCCD trong dưới 30 giây không cần lễ tân; hết giấy in sinh cảnh báo; màn hình tự xoá dữ liệu sau 60 giây.",
+      "status": "done",
+      "status_note": "Kiosk (queue_kiosk.html): thẻ kiosk do quản lý cấp, Việt/Anh, chữ lớn, CCCD (nhập hoặc QR) hoặc SĐT, chọn phòng, in phiếu, biểu mẫu rút gọn hoặc chuyển quầy, về màn hình chờ sau 60 giây và xóa dữ liệu, chỉ hiện tên viết tắt, báo hết giấy/lỗi in về trang quản trị. Trình duyệt không đọc được trạng thái giấy: cảnh báo sinh khi kiosk báo (nút/lỗi in); đọc tự động cần máy in hỗ trợ."
+    },
+    {
+      "id": "TD-14",
+      "name": "Đăng ký khám trực tuyến",
+      "description": "Trang web/Zalo mini app cho bệnh nhân chọn chuyên khoa, bác sĩ, ngày, khung giờ trống, điền thông tin cơ bản hoặc đăng nhập bằng OTP SMS. Nhập triệu chứng, đính kèm ảnh/kết quả cũ (tối đa 5 tệp, 10 MB/tệp). Xác nhận qua SMS/Zalo kèm mã hẹn và QR. Giới hạn 3 lịch chưa khám cùng lúc cho mỗi SĐT và chống spam bằng captcha.",
+      "roles": [
+        "Bệnh nhân"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Bệnh nhân đặt được lịch trên điện thoại trong 2 phút; lịch xuất hiện trên bảng điều phối ngay lập tức; đặt lần thứ 4 khi còn 3 lịch chưa khám bị từ chối.",
+      "status": "partial",
+      "status_note": "Trang đặt lịch công khai, đồng ý có phiên bản, giới hạn 3 lịch/SĐT và tần suất, honeypot; OTP SMS và captcha thật cần nhà cung cấp SMS/captcha."
+    },
+    {
+      "id": "TD-15",
+      "name": "Lịch làm việc của bác sĩ theo ca",
+      "description": "Thiết lập ca (sáng 07:30-11:30, chiều 13:30-17:00, tối 17:30-20:30), ngày làm, phòng, thời lượng mỗi lượt (10/15/20/30 phút theo dịch vụ), số lượt tối đa mỗi ca, số lượt dành cho đặt online và cho khám vãng lai. Hỗ trợ lịch lặp theo tuần, nghỉ phép, nghỉ lễ, trực thay. Thay đổi lịch có lịch hẹn sẵn thì liệt kê các lịch bị ảnh hưởng để dời hoặc báo bệnh nhân.",
+      "roles": [
+        "Quản lý",
+        "Bác sĩ"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Bác sĩ nghỉ phép 1 ngày thì mọi khung giờ ngày đó bị khoá và hệ thống liệt kê đúng các lịch hẹn cần dời.",
+      "status": "done",
+      "status_note": "Ca làm việc theo thứ, nghỉ phép, khung giờ theo slot_min; lịch rơi vào ngày nghỉ được dời."
+    },
+    {
+      "id": "TD-16",
+      "name": "Quản lý phòng khám và thiết bị",
+      "description": "Danh mục phòng (khám tổng quát, siêu âm, xét nghiệm, thủ thuật) với sức chứa, thiết bị đi kèm, trạng thái hoạt động/bảo trì. Dịch vụ cần thiết bị riêng (siêu âm, nội soi) chỉ đặt được ở phòng có thiết bị và khi thiết bị rảnh. Phòng bảo trì bị loại khỏi khung giờ trống.",
+      "roles": [
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 2,
+      "acceptance": "Dịch vụ siêu âm không đặt được vào phòng không có máy siêu âm; phòng bảo trì không hiển thị khung giờ trống.",
+      "status": "done",
+      "status_note": "Phòng có loại, sức chứa, bật/tắt, bảo trì; thiết bị đi kèm; lịch bảo trì phòng/thiết bị; dịch vụ cần thiết bị riêng chỉ đặt vào phòng có thiết bị rảnh; phòng bảo trì bị loại khỏi khung giờ trống và không đăng ký được."
+    },
+    {
+      "id": "TD-17",
+      "name": "Đặt lịch hẹn và chặn trùng",
+      "description": "Màn hình lịch dạng ngày/tuần theo bác sĩ hoặc phòng, kéo thả để đặt/dời. Chặn trùng ở 3 mức: một bác sĩ hai lịch cùng khung, một phòng hai lịch cùng khung, một bệnh nhân hai lịch chồng giờ. Dùng khoá bi quan hoặc ràng buộc duy nhất ở DB để chống hai người đặt cùng lúc; khung giờ đang được giữ có thời hạn 5 phút khi đang thao tác. Hỗ trợ lịch đặt dịch vụ nhiều bước (khám rồi siêu âm) và overbooking có cấu hình theo tỷ lệ.",
+      "roles": [
+        "Lễ tân",
+        "Bệnh nhân"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Hai người đặt cùng khung giờ cùng lúc thì chỉ một người thành công và người còn lại nhận thông báo khung đã đầy; kiểm thử 100 yêu cầu đồng thời không tạo lịch trùng.",
+      "status": "done",
+      "status_note": "Đặt lịch chặn trùng bác sĩ/phòng/bệnh nhân bằng ràng buộc DB, kiểm tra slot."
+    },
+    {
+      "id": "TD-18",
+      "name": "Đổi, huỷ và đánh dấu trạng thái lịch hẹn",
+      "description": "Trạng thái: Chờ xác nhận, Đã xác nhận, Đã đến, Đang khám, Hoàn tất, Huỷ, Vắng mặt (no-show). Đổi giờ giữ lịch sử thay đổi. Huỷ bắt buộc chọn lý do (bệnh nhân bận, bác sĩ nghỉ, khác). Quy định thời hạn huỷ miễn phí (ví dụ trước 2 giờ) và tự giải phóng khung giờ. Danh sách chờ (waitlist): khi có lịch huỷ, tự gửi thông báo cho người đầu danh sách chờ cùng chuyên khoa.",
+      "roles": [
+        "Lễ tân",
+        "Bệnh nhân"
+      ],
+      "priority": "Trung bình",
+      "phase": 3,
+      "acceptance": "Huỷ lịch giải phóng khung giờ và gửi thông báo cho người đầu waitlist; lịch sử đổi giờ hiển thị đầy đủ ai đổi, khi nào, từ giờ nào sang giờ nào.",
+      "status": "done",
+      "status_note": "Đổi/huỷ có lý do, huỷ muộn, no-show, waitlist tự báo khi có chỗ trống."
+    },
+    {
+      "id": "TD-19",
+      "name": "Nhắc lịch qua SMS và Zalo",
+      "description": "Mẫu tin nhắn cấu hình được với biến {tên}, {giờ}, {bác sĩ}, {phòng}, {địa chỉ}, {link huỷ/đổi}. Lịch gửi: ngay khi đặt, trước 24 giờ, trước 2 giờ. Ưu tiên kênh Zalo ZNS, thất bại thì chuyển SMS Brandname. Bệnh nhân trả lời 1 để xác nhận, 2 để huỷ, hệ thống cập nhật trạng thái. Theo dõi trạng thái gửi (đã gửi, lỗi, đã xem), thử lại tối đa 3 lần, tôn trọng khung giờ không gửi 21:00-07:00 và danh sách từ chối nhận tin. Thống kê chi phí tin nhắn theo tháng.",
+      "roles": [
+        "Hệ thống",
+        "Quản lý"
+      ],
+      "priority": "Cao",
+      "phase": 4,
+      "acceptance": "Lịch 09:00 ngày mai tạo đúng 2 tin nhắc vào 09:00 hôm nay và 07:00 ngày mai; trả lời '2' huỷ lịch; Zalo lỗi thì chuyển SMS trong vòng 1 phút.",
+      "status": "partial",
+      "status_note": "Nhắc 24h và 2h trước, khung yên tĩnh 21:00-07:00, trả lời 1 xác nhận/2 huỷ, thử lại 3 lần và đổi Zalo sang SMS; gửi thật cần đăng ký Zalo OA/SMS Brandname, webhook nhận trả lời cần nhà cung cấp."
+    },
+    {
+      "id": "TD-20",
+      "name": "Tự tạo lịch tái khám",
+      "description": "Bác sĩ chọn 'hẹn tái khám' trong lượt khám với số ngày/tuần/tháng (ví dụ sau 7 ngày), hệ thống đề xuất ngày gần nhất còn trống cùng bác sĩ, rơi vào ngày nghỉ thì dời sang ngày làm việc kế tiếp. Có mẫu theo bệnh (tiểu đường mỗi 3 tháng, thai kỳ theo mốc tuần) tạo chuỗi nhiều lịch cùng lúc. Lịch tái khám mang theo ghi chú chuẩn bị (nhịn ăn, mang kết quả xét nghiệm) và gắn vào lượt khám gốc.",
+      "roles": [
+        "Bác sĩ",
+        "Lễ tân"
+      ],
+      "priority": "Cao",
+      "phase": 3,
+      "acceptance": "Chọn tái khám sau 7 ngày tạo lịch đúng bác sĩ ở ngày làm việc gần nhất; mẫu thai kỳ tạo chuỗi lịch theo mốc tuần; ghi chú chuẩn bị xuất hiện trong tin nhắc.",
+      "status": "done",
+      "status_note": "Tự tạo tái khám từ đơn thuốc, dời ngày nghỉ, mẫu chuỗi lịch tái khám."
+    },
+    {
+      "id": "TD-21",
+      "name": "Nhắc tái khám và nhắc theo chu kỳ",
+      "description": "Với bệnh nhân có chỉ định tái khám nhưng chưa đặt lịch, gửi nhắc trước hạn 3 ngày kèm link đặt nhanh. Hỗ trợ nhắc chu kỳ không cần lịch cụ thể (tiêm ngừa theo lịch, khám định kỳ 6 tháng, lấy thuốc mạn tính). Bệnh nhân bấm link chọn giờ và lịch tự tạo.",
+      "roles": [
+        "Hệ thống",
+        "Bệnh nhân"
+      ],
+      "priority": "Trung bình",
+      "phase": 4,
+      "acceptance": "Bệnh nhân có hạn tái khám sau 3 ngày nhận tin nhắc đúng một lần; bấm link đặt lịch thành công không cần đăng nhập lại trong vòng 24 giờ.",
+      "status": "partial",
+      "status_note": "Nhắc tái khám trước 3 ngày, đặt lịch từ tái khám, phát hiện quá hạn/mất dấu; gửi thật cần đăng ký nhà cung cấp."
+    },
+    {
+      "id": "TD-22",
+      "name": "Theo dõi bỏ hẹn và bệnh nhân mất dấu",
+      "description": "Cuối ngày tự chuyển lịch 'Đã xác nhận' mà không check-in sang 'Vắng mặt'. Danh sách gọi lại cho lễ tân: bệnh nhân, lý do hẹn, số lần nhắc, kết quả gọi (không nghe máy, hẹn lại, từ chối), ghi chú. Chỉ số theo dõi tỷ lệ bỏ hẹn theo bác sĩ, chuyên khoa, khung giờ, kênh đặt; bệnh nhân bỏ hẹn từ 3 lần liên tiếp gắn cờ yêu cầu đặt cọc hoặc xác nhận qua điện thoại. Bệnh nhân có bệnh nặng bỏ tái khám được đẩy lên đầu danh sách ưu tiên gọi.",
+      "roles": [
+        "Lễ tân",
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Lúc 23:59 các lịch không đến chuyển 'Vắng mặt'; danh sách gọi lại ghi nhận kết quả từng cuộc gọi; bệnh nhân vắng 3 lần liên tiếp bị gắn cờ; báo cáo tỷ lệ bỏ hẹn theo bác sĩ xuất được Excel.",
+      "status": "done",
+      "status_note": "Cuối ngày (23:59) lịch chưa đến chuyển Vắng mặt; danh sách gọi lại ghi kết quả từng cuộc gọi (không nghe máy, hẹn lại, từ chối); cờ vắng 3 lần liên tiếp (đặt cọc/xác nhận ĐT); bệnh nặng (ICD hoặc cờ severe, cần bác sĩ xác nhận danh mục) lên đầu; tỷ lệ bỏ hẹn theo bác sĩ, phòng, khung giờ, kênh, xuất Excel."
+    },
+    {
+      "id": "TD-23",
+      "name": "Hàng chờ theo phòng và bảng điều phối",
+      "description": "Mỗi phòng/bác sĩ có hàng chờ riêng với trạng thái: Chờ khám, Đã gọi, Đang khám, Chờ kết quả cận lâm sàng, Quay lại sau CLS, Hoàn tất, Bỏ về. Hiển thị thời gian chờ từng người, thời gian chờ ước tính (trung bình trượt 10 lượt gần nhất), cảnh báo đỏ khi chờ quá ngưỡng (ví dụ 45 phút). Điều dưỡng chuyển bệnh nhân giữa các phòng, bác sĩ đổi thứ tự có lý do. Bệnh nhân đi làm xét nghiệm xong quay lại được xếp lại vào hàng ngay sau người đang khám.",
+      "roles": [
+        "Điều dưỡng",
+        "Bác sĩ",
+        "Quản lý"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Bệnh nhân chuyển trạng thái theo đúng luồng; chờ quá 45 phút hiện cảnh báo đỏ; sau khi có kết quả CLS bệnh nhân quay lại hàng chờ phòng khám ban đầu trong 5 giây.",
+      "status": "done",
+      "status_note": "Hàng chờ theo phòng và trạng thái, thời gian chờ ước tính, cảnh báo chờ quá 45 phút, quay lại sau CLS."
+    },
+    {
+      "id": "TD-24",
+      "name": "Gọi số bằng giọng nói và nút gọi",
+      "description": "Bác sĩ/điều dưỡng bấm 'Gọi tiếp' để gọi người kế tiếp; hệ thống đọc bằng giọng tiếng Việt 'Mời bệnh nhân số A012, Nguyễn Văn An, vào phòng 2' (có tuỳ chọn không đọc tên đầy đủ để bảo mật). Nút 'Gọi lại' tối đa 3 lần, sau đó đánh dấu 'Vắng mặt' tạm và đẩy xuống sau 5 người; có thể khôi phục khi bệnh nhân xuất hiện. Hỗ trợ gọi từ ứng dụng di động của điều dưỡng.",
+      "roles": [
+        "Bác sĩ",
+        "Điều dưỡng"
+      ],
+      "priority": "Cao",
+      "phase": 2,
+      "acceptance": "Bấm gọi đọc đúng số và phòng qua loa trong dưới 2 giây; gọi 3 lần không đến thì chuyển trạng thái tạm vắng và đẩy lùi 5 vị trí; có nhật ký các lần gọi.",
+      "status": "done",
+      "status_note": "Gọi số bằng giọng nói (đọc tiếng Việt qua trình duyệt), gọi lại tối đa 3 lần rồi đẩy lùi, có log."
+    },
+    {
+      "id": "TD-25",
+      "name": "Màn hình hiển thị hàng chờ (TV)",
+      "description": "Trang toàn màn hình chạy trên trình duyệt TV, cập nhật thời gian thực qua WebSocket: số đang khám và số kế tiếp theo từng phòng, tên bác sĩ, logo, thông báo chạy chữ, video quảng bá khi nhàn rỗi. Cấu hình bố cục theo khu vực (sảnh, tầng 2). Che tên bệnh nhân chỉ hiện số hoặc tên viết tắt (Nguyễn V. A.). Tự kết nối lại khi mất mạng và vẫn hiển thị dữ liệu gần nhất.",
+      "roles": [
+        "Bệnh nhân",
+        "Quản trị"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Gọi số ở phòng khám thì màn hình TV cập nhật trong dưới 1 giây; mất mạng 30 giây rồi có lại thì tự đồng bộ đúng trạng thái; không lộ tên đầy đủ khi bật chế độ riêng tư.",
+      "status": "done",
+      "status_note": "Màn hình TV công khai (queue_tv.html) cập nhật mỗi giây (lõi chưa có WebSocket nên dùng thăm dò), số đang gọi/kế tiếp theo phòng, bác sĩ, chữ chạy, video khi nhàn rỗi, bố cục theo khu vực, tên viết tắt tùy chọn, mất mạng thì giữ dữ liệu gần nhất và tự đồng bộ."
+    },
+    {
+      "id": "TD-26",
+      "name": "Tra cứu số thứ tự qua điện thoại",
+      "description": "Mã QR trên phiếu khám mở trang theo dõi: số hiện tại, số của mình, số người đứng trước, thời gian chờ dự kiến. Gửi thông báo Zalo khi còn 3 người đứng trước để bệnh nhân không phải ngồi chờ ở sảnh. Có thể xem thứ tự mà không cần đăng nhập, mã theo dõi hết hạn cuối ngày.",
+      "roles": [
+        "Bệnh nhân"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Quét QR hiển thị đúng số người đứng trước và tự cập nhật không cần tải lại; còn 3 người đứng trước thì nhận thông báo đúng một lần.",
+      "status": "partial",
+      "status_note": "Trang theo dõi qua QR (queue_track.html, không đăng nhập, hết hạn cuối ngày, tự cập nhật) và thông báo đúng một lần khi còn 3 người đã chạy ở chế độ mock; gửi Zalo thật cần đăng ký Zalo OA/ZNS."
+    },
+    {
+      "id": "TD-27",
+      "name": "Báo cáo và thống kê tiếp đón",
+      "description": "Bảng điều khiển: số lượt đăng ký theo giờ/ngày/nguồn (quầy, online, kiosk), thời gian chờ trung bình từ lúc lấy số đến lúc vào phòng, tỷ lệ lấp đầy lịch bác sĩ, tỷ lệ bỏ hẹn, bệnh nhân mới/cũ, hồ sơ trùng đã gộp, hiệu suất từng lễ tân. Lọc theo khoảng ngày, cơ sở, chuyên khoa; xuất Excel/PDF.",
+      "roles": [
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 6,
+      "acceptance": "Số liệu khớp với dữ liệu gốc khi đối chiếu 1 ngày mẫu; xuất Excel trong dưới 10 giây cho 1 tháng dữ liệu.",
+      "status": "done",
+      "status_note": "Báo cáo (GET /report): đăng ký theo giờ/ngày/nguồn (quầy, online, lịch hẹn, kiosk), chờ trung bình, lấp đầy lịch bác sĩ, bỏ hẹn, bệnh nhân mới/cũ, hồ sơ trùng đã gộp, hiệu suất người tạo lượt; lọc ngày/cơ sở/phòng; xuất .xlsx/CSV, in/lưu PDF bằng trình duyệt."
+    },
+    {
+      "id": "TD-28",
+      "name": "Nhập hồ sơ hàng loạt và đồng bộ dữ liệu cũ",
+      "description": "Nhập danh sách bệnh nhân từ Excel/CSV theo mẫu: kiểm tra từng dòng (CCCD, SĐT, ngày sinh), phát hiện trùng với dữ liệu hiện có, báo cáo dòng lỗi có thể tải về để sửa. Xuất danh sách bệnh nhân theo bộ lọc cho mục đích chăm sóc, có kiểm soát quyền và ghi log.",
+      "roles": [
+        "Quản trị"
+      ],
+      "priority": "Thấp",
+      "phase": 7,
+      "acceptance": "Nhập 5.000 dòng trong dưới 2 phút; dòng lỗi được liệt kê kèm lý do cụ thể; dòng trùng được đánh dấu và không tự ghi đè.",
+      "status": "done",
+      "status_note": "Nhập Excel (.xlsx)/CSV: kiểm tra từng dòng, phát hiện trùng (không ghi đè), tải báo cáo dòng lỗi; thử 5.000 dòng dưới 2 phút; xuất danh sách có mục đích, lý do, chỉ người đồng ý khi chăm sóc, ghi nhật ký. Quyền reception.import_patients / export_patients."
+    }
+  ],
+  "entities": [
+    {
+      "name": "BenhNhan",
+      "fields": [
+        "id",
+        "ma_bn",
+        "ho_ten",
+        "ngay_sinh",
+        "chi_co_nam_sinh",
+        "gioi_tinh",
+        "sdt",
+        "email",
+        "dia_chi_chi_tiet",
+        "ma_tinh",
+        "ma_huyen",
+        "ma_xa",
+        "nghe_nghiep",
+        "dan_toc",
+        "quoc_tich",
+        "anh_dai_dien",
+        "nhom_mau",
+        "trang_thai (hoat_dong|da_gop|ngung)",
+        "merged_into_id",
+        "co_so_id",
+        "created_at",
+        "updated_at",
+        "created_by"
+      ]
+    },
+    {
+      "name": "GiayTo",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "loai (CCCD|CMND|HoChieu|GiayKhaiSinh)",
+        "so_giay_to_ma_hoa",
+        "ngay_cap",
+        "noi_cap",
+        "la_chinh"
+      ]
+    },
+    {
+      "name": "TheBHYT",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "ma_the",
+        "muc_huong",
+        "ma_doi_tuong",
+        "noi_dk_kcb",
+        "tu_ngay",
+        "den_ngay",
+        "ma_5_nam_lien_tuc",
+        "ket_qua_tra_cuu",
+        "thoi_diem_tra_cuu",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "NguoiThan",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "quan_he",
+        "ho_ten",
+        "sdt",
+        "cccd",
+        "la_lien_he_khan_cap",
+        "duoc_nhan_ket_qua",
+        "la_nguoi_thanh_toan",
+        "la_giam_ho"
+      ]
+    },
+    {
+      "name": "DiUng",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "loai (thuoc|thuc_pham|moi_truong|latex|can_quang)",
+        "tac_nhan",
+        "hoat_chat_id",
+        "phan_ung",
+        "muc_do (nhe|trung_binh|nang)",
+        "nguon",
+        "ngay_ghi_nhan",
+        "nguoi_ghi_nhan",
+        "hieu_luc"
+      ]
+    },
+    {
+      "name": "LuotKham",
+      "fields": [
+        "id",
+        "benh_nhan_id",
+        "lich_hen_id",
+        "hinh_thuc_kham",
+        "chuyen_khoa_id",
+        "phong_id",
+        "bac_si_id",
+        "so_thu_tu",
+        "nhom_uu_tien_id",
+        "ly_do_uu_tien",
+        "ly_do_kham",
+        "trieu_chung",
+        "kenh_dang_ky (quay|online|kiosk)",
+        "trang_thai",
+        "gio_dang_ky",
+        "gio_vao_phong",
+        "gio_ket_thuc"
+      ]
+    },
+    {
+      "name": "LichLamViec",
+      "fields": [
+        "id",
+        "bac_si_id",
+        "phong_id",
+        "ngay",
+        "ca_id",
+        "gio_bat_dau",
+        "gio_ket_thuc",
+        "thoi_luong_luot_phut",
+        "so_luot_toi_da",
+        "so_luot_online",
+        "lap_lai_quy_tac",
+        "trang_thai"
+      ]
+    },
+    {
+      "name": "Phong",
+      "fields": [
+        "id",
+        "ten",
+        "loai",
+        "suc_chua",
+        "thiet_bi_ids",
+        "trang_thai (hoat_dong|bao_tri)",
+        "co_so_id"
+      ]
+    },
+    {
+      "name": "LichHen",
+      "fields": [
+        "id",
+        "ma_hen",
+        "benh_nhan_id",
+        "bac_si_id",
+        "phong_id",
+        "dich_vu_id",
+        "bat_dau",
+        "ket_thuc",
+        "trang_thai",
+        "kenh_dat",
+        "ly_do_huy",
+        "ghi_chu_chuan_bi",
+        "lich_hen_goc_id",
+        "luot_kham_goc_id",
+        "version",
+        "created_at"
+      ]
+    },
+    {
+      "name": "NhacLich",
+      "fields": [
+        "id",
+        "lich_hen_id",
+        "kenh (zalo|sms)",
+        "mau_tin_id",
+        "thoi_diem_hen_gui",
+        "thoi_diem_da_gui",
+        "trang_thai (cho|da_gui|loi|da_xem)",
+        "so_lan_thu_lai",
+        "chi_phi",
+        "phan_hoi"
+      ]
+    },
+    {
+      "name": "TaiKham",
+      "fields": [
+        "id",
+        "luot_kham_goc_id",
+        "benh_nhan_id",
+        "ngay_du_kien",
+        "lich_hen_id",
+        "mau_theo_benh_id",
+        "trang_thai (chua_hen|da_hen|da_kham|bo_hen)",
+        "so_lan_nhac"
+      ]
+    },
+    {
+      "name": "TheoDoiBoHen",
+      "fields": [
+        "id",
+        "lich_hen_id",
+        "benh_nhan_id",
+        "so_lan_goi",
+        "ket_qua_goi",
+        "ghi_chu",
+        "nguoi_goi",
+        "gan_co_rui_ro"
+      ]
+    },
+    {
+      "name": "NhomUuTien",
+      "fields": [
+        "id",
+        "ten",
+        "trong_so",
+        "cach_chen (dau|sau_n|xen_ke)",
+        "gia_tri_n",
+        "ty_le_xen_ke",
+        "hieu_luc"
+      ]
+    },
+    {
+      "name": "HangCho",
+      "fields": [
+        "id",
+        "luot_kham_id",
+        "phong_id",
+        "vi_tri",
+        "trang_thai",
+        "so_lan_goi",
+        "thoi_diem_goi_cuoi",
+        "thoi_gian_cho_phut",
+        "uoc_tinh_cho_phut"
+      ]
+    },
+    {
+      "name": "NhatKyTruyCap",
+      "fields": [
+        "id",
+        "nguoi_dung_id",
+        "benh_nhan_id",
+        "hanh_dong",
+        "truong",
+        "gia_tri_cu",
+        "gia_tri_moi",
+        "ly_do",
+        "ip",
+        "thoi_diem"
+      ]
+    },
+    {
+      "name": "GopHoSo",
+      "fields": [
+        "id",
+        "ho_so_chinh_id",
+        "ho_so_phu_id",
+        "chi_tiet_chon_truong",
+        "nguoi_thuc_hien",
+        "thoi_diem",
+        "han_hoan_tac",
+        "trang_thai"
+      ]
+    }
+  ],
+  "rules": [
+    "Mã bệnh nhân là duy nhất toàn hệ thống, sinh bằng sequence trong giao dịch, không sửa và không xoá; hồ sơ sai chỉ được chuyển trạng thái 'ngừng' hoặc 'đã gộp'.",
+    "CCCD gồm đúng 12 chữ số, kiểm tra mã tỉnh và đối chiếu giới tính/năm sinh; số giấy tờ được mã hoá khi lưu và che bớt khi hiển thị cho vai trò không có quyền.",
+    "Trẻ dưới 16 tuổi phải có ít nhất một người giám hộ có SĐT; tin nhắc lịch của trẻ gửi tới SĐT người giám hộ.",
+    "Thẻ BHYT hết hạn hoặc sai tuyến không được chọn hình thức khám BHYT; kết quả tra cổng giám định phải lưu kèm thời điểm kiểm tra.",
+    "Dị ứng mức nặng luôn hiển thị cảnh báo trên mọi màn hình có tên bệnh nhân và là dữ liệu bắt buộc để module kê đơn đối chiếu hoạt chất; xoá dị ứng chỉ là ngừng hiệu lực kèm nhật ký.",
+    "Số thứ tự cấp theo ngày và theo phòng/khoa, bắt đầu lại mỗi ngày, không cấp lại số đã dùng; huỷ lượt khám không tái sử dụng số.",
+    "Một bác sĩ, một phòng, một bệnh nhân không có hai lịch hẹn chồng giờ; ràng buộc phải được bảo đảm ở tầng cơ sở dữ liệu, không chỉ ở giao diện.",
+    "Khung giờ đang được giữ trong lúc đặt lịch hết hiệu lực sau 5 phút nếu không xác nhận.",
+    "Lịch hẹn chuyển 'Vắng mặt' vào cuối ngày nếu chưa check-in; bệnh nhân vắng 3 lần liên tiếp bị gắn cờ yêu cầu xác nhận hoặc đặt cọc.",
+    "Huỷ hoặc đổi lịch phải ghi lý do và giữ lịch sử; huỷ trước hạn quy định thì giải phóng khung giờ và thông báo người đầu danh sách chờ.",
+    "Tin nhắc không gửi trong khung 21:00-07:00 và không gửi cho số đã từ chối nhận tin; gửi Zalo thất bại thì chuyển SMS; thử lại tối đa 3 lần.",
+    "Nhóm ưu tiên phải có lý do được ghi nhận; cấp cứu luôn đứng đầu hàng chờ; các quy tắc xen kẽ ưu tiên/thường cấu hình theo cơ sở.",
+    "Gọi số tối đa 3 lần; không đến thì đánh dấu tạm vắng, đẩy lùi 5 vị trí và có thể khôi phục trong ngày.",
+    "Màn hình công cộng không hiển thị họ tên đầy đủ, SĐT, CCCD; chỉ hiển thị số thứ tự hoặc tên viết tắt.",
+    "Gộp hồ sơ yêu cầu quyền quản lý, giữ nguyên mọi lịch sử, cho phép hoàn tác trong 30 ngày và ghi nhật ký; không được gộp hai hồ sơ có CCCD khác nhau mà không có xác nhận thứ hai.",
+    "Mọi thao tác xem/sửa hồ sơ bệnh nhân được ghi nhật ký (người dùng, thời điểm, IP, giá trị cũ/mới) và tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.",
+    "Đặt lịch online giới hạn 3 lịch chưa khám cho mỗi SĐT, xác thực bằng OTP và captcha để chống đặt giữ chỗ giả.",
+    "Lịch tái khám rơi vào ngày nghỉ của bác sĩ hoặc ngày lễ được dời sang ngày làm việc kế tiếp và thông báo cho bệnh nhân."
+  ]
+}

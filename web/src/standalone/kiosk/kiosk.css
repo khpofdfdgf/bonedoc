@@ -1,0 +1,53 @@
+body.pub-kiosk { margin: 0; background: var(--bg); color: var(--text); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+[hidden] { display: none !important; }
+.kx { min-height: 100vh; display: flex; flex-direction: column; font-size: 26px; line-height: 1.3; }
+.kx header { display: flex; align-items: center; gap: 16px; padding: 16px 28px; background: var(--brand); color: #fff; }
+.kx header h1 { flex: 1; margin: 0; font-size: 32px; }
+.kx .lang button { font-size: 20px; height: auto; padding: 8px 16px; border-radius: 99px; border: 2px solid #fff; background: transparent; color: #fff; margin-left: 6px; }
+.kx .lang button:hover:not(:disabled) { background: rgba(255,255,255,.2); border-color: #fff; }
+.kx .lang button.on { background: #fff; color: var(--brand-dark); }
+.kx .bar { height: 8px; background: var(--brand-soft); }
+.kx .bar i { display: block; height: 100%; background: var(--brand); transition: width 1s linear; }
+.kx main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; text-align: center; }
+.kx h2 { font-size: 38px; margin: 0; }
+.kx .sub { color: var(--muted); font-size: 24px; margin: 0; }
+.kx .btn { font-size: 32px; height: auto; min-height: 84px; padding: 12px 36px; border-radius: 16px; border: 0; background: var(--brand); color: #fff; font-weight: 600; min-width: 280px; }
+.kx .btn:hover:not(:disabled) { background: var(--brand-dark); }
+.kx .btn.alt { background: var(--surface); color: var(--brand-dark); border: 3px solid var(--brand); }
+.kx .btn.alt:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand); }
+.kx .btn.sm { font-size: 24px; min-height: 64px; min-width: 0; }
+.kx .btns { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.kx .pad { display: grid; grid-template-columns: repeat(3, 96px); gap: 12px; }
+.kx .pad button { font-size: 38px; height: 84px; border-radius: 14px; border: 2px solid var(--border); background: var(--surface); }
+.kx .disp { font-size: 44px; letter-spacing: 4px; min-height: 64px; min-width: min(420px, 90vw); border-bottom: 4px solid var(--brand); font-variant-numeric: tabular-nums; }
+.kx form.f { display: grid; gap: 14px; width: min(560px, 100%); text-align: left; }
+.kx form.f input:not([type=checkbox]), .kx form.f select { font-size: 26px; height: 60px; width: 100%; }
+.kx form.f label { display: grid; gap: 4px; font-size: inherit; color: inherit; }
+.kx form.f label.chk { display: flex; gap: 10px; align-items: flex-start; }
+.kx form.f label.chk input { width: 32px; height: 32px; }
+.kx form.f label.chk span { font-size: 22px; }
+.kx .big { font-size: 140px; font-weight: 700; color: var(--brand); line-height: 1; }
+.kx .warn { color: var(--bad); }
+.kx .msg { min-height: 34px; font-size: 24px; margin: 0; }
+.kx .qr { width: 200px; line-height: 0; }
+.kx .ticketprint { display: none; }
+@media (max-width: 600px) {
+  .kx { font-size: 20px; }
+  .kx header { padding: 12px 14px; flex-wrap: wrap; }
+  .kx header h1 { font-size: 24px; }
+  .kx .lang button { font-size: 16px; padding: 6px 12px; }
+  .kx h2 { font-size: 28px; }
+  .kx .sub, .kx .msg { font-size: 18px; }
+  .kx .btn { font-size: 24px; min-height: 64px; padding: 10px 20px; min-width: 0; width: 100%; }
+  .kx .btn.sm { font-size: 20px; min-height: 52px; width: auto; }
+  .kx .pad { grid-template-columns: repeat(3, 80px); }
+  .kx .pad button { height: 68px; font-size: 32px; }
+  .kx .disp { font-size: 34px; min-width: 0; width: 100%; }
+  .kx .big { font-size: 96px; }
+  .kx main { padding: 16px 12px; }
+}
+@media print {
+  body.pub-kiosk .kx > :not(.ticketprint) { display: none !important; }
+  .kx .ticketprint { display: block !important; text-align: center; font-size: 18px; color: #000; }
+  .kx .ticketprint .n { font-size: 72px; font-weight: 700; }
+}

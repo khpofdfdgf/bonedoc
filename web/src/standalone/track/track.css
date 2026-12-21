@@ -1,0 +1,14 @@
+body.pub-track { background: var(--bg); margin: 0; }
+.tk-main { max-width: 420px; margin: 0 auto; padding: 16px; font-size: 16px; }
+.tk { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; text-align: center; }
+.tk h1 { font-size: 18px; margin: 0 0 4px; }
+.tk .clinic { color: var(--muted); margin-bottom: 12px; }
+.tk .big { font-size: 64px; font-weight: 700; line-height: 1.1; color: var(--brand); }
+.tk .lbl { color: var(--muted); font-size: 14px; margin-top: 14px; }
+.tk .row2 { display: flex; gap: 12px; margin-top: 14px; }
+.tk .row2 > div { flex: 1; background: var(--surface-2); border-radius: var(--radius); padding: 10px; }
+.tk .row2 b { display: block; font-size: 30px; }
+.tk .st { display: inline-block; margin-top: 14px; padding: 6px 14px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.tk .st.called { background: var(--warn-bg); color: var(--warn-text); }
+.tk .msg { margin-top: 12px; color: var(--muted); font-size: 13px; }
+.tk .msg.err { color: var(--bad); }

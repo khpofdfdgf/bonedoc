@@ -1,0 +1,61 @@
+﻿{
+    "_note":  "Khóa đề xuất thêm vào config/legal-params.json cho module crm (C-9, T-17). Mã dùng giá trị mặc định khi khóa chưa có. Cần pháp chế xác nhận (NĐ 91/2020, Luật BVDLCN, Luật Quảng cáo).",
+    "keys":  [
+                 {
+                     "path":  "messaging.marketing_window",
+                     "default":  {
+                                     "from":  "07:00",
+                                     "to":  "22:00"
+                                 },
+                     "used_in":  "modules/crm.js windowOf",
+                     "meaning":  "Khung giờ gửi tin quảng cáo (docs/phap-ly.md: 7h-22h)"
+                 },
+                 {
+                     "path":  "messaging.max_per_day",
+                     "default":  3,
+                     "used_in":  "modules/crm.js maxPerDay",
+                     "meaning":  "Số tin quảng cáo tối đa mỗi ngày mỗi khách"
+                 },
+                 {
+                     "path":  "messaging.ad_prefix",
+                     "default":  "[QC]",
+                     "used_in":  "modules/crm.js adPrefix",
+                     "meaning":  "Nhãn bắt buộc đầu tin quảng cáo"
+                 },
+                 {
+                     "path":  "messaging.forbidden_terms",
+                     "default":  [
+                                     "khỏi 100%",
+                                     "khỏi hoàn toàn",
+                                     "cam kết khỏi",
+                                     "đảm bảo khỏi",
+                                     "chữa khỏi hẳn",
+                                     "không tái phát",
+                                     "tốt nhất",
+                                     "hiệu quả nhất",
+                                     "số 1",
+                                     "số một",
+                                     "rẻ nhất",
+                                     "duy nhất",
+                                     "hàng đầu"
+                                 ],
+                     "used_in":  "modules/crm.js forbiddenTerms",
+                     "meaning":  "Từ cấm trong quảng cáo dịch vụ khám chữa bệnh (so khớp không phân biệt hoa thường, bỏ khoảng trắng)"
+                 },
+                 {
+                     "path":  "complaint_sla",
+                     "default":  {
+                                     "first_response_hours":  24,
+                                     "resolve_days":  5
+                                 },
+                     "used_in":  "modules/crm.js slaOf",
+                     "meaning":  "SLA khiếu nại (đã đọc từ file nếu có)"
+                 },
+                 {
+                     "path":  "loyalty.points_expire_months",
+                     "default":  12,
+                     "used_in":  "modules/crm/ext.js expireMonths",
+                     "meaning":  "Số tháng điểm thành viên hết hạn (mặc định kinh doanh, cần xác nhận chính sách)"
+                 }
+             ]
+}

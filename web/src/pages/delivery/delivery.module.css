@@ -1,0 +1,41 @@
+/* Giao diện điện thoại (390 px) của màn hình giao hàng. Chuyển từ CSS trong public/modules/dl_common.js. */
+.wrap { max-width: 640px; margin: 0 auto; padding: 10px 12px 28px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 10px; position: sticky; top: var(--top-h); z-index: 5; background: var(--bg); padding: 6px 0; }
+.tabs button { flex: 1; height: 44px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.card { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+.card h3 { margin: 0 0 6px; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.tap { cursor: pointer; }
+.late { border-left: 4px solid var(--bad); }
+.cold { border-left: 4px solid var(--info); }
+.head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.head strong { font-size: 15px; }
+.sub { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-word; display: flex; gap: 6px; align-items: flex-start; }
+.money { font-weight: 700; color: var(--brand-dark); }
+.right { margin-left: auto; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btns > * { flex: 1 1 140px; min-height: 46px; font-size: 15px; text-decoration: none; justify-content: center; }
+a.linkbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); padding: 0 14px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.field input, .field select, .field textarea { height: 46px; font-size: 16px; width: 100%; }
+.field textarea { height: auto; min-height: 64px; }
+.otp { letter-spacing: .5em; text-align: center; font-size: 24px !important; font-weight: 700; }
+.pad { width: 100%; height: 150px; border: 1px dashed var(--border); border-radius: 6px; background: #fff; touch-action: none; display: block; }
+.photo { width: 100%; max-height: 220px; object-fit: contain; border-radius: 6px; background: var(--surface-2); margin-top: 6px; }
+.note { background: var(--warn-bg); color: var(--warn-text); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-top: 10px; display: flex; gap: 6px; align-items: flex-start; }
+.note.bad { background: var(--bad-bg); color: var(--bad); }
+.note.info { background: var(--brand-soft); color: var(--brand-dark); }
+.line { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; align-items: center; }
+.line:last-child { border: 0; }
+.line time { color: var(--muted); white-space: nowrap; }
+.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 13px; }
+.check input { margin-top: 3px; width: 20px; height: 20px; flex: none; }
+.sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.sum > div { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 8px; text-align: center; }
+.sum b { display: block; font-size: 16px; }
+.sum span { font-size: 11px; color: var(--muted); }
+.dates { display: flex; gap: 8px; }
+.dates .field { margin: 0; flex: 1; }
+.proofImg { width: 100%; margin-top: 8px; border-radius: 6px; }
+.sigImg { width: 100%; max-height: 140px; object-fit: contain; background: #fff; border: 1px solid var(--border-soft); border-radius: 6px; }
+.fileIn { width: 100%; height: auto !important; padding: 8px; }

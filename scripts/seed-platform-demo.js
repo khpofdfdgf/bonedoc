@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// Dữ liệu MẪU cho nền tảng nhiều phòng khám (chạy thử). KHÔNG dùng khi chạy thật.
+//   node scripts/seed-platform-demo.js        (dừng máy chủ trước khi chạy; chạy lại không tạo trùng)
+// Tạo:
+//   - Admin hệ thống: sysadmin (cổng /platform)
+//   - PK001 (phòng khám hiện có, data/clinic.db): chủ chu_pk; khu vực KV1-KV3, mỗi khu vực 1 chi nhánh,
+//     admin_kv1..3, nhân viên từng khu vực; liên khu vực mẫu 1-2 (bệnh nhân, bệnh án) và 2-3 (kho thuốc);
+//     đối tác: doitac_nhathuoc (mua thuốc), doitac_vanchuyen (vận chuyển)
+//   - PK002: phòng khám thứ hai (gói Chuẩn), chủ chu_pk2, để thử tách dữ liệu
+// Mật khẩu chung: Demo@12345 (đổi bằng DEMO_PASSWORD).
+const path = require('node:path');
+const fs = require('node:fs');
+if (process.env.NODE_ENV === 'production') { console.error('Không tạo dữ liệu mẫu khi NODE_ENV=production'); process.exit(1); }
+const C = require('../core/crypto');
+const { createPlatform } = require('../core/platform');
+
+const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const PW = process.env.DEMO_PASSWORD || 'Demo@12345';
+const p = createPlatform({ dataDir, log: (...a) => console.log(...a) });
+const HASH = C.hashPassword(PW);
+const out = [];
+
+// Admin hệ thống: chỉ đặt mật khẩu mẫu nếu chưa từng đăng nhập (còn mật khẩu tạm).
+const sa = p.pdb.get("SELECT * FROM platform_admins WHERE username = 'sysadmin'");
+if (sa && sa.must_change_password) {
+  p.pdb.run('UPDATE platform_admins SET password_hash = ?, must_change_password = 0 WHERE id = ?', HASH, sa.id);
+  try { fs.rmSync(path.join(dataDir, 'sysadmin-initial-password.txt'), { force: true }); } catch { /* bỏ qua */ }
+}
+out.push(['Nền tảng', 'sysadmin', 'Admin hệ thống']);
+
+if (!p.tenants.rowOf('PK001')) p.createTenant({ code: 'PK001', name: 'Phòng khám Đa khoa Mẫu', plan_code: 'pro', owner_username: 'chu_pk', owner_password: PW });
+
+function seedClinic(code, build) {
+  p.tenants.withTenantDb(code, (db) => {
+    const user = (username, full_name, roles, branch_id = 1, extra = {}) => {
+      if (db.get('SELECT 1 FROM users WHERE username = ?', username)) return db.get('SELECT id FROM users WHERE username = ?', username).id;
+      const id = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, kind, partner_type, partner_id, must_change_password)
+        VALUES (?,?,?,?,?,?,?,?,?,0)`, username, full_name, HASH, roles, branch_id, extra.license || null, extra.kind || 'staff', extra.partner_type || null, extra.partner_id || null).id;
+      db.run("INSERT INTO audit_log(action, entity, entity_id, detail) VALUES ('seed_demo_user', 'user', ?, ?)", String(id), JSON.stringify({ username }));
+      return id;
+    };
+    build(db, user);
+  });
+}
+
+seedClinic('PK001', (db, user) => {
+  if (!db.get("SELECT 1 FROM users WHERE kind = 'owner'")) {
+    db.run("INSERT INTO users(username, full_name, password_hash, roles, kind, branch_id, must_change_password) VALUES ('chu_pk', 'Chủ phòng khám (mẫu)', ?, 'owner,admin', 'owner', 1, 0)", HASH);
+  }
+  out.push(['PK001', db.get("SELECT username FROM users WHERE kind = 'owner'").username, 'Chủ phòng khám']);
+  const region = (id, code, name) => { if (!db.get('SELECT 1 FROM regions WHERE id = ?', id)) db.run('INSERT INTO regions(id, code, name) VALUES (?,?,?)', id, code, name); };
+  region(1, 'KV1', 'Khu vực 1'); region(2, 'KV2', 'Khu vực 2'); region(3, 'KV3', 'Khu vực 3');
+  const branch = (code, name, rid) => {
+    const b = db.get('SELECT id FROM branches WHERE code = ?', code);
+    if (b) { db.run('UPDATE branches SET region_id = ? WHERE id = ?', rid, b.id); return b.id; }
+    return db.run('INSERT INTO branches(code, name, region_id) VALUES (?,?,?)', code, name, rid).id;
+  };
+  const br = { 1: 1, 2: branch('CN02', 'Chi nhánh Khu vực 2', 2), 3: branch('CN03', 'Chi nhánh Khu vực 3', 3) };
+  db.run('UPDATE branches SET region_id = 1 WHERE id = 1');
+  for (const k of [1, 2, 3]) {
+    user(`admin_kv${k}`, `Quản trị Khu vực ${k}`, 'admin', br[k]); out.push(['PK001', `admin_kv${k}`, `Quản trị Khu vực ${k}`]);
+    user(`bacsi_kv${k}`, `BS. Khu vực ${k}`, 'doctor', br[k], { license: `CCHN-KV${k}-001` });
+    user(`tieptan_kv${k}`, `Tiếp tân Khu vực ${k}`, 'receptionist', br[k]);
+    user(`duocsi_kv${k}`, `DS. Khu vực ${k}`, 'pharmacist', br[k], { license: `CCHN-DS-KV${k}` });
+    user(`thungan_kv${k}`, `Thu ngân Khu vực ${k}`, 'cashier', br[k]);
+    user(`giaohang_kv${k}`, `Giao hàng Khu vực ${k}`, 'shipper', br[k]);
+    out.push(['PK001', `bacsi_kv${k}, tieptan_kv${k}, duocsi_kv${k}, thungan_kv${k}, giaohang_kv${k}`, `Nhân viên Khu vực ${k}`]);
+  }
+  user('ktv_kv1', 'KTV. Khu vực 1', 'technician', 1, { license: 'CCHN-KTV-KV1' });
+  user('dieuduong_kv1', 'ĐD. Khu vực 1', 'nurse', 1, { license: 'CCHN-DD-KV1' });
+  user('quanly_kv1', 'Quản lý Khu vực 1', 'manager', 1);
+  user('ketoan_kv1', 'Kế toán Khu vực 1', 'accountant', 1);
+  user('nhansu_kv1', 'Nhân sự Khu vực 1', 'hr', 1);
+  out.push(['PK001', 'ktv_kv1, dieuduong_kv1, quanly_kv1, ketoan_kv1, nhansu_kv1', 'KTV, điều dưỡng, quản lý, kế toán, nhân sự (Khu vực 1)']);
+  const link = (name, regions, scopes) => {
+    if (db.get('SELECT 1 FROM region_links WHERE name = ?', name)) return;
+    const id = db.run('INSERT INTO region_links(name, scopes) VALUES (?,?)', name, scopes).id;
+    for (const r of regions) db.run('INSERT INTO region_link_members(link_id, region_id) VALUES (?,?)', id, r);
+  };
+  link('Liên khu vực 1-2', [1, 2], 'patients,records');
+  link('Liên khu vực 2-3', [2, 3], 'pharmacy');
+  const partnerRow = (code, name, note) => {
+    if (!db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ph_partners'")) return null;
+    const r = db.get('SELECT id FROM ph_partners WHERE code = ?', code);
+    return r ? r.id : db.run("INSERT INTO ph_partners(code, name, types, notes) VALUES (?,?, 'other', ?)", code, name, note).id;
+  };
+  user('doitac_nhathuoc', 'Nhà thuốc Minh An (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'buyer', partner_id: partnerRow('DT-NTMA', 'Nhà thuốc Minh An (mẫu)', 'Đối tác mua thuốc (mẫu)') });
+  user('doitac_vanchuyen', 'Giao hàng Nhanh (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'logistics', partner_id: partnerRow('DT-GHN', 'Giao hàng Nhanh (mẫu)', 'Đối tác vận chuyển (mẫu)') });
+  out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển']);
+});
+
+if (!p.tenants.rowOf('PK002')) p.createTenant({ code: 'PK002', name: 'Phòng khám Mẫu 2', plan_code: 'standard', owner_username: 'chu_pk2', owner_password: PW });
+seedClinic('PK002', (db, user) => {
+  user('bacsi_pk2', 'BS. Phòng khám 2', 'doctor', 1, { license: 'CCHN-PK2-001' });
+  user('tieptan_pk2', 'Tiếp tân Phòng khám 2', 'receptionist', 1);
+  out.push(['PK002', 'chu_pk2', 'Chủ phòng khám'], ['PK002', 'bacsi_pk2, tieptan_pk2', 'Nhân viên']);
+});
+
+// Dữ liệu mẫu: chủ phòng khám mẫu chấp nhận Thỏa thuận xử lý dữ liệu (DPA) để nhập được dữ liệu thử.
+// Khi chạy thật, chủ phòng khám tự đọc và chấp nhận ở trang Thuê bao & thanh toán.
+const doc = (() => { try { return JSON.parse(p.pdb.get("SELECT value FROM bill_config WHERE key = 'dpa_doc'")?.value || 'null'); } catch { return null; } })();
+if (doc && p.pdb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'platform_dpa_acceptances'")) {
+  for (const [code, owner] of [['PK001', 'chu_pk'], ['PK002', 'chu_pk2']]) {
+    if (p.pdb.get('SELECT 1 FROM platform_dpa_acceptances WHERE tenant_code = ? AND version = ?', code, doc.version)) continue;
+    p.pdb.run('INSERT INTO platform_dpa_acceptances(tenant_code, version, doc_hash, accepted_by, accepted_by_name) VALUES (?,?,?,?,?)', code, doc.version, doc.hash, owner, 'Dữ liệu mẫu');
+  }
+}
+
+console.log('\nTài khoản mẫu (mật khẩu chung: ' + PW + '):');
+for (const [c, u, r] of out) console.log(`  ${c.padEnd(8)} ${u.padEnd(60)} ${r}`);
+p.close();

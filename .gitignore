@@ -1,0 +1,25 @@
+# Dữ liệu thật: CSDL phòng khám, khóa, mật khẩu ban đầu. KHÔNG bao giờ đưa lên git.
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.key
+*.pem
+*.pfx
+.env
+.env.*
+*-initial-password.txt
+
+# Thư viện và bản dựng (tạo lại bằng: cd web; npm.cmd ci; npm.cmd run build)
+node_modules/
+web/dist/
+.vite/
+*.local
+
+# Tạm
+*.log
+__pycache__/
+~$*
+Thumbs.db
+.DS_Store

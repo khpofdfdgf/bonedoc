@@ -1,0 +1,521 @@
+{
+  "module": "Giao thuốc",
+  "summary": "Module Giao thuốc: nhận đơn đã đóng gói từ dược, điều phối người giao hoặc đối tác vận chuyển, giao có mã nhận hàng và ảnh gói hàng, xử lý giao thất bại, giao lại, hoàn kho, thu hộ và nộp tiền, bảo vệ dữ liệu cá nhân (ảnh mã hóa, tự xóa, nhật ký xem) và chặn thuốc kiểm soát đặc biệt theo khóa pháp lý delivery.*.",
+  "features": [
+    {
+      "id": "GT-01",
+      "name": "Vòng đời đơn giao",
+      "description": "Đơn do dược tạo ở trạng thái packed, đi qua assigned, in_transit, delivered hoặc failed, rồi giao lại hoặc returned; packed/assigned có thể cancelled. Mỗi bước chuyển trạng thái kiểm tra trạng thái hiện tại (chống thao tác chồng) và ghi nhật ký.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)",
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Không chuyển được trạng thái sai thứ tự (409); mỗi bước ghi delivery_events và audit.",
+      "status": "done",
+      "status_note": "API /api/delivery/*, test đủ các luồng giao thành công, thất bại, giao lại, hoàn kho, hủy."
+    },
+    {
+      "id": "GT-02",
+      "name": "Dòng thời gian đơn giao",
+      "description": "Bảng delivery_events chỉ thêm, không sửa/xóa (trigger). Hiển thị trên màn hình điều phối và người giao.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)",
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Mọi sự kiện có người thực hiện, thời điểm; không UPDATE/DELETE được.",
+      "status": "done",
+      "status_note": "Không lưu tọa độ trong sự kiện (tọa độ chỉ ở bằng chứng, tự xóa sau 30 ngày)."
+    },
+    {
+      "id": "GT-03",
+      "name": "Gán người giao trong phạm vi khu vực",
+      "description": "Điều phối gán người giao (vai trò shipper) có phạm vi chi nhánh của đơn (q.scope phần pharmacy, kể cả liên khu vực), đổi người giao khi chưa nhận hàng, đặt giờ hẹn.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Người giao ngoài phạm vi bị từ chối; điều phối chỉ thấy và gán đơn trong phạm vi kho thuốc của mình.",
+      "status": "done",
+      "status_note": "Test phạm vi KV1/KV2 và nhóm liên kết kho thuốc."
+    },
+    {
+      "id": "GT-04",
+      "name": "Gán đối tác vận chuyển",
+      "description": "Gán đơn cho đối tác partner_type logistics qua carrier_partner_id; yêu cầu có tài khoản đối tác đang hoạt động.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Đối tác không tồn tại bị từ chối; đối tác chỉ thấy đơn của mình.",
+      "status": "done",
+      "status_note": "Hợp đồng đối tác vận chuyển (delivery.carrier_contract_required) là thủ tục admin, chưa kiểm tra trong code."
+    },
+    {
+      "id": "GT-05",
+      "name": "Nhận hàng và niêm phong",
+      "description": "Người giao xác nhận nhận hàng (picked_at), nhập mã niêm phong khớp seal_code của dược, xác nhận có thùng giữ lạnh với đơn lạnh.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Sai mã niêm phong hoặc thiếu xác nhận lạnh thì không nhận hàng được.",
+      "status": "done",
+      "status_note": "Người giao không thấy mã niêm phong, chỉ biết đơn có niêm phong."
+    },
+    {
+      "id": "GT-06",
+      "name": "Mã nhận hàng 6 số",
+      "description": "Gửi mã qua SMS/Zalo (chế độ mock) khi bắt đầu giao; chỉ lưu băm có khóa vào deliveries.otp_hash; giới hạn nhập sai (mặc định 5), hạn dùng, gửi lại có giới hạn, điều phối mở khóa bằng mã mới.",
+      "roles": [
+        "Giao hàng",
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Sai quá số lần thì khóa (423); mã không lưu rõ; điều phối cấp mã mới.",
+      "status": "partial",
+      "status_note": "Chạy đủ ở chế độ mock; gửi thật cần đăng ký SMS brandname hoặc Zalo ZNS với nhà cung cấp."
+    },
+    {
+      "id": "GT-07",
+      "name": "Xác nhận đã giao bằng ảnh",
+      "description": "Bắt buộc ảnh gói hàng/nơi nhận chụp từ camera điện thoại, thu nhỏ bằng canvas (JPEG ≤ 1 MB, kiểm tra kiểu và chữ ký tệp), tên và quan hệ người nhận, xác nhận đã báo người nhận về việc chụp ảnh. Không bắt buộc chụp mặt.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Thiếu ảnh, ảnh sai kiểu hoặc quá lớn bị từ chối; ảnh lưu mã hóa.",
+      "status": "done",
+      "status_note": "Test kiểm tra từng ràng buộc; ảnh mã hóa enc1: ở bảng delivery_proofs."
+    },
+    {
+      "id": "GT-08",
+      "name": "Người nhận từ chối chụp ảnh",
+      "description": "Người giao chọn từ chối chụp: không có ảnh, bắt buộc mã nhận hàng và chữ ký, ghi lý do photo_refused.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Thiếu chữ ký hoặc sai mã thì không giao được.",
+      "status": "done",
+      "status_note": "Theo điều chỉnh của kết quả rà soát pháp lý."
+    },
+    {
+      "id": "GT-09",
+      "name": "Chữ ký người nhận",
+      "description": "Ký tên bằng canvas trên điện thoại, lưu PNG/JPEG ≤ 300 KB, mã hóa; có thể đặt bắt buộc.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Chữ ký lưu mã hóa, xóa sau signature_retention_days (365).",
+      "status": "done",
+      "status_note": "Test trong luồng giao và từ chối chụp."
+    },
+    {
+      "id": "GT-10",
+      "name": "Giao không thành công",
+      "description": "Ghi lý do (vắng mặt, sai địa chỉ, từ chối...), ảnh hiện trường bắt buộc, ghi chú; cho biết còn bao nhiêu lần giao.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Thiếu lý do hợp lệ hoặc ảnh bị từ chối; đơn chuyển failed.",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-11",
+      "name": "Giao lại tối đa N lần",
+      "description": "Điều phối cho giao lại (cùng hoặc đổi người giao); số lần tối đa mặc định 3 (khóa delivery.max_attempts, phòng khám chỉnh được); hết lần thì chỉ còn hoàn kho.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Lần thứ N+1 bị từ chối (409).",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-12",
+      "name": "Hoàn về kho",
+      "description": "Từ failed chuyển returned với lý do, gọi ctx.services.pharmacy.returnDelivery(q, id) nếu có; dịch vụ lỗi thì trả đơn về failed.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Đơn returned và dược nhận hàng hoàn; lỗi dịch vụ không để đơn kẹt.",
+      "status": "done",
+      "status_note": "Khu biệt trữ và kiểm tra niêm phong do module dược xử lý."
+    },
+    {
+      "id": "GT-13",
+      "name": "Thu hộ theo ca và nộp tiền",
+      "description": "Người giao xem tổng thu hộ theo khoảng ngày, tạo phiếu nộp cod_handovers (submitted) theo chi nhánh; không nộp trùng đơn đã nộp; phiếu bị tranh chấp thì đơn nộp lại được.",
+      "roles": [
+        "Giao hàng",
+        "Thu ngân"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Đơn đã nộp không vào phiếu mới; nộp đơn của người khác bị từ chối.",
+      "status": "done",
+      "status_note": "\"Ca\" tính theo khoảng ngày; chưa gắn với ca làm việc của nhân sự. Thu ngân xác nhận do module tài chính."
+    },
+    {
+      "id": "GT-14",
+      "name": "Màn hình người giao (điện thoại)",
+      "description": "Danh sách đơn được giao, chi tiết, gọi điện (tel:), chỉ đường (mở bản đồ theo địa chỉ), chụp ảnh, ký tên, nhập mã, báo thất bại, thu hộ. Tối ưu 390 px.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Dùng được trên màn hình 390x844, không vỡ bố cục.",
+      "status": "done",
+      "status_note": "Đã chụp 390x844 và xem. Chỉ đường mở Google Maps theo địa chỉ chữ; chưa có bản đồ nhúng."
+    },
+    {
+      "id": "GT-15",
+      "name": "Màn hình điều phối",
+      "description": "Bảng đơn theo trạng thái, tìm kiếm, thống kê, đơn quá hạn, chi tiết, gán, giao lại, hoàn kho, hủy, tính lại phí, báo cáo giao hàng.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)",
+        "Quản lý"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Điều phối chỉ thấy đơn trong phạm vi; SĐT trong danh sách được che.",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-16",
+      "name": "Đơn quá hạn",
+      "description": "Đơn chưa giao quá giờ hẹn hoặc quá overdue_hours (24) kể từ lúc đóng gói được đánh dấu.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Lọc được đơn quá hạn; có số liệu ở thống kê.",
+      "status": "done",
+      "status_note": "Chưa có thông báo đẩy khi quá hạn."
+    },
+    {
+      "id": "GT-17",
+      "name": "Cổng đối tác vận chuyển",
+      "description": "Tài khoản đối tác logistics thấy, nhận, giao đơn có carrier_partner_id của mình; loại đối tác khác bị 403; không vào màn hình điều phối, không xem ảnh xác nhận.",
+      "roles": [
+        "Đối tác"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Đối tác A không thấy hay thao tác đơn của đối tác B.",
+      "status": "done",
+      "status_note": "Menu hiện với mọi đối tác nhưng API từ chối loại khác (lõi chưa lọc menu theo partner_type)."
+    },
+    {
+      "id": "GT-18",
+      "name": "Quyền xem ảnh xác nhận và nhật ký xem",
+      "description": "Chỉ người giao của đơn, điều phối (quyền delivery.proof_view) và quản lý trong phạm vi xem được; mỗi lần xem ghi audit delivery.proof_view.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)",
+        "Quản lý",
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Vai trò khác, người giao khác, quản trị khu vực không tự có quyền đều bị 403; mỗi lần xem có một dòng nhật ký.",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-19",
+      "name": "Tự xóa ảnh theo thời hạn lưu",
+      "description": "Timer cho mỗi phòng khám (tạo trong routes, unref): ảnh xóa sau photo_retention_days (mặc định 90, cấu hình 30-365), chữ ký sau 365 ngày, tọa độ sau 30 ngày; ảnh có cờ giữ do khiếu nại không xóa; ghi audit.",
+      "roles": [
+        "Quản trị khu vực"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Ảnh quá hạn bị xóa, dòng bằng chứng còn; ảnh đang giữ không bị xóa.",
+      "status": "done",
+      "status_note": "Phiếu giao (không kèm ảnh) không có thao tác xóa, giữ theo records_retention_years = 10."
+    },
+    {
+      "id": "GT-20",
+      "name": "Giữ ảnh do khiếu nại",
+      "description": "Quản lý/điều phối bật cờ giữ kèm lý do để ảnh không tự xóa; bỏ giữ thì xóa theo hạn; ghi nhật ký.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)",
+        "Quản lý"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Ảnh có cờ giữ còn sau khi chạy dọn; bắt buộc lý do khi giữ.",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-21",
+      "name": "Thông báo cho người nhận về chụp ảnh",
+      "description": "Màn hình người giao hiện mục đích, thời hạn lưu, hướng dẫn không chụp mặt; người giao phải xác nhận đã báo người nhận.",
+      "roles": [
+        "Giao hàng"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Không có xác nhận thì không giao được (trừ khi người nhận từ chối chụp).",
+      "status": "done",
+      "status_note": "Mẫu thông báo cần pháp chế duyệt."
+    },
+    {
+      "id": "GT-22",
+      "name": "Vị trí giao hàng (tùy chọn)",
+      "description": "Mặc định tắt (delivery.capture_gps). Bật thì lấy một lần lúc xác nhận, lưu ở bằng chứng, tự xóa sau 30 ngày, không theo dõi liên tục.",
+      "roles": [
+        "Quản trị khu vực"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Tắt thì máy chủ bỏ qua tọa độ; bật thì lưu một lần.",
+      "status": "done",
+      "status_note": "Cần người giao đồng ý bằng văn bản điện tử khi bật (thủ tục, chưa có màn hình đồng ý riêng)."
+    },
+    {
+      "id": "GT-23",
+      "name": "Chặn thuốc kiểm soát đặc biệt",
+      "description": "Không giao đơn có thuốc gây nghiện, hướng thần, tiền chất, phóng xạ, thuốc độc, kiểm soát đặc biệt (drugs.control_class, rx_type); khóa pháp lý chỉ thêm lớp bị chặn. Nguồn không phải đơn thuốc: hỏi ctx.services.pharmacy.deliveryControlClasses nếu có.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Gán và nhận hàng đều bị chặn với đơn có thuốc thuộc nhóm.",
+      "status": "partial",
+      "status_note": "Đơn bán lẻ/đối tác phải do dược đăng ký hàm deliveryControlClasses mới kiểm tra được; thiếu thì không biết thành phần."
+    },
+    {
+      "id": "GT-24",
+      "name": "Chỉ giao đơn thuốc còn hạn và đã được dược sĩ xuất",
+      "description": "Chặn đơn quá hạn (prescription.valid_days, mặc định 5 ngày) và đơn chưa ở trạng thái dispensed hoặc partially_dispensed.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Đơn quá hạn hoặc chưa xuất bị 409 với mã rx_expired / not_dispensed.",
+      "status": "partial",
+      "status_note": "Chưa kiểm tra \"đã ký\" vì bảng đơn thuốc không có cột chữ ký; số ngày hiệu lực đơn chưa xác minh pháp lý."
+    },
+    {
+      "id": "GT-25",
+      "name": "Cảnh báo bảo quản lạnh",
+      "description": "Đơn requires_cold hiển thị cảnh báo 2-8 °C, bắt buộc xác nhận thùng lạnh khi nhận hàng.",
+      "roles": [
+        "Điều phối (dược sĩ, quản lý)",
+        "Giao hàng"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Cảnh báo hiện ở điều phối và người giao; thiếu xác nhận thì không nhận hàng.",
+      "status": "partial",
+      "status_note": "Chưa ghi nhiệt độ lúc xuất và lúc giao, chưa chặn theo thời gian vận chuyển tối đa (cần chuẩn từ dược)."
+    },
+    {
+      "id": "GT-26",
+      "name": "Bảng phí giao",
+      "description": "Phí theo khu vực hoặc khoảng cách, miễn phí khi giá trị đơn đạt ngưỡng, phí mặc định; tính lại phí cho đơn chưa đi giao; dịch vụ ctx.services.delivery.quoteFee cho dược.",
+      "roles": [
+        "Quản lý",
+        "Quản trị khu vực"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Báo giá đúng theo thứ tự: miễn phí, khoảng cách, khu vực, mặc định.",
+      "status": "done",
+      "status_note": "Khoảng cách do người dùng nhập; tự tính từ bản đồ cần đăng ký nhà cung cấp bản đồ."
+    },
+    {
+      "id": "GT-27",
+      "name": "Cấu hình giao thuốc",
+      "description": "Số lần giao lại, giới hạn mã nhận hàng, hạn mã, quá hạn, ngưỡng miễn phí, thời hạn lưu ảnh (30-365), chữ ký bắt buộc, vị trí; ghi audit.",
+      "roles": [
+        "Quản lý",
+        "Quản trị khu vực"
+      ],
+      "priority": "Trung bình",
+      "phase": 5,
+      "acceptance": "Giá trị ngoài khoảng bị từ chối; lưu có nhật ký.",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-28",
+      "name": "Báo cáo giao hàng",
+      "description": "Tổng đơn, tỷ lệ thành công, thời gian giao trung bình, thu hộ, theo người giao/đối tác trong khoảng ngày.",
+      "roles": [
+        "Quản lý",
+        "Điều phối (dược sĩ, quản lý)"
+      ],
+      "priority": "Thấp",
+      "phase": 6,
+      "acceptance": "Số liệu khớp dữ liệu đơn trong phạm vi.",
+      "status": "done",
+      "status_note": ""
+    },
+    {
+      "id": "GT-29",
+      "name": "Phân quyền và dịch vụ liên module",
+      "description": "Quyền delivery.dispatch, delivery.proof_view, delivery.config; ctx.services.delivery = { statusOf, quoteFee, purgeNow, mockOutbox }; tính năng gói thuê bao delivery.",
+      "roles": [
+        "Quản trị khu vực"
+      ],
+      "priority": "Cao",
+      "phase": 5,
+      "acceptance": "Vai trò sai bị 403; thiếu gói thì 402.",
+      "status": "done",
+      "status_note": ""
+    }
+  ],
+  "entities": [
+    {
+      "name": "deliveries (lõi)",
+      "fields": [
+        "id",
+        "code",
+        "branch_id",
+        "source_type",
+        "source_id",
+        "recipient_name",
+        "recipient_phone(mã hóa)",
+        "address(mã hóa)",
+        "cod_amount",
+        "fee",
+        "status",
+        "assigned_to",
+        "carrier_partner_id",
+        "requires_cold",
+        "seal_code",
+        "attempts",
+        "picked_at",
+        "delivered_at",
+        "otp_hash"
+      ]
+    },
+    {
+      "name": "delivery_events",
+      "fields": [
+        "id",
+        "delivery_id",
+        "event",
+        "from_status",
+        "to_status",
+        "user_id",
+        "actor",
+        "detail",
+        "at"
+      ]
+    },
+    {
+      "name": "delivery_proofs",
+      "fields": [
+        "id",
+        "delivery_id",
+        "kind(delivered|failed)",
+        "photo(mã hóa)",
+        "signature(mã hóa)",
+        "recipient_name",
+        "relation",
+        "lat",
+        "lng",
+        "otp_ok",
+        "reason",
+        "note",
+        "by_user",
+        "at",
+        "purged_at",
+        "legal_hold",
+        "hold_reason"
+      ]
+    },
+    {
+      "name": "delivery_otp",
+      "fields": [
+        "delivery_id",
+        "wrong",
+        "sends",
+        "channel",
+        "to_masked",
+        "issued_at",
+        "expires_at"
+      ]
+    },
+    {
+      "name": "delivery_cod",
+      "fields": [
+        "delivery_id",
+        "collector_id",
+        "amount",
+        "collected_at"
+      ]
+    },
+    {
+      "name": "delivery_fees",
+      "fields": [
+        "id",
+        "kind(region|distance)",
+        "region_id",
+        "km_from",
+        "km_to",
+        "fee",
+        "note",
+        "active"
+      ]
+    },
+    {
+      "name": "delivery_config",
+      "fields": [
+        "key",
+        "value",
+        "updated_by",
+        "updated_at"
+      ]
+    },
+    {
+      "name": "cod_handovers (lõi)",
+      "fields": [
+        "id",
+        "code",
+        "branch_id",
+        "shipper_id",
+        "amount",
+        "delivery_ids",
+        "status(submitted|received|disputed)"
+      ]
+    }
+  ],
+  "rules": [
+    "Đơn chỉ vào module ở trạng thái packed (do dược tạo); người giao chỉ thấy đơn gán cho mình, điều phối chỉ thấy đơn thuộc chi nhánh trong phạm vi kho thuốc (q.scope pharmacy).",
+    "Không giao thuốc gây nghiện, hướng thần, tiền chất, phóng xạ, thuốc độc, kiểm soát đặc biệt; chỉ giao đơn thuốc còn hạn và đã được dược sĩ xuất.",
+    "Giao thành công cần mã nhận hàng 6 số (chỉ lưu băm) và ảnh gói hàng; người nhận từ chối chụp thì bắt buộc mã và chữ ký. Không bắt buộc chụp mặt.",
+    "Ảnh và chữ ký mã hóa khi lưu; chỉ người giao của đơn, điều phối, quản lý xem; mỗi lần xem ghi nhật ký; ảnh tự xóa sau 90 ngày (30-365), trừ ảnh giữ do khiếu nại; phiếu giao giữ 10 năm không kèm ảnh.",
+    "Vị trí mặc định tắt, chỉ lấy một lần lúc xác nhận khi bật, xóa sau 30 ngày.",
+    "Không nộp trùng tiền thu hộ; phiếu nộp tạo ở trạng thái submitted, thu ngân xác nhận ở module tài chính.",
+    "Dòng thời gian đơn giao chỉ thêm, không sửa, không xóa."
+  ]
+}

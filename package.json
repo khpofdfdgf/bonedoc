@@ -1,0 +1,7 @@
+{
+  "name": "phong-kham",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=22.5" },
+  "scripts": { "start": "node server.js", "test": "node --test --no-warnings tests/*.test.js" }
+}

@@ -1,0 +1,155 @@
+{
+    "module":  "hr",
+    "note":  "Khóa pháp lý/chính sách module hr đọc từ config/legal-params.json. Thiếu khóa thì dùng mặc định (cột default) và khóa hiện ở GET /api/hr/legal-missing. Pháp chế cần thêm vào config/legal-params.json (agent hr chỉ được thêm khóa lịch sử).",
+    "keys_to_add":  [
+                        {
+                            "key":  "labor.probation_max_days",
+                            "default":  {
+                                            "manager":  180,
+                                            "university":  60,
+                                            "intermediate":  30,
+                                            "other":  6
+                                        },
+                            "basis":  "BLLĐ 2019 Đ25",
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "key":  "labor.fixed_term_max_months",
+                            "default":  36,
+                            "basis":  "BLLĐ 2019 Đ20.1.b",
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "key":  "labor.fixed_term_max_count",
+                            "default":  2,
+                            "basis":  "BLLĐ 2019 Đ20.2 (lần ký thứ ba trở đi là không xác định thời hạn)",
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "key":  "labor.max_weekly_hours",
+                            "default":  48,
+                            "basis":  "BLLĐ 2019 Đ105",
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "key":  "hr.standard_days",
+                            "default":  26,
+                            "basis":  "chính sách nội bộ (ngày công chuẩn/tháng)",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "overtime.night_extra_ot_pct",
+                            "default":  0.2,
+                            "basis":  "BLLĐ 2019 Đ98.3, NĐ 145/2020 Đ55: làm thêm ban đêm trả thêm ít nhất 20% đơn giá giờ ban ngày; code dùng mặc định 0,2 khi thiếu khóa",
+                            "status":  "[C] cần kế toán/pháp chế xác nhận"
+                        },
+                        {
+                            "key":  "overtime.exempt_difference_only",
+                            "default":  true,
+                            "basis":  "TT 111/2013/TT-BTC Đ3.1.i: chỉ phần chênh lệch so với lương giờ bình thường được miễn thuế TNCN; code đang áp mặc định, chưa có cờ cấu hình",
+                            "status":  "[C] cần kế toán xác nhận"
+                        },
+                        {
+                            "key":  "overtime.day_normal_hours",
+                            "default":  8,
+                            "proposal":  "giờ làm việc bình thường/ngày; hiện tính từ ca đã xếp (hr_shifts)",
+                            "basis":  "BLLĐ 2019 Đ105, Đ107",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "overtime.night_extra_ot_multiplies_coef",
+                            "default":  true,
+                            "basis":  "NĐ 145/2020 Đ55: 20% nhân thêm hệ số 150%/200%/300%; đặt false nếu hiểu là 20% đơn giá giờ thường",
+                            "status":  "[C] cần kế toán xác nhận"
+                        },
+                        {
+                            "key":  "hr.late_grace_min",
+                            "default":  5,
+                            "basis":  "chính sách nội bộ: ngưỡng trễ/sớm không tính (phút)",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "hr.leave_overflow",
+                            "default":  "reject",
+                            "basis":  "reject: chặn đơn vượt quỹ phép; unpaid: tự chuyển phần vượt sang nghỉ không lương",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "hr.advance_max_pct",
+                            "default":  0.5,
+                            "basis":  "chính sách nội bộ: hạn mức tạm ứng theo % lương cơ bản",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "hr.qr_ttl_sec",
+                            "default":  60,
+                            "basis":  "chính sách nội bộ: hạn mã QR chấm công (giây)",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "hr.qr_flag_action",
+                            "default":  "pending",
+                            "basis":  "pending: gắn cờ chờ duyệt; reject: từ chối chấm công ngoài bán kính/thiết bị lạ",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "key":  "hr.device_offline_min",
+                            "default":  15,
+                            "basis":  "chính sách nội bộ: quá số phút này không đồng bộ thì cảnh báo mất kết nối máy chấm công",
+                            "status":  "chính sách"
+                        },
+                        {
+                            "basis":  "Chính sách phòng khám (mức cấu hình ở hr_ship_rates)",
+                            "key":  "hr.ship_allowance_per_order",
+                            "default":  0,
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "basis":  "Thời hạn khiếu nại phiếu lương theo nội quy",
+                            "key":  "hr.slip_complaint_days",
+                            "default":  30,
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "basis":  "BLLĐ 2019 Đ35",
+                            "key":  "labor.resign_notice_days",
+                            "default":  {
+                                            "indefinite":  45,
+                                            "probation":  3,
+                                            "service":  3,
+                                            "fixed":  30
+                                        },
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "basis":  "BLLĐ 2019 Đ46",
+                            "key":  "labor.severance_months_per_year",
+                            "default":  0.5,
+                            "status":  "chưa xác minh"
+                        },
+                        {
+                            "basis":  "Chính sách nội bộ",
+                            "key":  "hr.kpi_grades",
+                            "default":  {
+                                            "C":  0,
+                                            "B":  70,
+                                            "A":  90
+                                        },
+                            "status":  "chưa xác minh"
+                        }
+                    ],
+    "history_keys_added_to_legal_params":  [
+                                               "minimum_wage_history",
+                                               "personal_income_tax.deduction_history"
+                                           ],
+    "history_keys_used_from_legal_params":  [
+                                                "social_insurance.cap_bhxh_bhyt_amount_history",
+                                                "base_salary_history",
+                                                "personal_income_tax.brackets_history",
+                                                "personal_income_tax.short_contract_threshold_history",
+                                                "personal_income_tax.non_resident_rate",
+                                                "overtime.max_hours_month",
+                                                "overtime.max_hours_year",
+                                                "overtime.max_total_hours_day"
+                                            ]
+}

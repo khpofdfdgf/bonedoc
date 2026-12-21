@@ -1,0 +1,12 @@
+# Mã nguồn dùng xuống dòng LF trên mọi máy (Node, Vite không cần CRLF). Tệp lệnh Windows giữ CRLF.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.docx binary
+*.xlsx binary
+*.pdf binary
