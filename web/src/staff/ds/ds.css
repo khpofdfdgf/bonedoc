@@ -1,0 +1,43 @@
+/* App Dược sĩ (/m): lớp tiền tố ds-. Màu theo biến của patient.css. */
+.ds-ident { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 2px; }
+.ds-ident .ds-name { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.ds-ident .ds-sub { font-size: 15px; color: var(--text); }
+.ds-ident .ds-sub b { font-weight: 700; }
+.ds-ident .ds-meta { font-size: 13px; color: var(--muted); }
+.ds-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+
+.ds-line { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; }
+.ds-line.ok { border-color: #b5e0c4; background: var(--ok-bg); }
+.ds-line.bad { border-color: #f2b8b2; }
+.ds-line-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.ds-drug { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.ds-drug small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.ds-use { font-size: 14px; color: var(--text); }
+.ds-lot { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border-soft); }
+.ds-lot.first { border-color: var(--brand); background: var(--brand-soft); font-weight: 600; }
+.ds-lot.bad { background: var(--bad-bg); border-color: #f2b8b2; }
+.ds-qty { display: flex; align-items: center; gap: 8px; }
+.ds-qty .pa-input { max-width: 110px; text-align: right; font-size: 18px; font-weight: 700; }
+
+.ds-result { border-radius: var(--radius); padding: 12px 14px; border: 2px solid var(--border); background: var(--surface); display: grid; gap: 6px; }
+.ds-result.ok { border-color: var(--ok); background: var(--ok-bg); }
+.ds-result.warn { border-color: #f0d68a; background: var(--warn-bg); }
+.ds-result.bad { border-color: var(--bad); background: var(--bad-bg); }
+.ds-result h3 { margin: 0; font-size: 17px; }
+.ds-note { display: flex; gap: 6px; align-items: flex-start; font-size: 15px; font-weight: 600; }
+.ds-note.bad { color: var(--bad); }
+.ds-note.warn { color: var(--warn-text); }
+.ds-note.ok { color: var(--ok); }
+
+.ds-seal { text-align: center; padding: 14px; }
+.ds-seal .pa-big { font-size: 40px; letter-spacing: .12em; }
+
+.ds-prog { font-size: 14px; color: var(--muted); }
+.ds-prog b { color: var(--text); }
+.ds-ctrl { background: var(--bad-bg); border: 1px solid #f2b8b2; border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 10px; }
+.ds-search { display: grid; gap: 8px; }
+.ds-lots { display: grid; gap: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ds-result.bad { animation: ds-shake .35s 1; }
+}
+@keyframes ds-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }

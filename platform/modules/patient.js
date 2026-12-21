@@ -227,10 +227,15 @@ function routes(pr, pctx) {
     if (acc == null && n.profile_id != null) acc = pdb.get('SELECT account_id FROM pa_profiles WHERE id = ?', Number(n.profile_id))?.account_id;
     if (acc == null || !n.kind || !n.title) return null;
     const ref = withProfile(n.ref, n.profile_id);
-    return pdb.run('INSERT INTO pa_notifications(account_id, profile_id, at, kind, title_enc, body_enc, tenant_code, ref) VALUES (?,?,?,?,?,?,?,?)',
+    const id = pdb.run('INSERT INTO pa_notifications(account_id, profile_id, at, kind, title_enc, body_enc, tenant_code, ref) VALUES (?,?,?,?,?,?,?,?)',
       Number(acc), n.profile_id ?? null, now(), String(n.kind).slice(0, 40), PC.encrypt(String(n.title).slice(0, 200)), n.body ? PC.encrypt(String(n.body).slice(0, 2000)) : null,
       n.tenant_code ?? null, ref == null ? null : ref.slice(0, 240)).id;
+    // Móc sau khi có thông báo (vd. gửi thông báo đẩy tới máy của bệnh nhân). Móc lỗi không làm hỏng việc chính.
+    // Móc nhận { id, account_id, profile_id, kind, tenant_code, ref } — KHÔNG có tiêu đề/nội dung: tin đẩy hiện trên màn hình khóa phải trung tính.
+    for (const fn of notifyHooks) { try { fn({ id, account_id: Number(acc), profile_id: n.profile_id ?? null, kind: String(n.kind), tenant_code: n.tenant_code ?? null, ref }); } catch { /* bỏ qua */ } }
+    return id;
   }
+  const notifyHooks = [];
 
   // ---------- Phiên ----------
   const deviceName = (ua = '') => {
@@ -305,7 +310,7 @@ function routes(pr, pctx) {
     if (has('pa_share_requests')) pdb.run(`UPDATE pa_share_requests SET status = 'cancelled', decided_at = ? WHERE status = 'pending' AND profile_id IN ${inP}`, t, ...profs);
   });
   pctx.patient = {
-    dsrHooks,
+    dsrHooks, notifyHooks,
     PC, PHONE_RE, RELATIONS, normPhone, phoneHash, maskPhone, now, later, enc, dec,
     otp: { send: otpSend, verify: otpVerify, providers },
     accountByPhone, profilesOf, profile, ownProfile, profileFromQ, requireElevated,

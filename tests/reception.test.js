@@ -351,7 +351,9 @@ test('reception: lịch hẹn, chặn trùng, hủy, đổi giờ, check-in, v�
         assert.equal(t.db.get('SELECT appointment_id a FROM visits WHERE id = ?', ci.data.id).a, cr.data.id);
       }
     }
-    const today2 = t.db.run("INSERT INTO appointments(code, patient_id, doctor_id, start_at, end_at, duration_min, status) VALUES ('TODAY001', ?, ?, ?, ?, 15, 'confirmed')", p3.id, doc.userId, `${todayStr}T23:00`, `${todayStr}T23:15`);
+    // giờ hẹn cách giờ chạy ít nhất 5 tiếng (chạy buổi tối mà hẹn 23:00 thì thành "đúng giờ"): chiều/tối hẹn 06:00, sáng hẹn 23:00
+    const farHm = new Date().getHours() >= 12 ? ['06:00', '06:15'] : ['23:00', '23:15'];
+    const today2 = t.db.run("INSERT INTO appointments(code, patient_id, doctor_id, start_at, end_at, duration_min, status) VALUES ('TODAY001', ?, ?, ?, ?, 15, 'confirmed')", p3.id, doc.userId, `${todayStr}T${farHm[0]}`, `${todayStr}T${farHm[1]}`);
     const ci2 = await rec.post(`/api/reception/appointments/${today2.id}/checkin`, { room: 'P7' });
     assert.equal(ci2.status, 200, JSON.stringify(ci2.data));
     assert.equal(ci2.data.on_time, false);
@@ -417,9 +419,10 @@ test('reception: tái khám từ đơn thuốc, API, mẫu chuỗi, nhắc lịc
     assert.equal(lst.overdue, true); assert.equal(lst.lost, true);
     // nhắc (mock)
     const mgr = await t.login('manager');
+    // Tắt khung yên tĩnh TRƯỚC khi tạo tin: tạo trong 21:00-07:00 thì giờ gửi bị dời sang sáng hôm sau (test không phụ thuộc giờ chạy)
+    t.db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('reception.quiet_hours', '')");
     const g = await mgr.post('/api/reception/reminders/generate');
     assert.equal(g.status, 200);
-    t.db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('reception.quiet_hours', '')");   // test không phụ thuộc giờ chạy
     const dsp = await mgr.post('/api/reception/reminders/dispatch');
     assert.equal(dsp.data.mode, 'mock'); assert.ok(dsp.data.sent >= 1);
     assert.equal(t.db.get("SELECT COUNT(*) n FROM reminders WHERE status = 'queued'").n, 0);
@@ -548,8 +551,12 @@ test('reception C-10: tin nhắc không chứa ghi chú/thông tin sức khỏe'
   try {
     const rec = await t.login('receptionist'), mgr = await t.login('manager'), doc = await t.login('doctor');
     const p = await mkPatient(rec, 'Nhắc An Toàn', { phone: '0905551111' });
-    await mgr.post('/api/reception/schedules', { doctor_id: doc.userId, weekday: new Date(dayPlus(0) + 'T12:00').getDay(), start_time: '00:00', end_time: '23:59', slot_min: 5 });
-    const start_at = (() => { const d = new Date(Date.now() + 3 * 3600e3); return `${fmt(d)}T${pad(d.getHours())}:${pad(Math.ceil(d.getMinutes() / 5) * 5 % 60)}`; })();
+    // Giờ hẹn = 3 giờ nữa, làm tròn lên 5 phút; ca làm việc đặt theo ĐÚNG ngày của giờ hẹn (chạy sau 21:00 thì giờ hẹn sang ngày hôm sau)
+    let d = new Date(Math.ceil((Date.now() + 3 * 3600e3) / 300e3) * 300e3);
+    if (d.getHours() === 23 && d.getMinutes() >= 50) d = new Date(d.getTime() + 15 * 60e3);   // khung 5 phút cuối ngày vượt 23:59
+    t.db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('reception.quiet_hours', '')");
+    await mgr.post('/api/reception/schedules', { doctor_id: doc.userId, weekday: d.getDay(), start_time: '00:00', end_time: '23:59', slot_min: 5 });
+    const start_at = `${fmt(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     const a = await rec.post('/api/reception/appointments', { patient_id: p.id, doctor_id: doc.userId, start_at, reason: 'Đái tháo đường', notes: 'Nhịn ăn, xét nghiệm HbA1c' });
     assert.equal(a.status, 200, JSON.stringify(a.data));
     await mgr.post('/api/reception/followups', { patient_id: p.id, doctor_id: doc.userId, after_days: 1, note: 'Tái khám đái tháo đường (HbA1c)' });

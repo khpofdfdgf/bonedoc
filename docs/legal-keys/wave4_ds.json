@@ -1,0 +1,19 @@
+{
+  "module": "m_ds",
+  "group": "DS (app Dược sĩ trên điện thoại, Đợt 4)",
+  "note": "Nhóm DS KHÔNG thêm khóa mới vào config/legal-params.json. App điện thoại gọi lại đúng các route của module pharmacy nên dùng nguyên khóa của pharmacy (docs/legal-keys/pharmacy.json). Mọi mốc luật dưới đây lấy từ trí nhớ/báo chí, CHƯA đối chiếu văn bản gốc, cần luật sư/pháp chế duyệt.",
+  "keys": [],
+  "reused_keys": [
+    { "key": "prescription.valid_days", "default": 5, "read_in": "modules/m_ds/rx.js (cờ expired/age_days của hàng chờ) và modules/pharmacy/dispense.js (chặn phát)", "confidence": "xem pharmacy.json: CHƯA xác minh" },
+    { "key": "pharmacy.second_user_roles", "default": ["doctor", "pharmacist"], "read_in": "modules/pharmacy/dispense.js (người thứ hai khi phát thuốc kiểm soát)", "confidence": "xem pharmacy.json: CHƯA xác minh" },
+    { "key": "pharmacy.second_user_max_failures / second_user_window_minutes", "default": "5 lần / 15 phút", "read_in": "modules/pharmacy/dispense.js", "confidence": "chính sách" }
+  ],
+  "policy_constants": [
+    { "name": "NEAR_DAYS", "value": 90, "where": "web/src/staff/ds/check.js", "meaning": "hộp quét còn hạn dùng ≤ 90 ngày thì báo đỏ (vẫn cho tích kiểm vì máy chủ cho phát lô còn hạn); trùng một trong các mốc cận date 180/90/30 của kho", "confidence": "chính sách cơ sở, không phải điều luật" }
+  ],
+  "needs_review": [
+    { "topic": "Quét mã vạch GS1 trên hộp thuốc như bằng chứng kiểm trước khi phát", "document": "Thực hành tốt nhà thuốc (GPP, TT 02/2018/TT-BYT và văn bản sửa đổi); Luật Dược 105/2016/QH13 sửa đổi 44/2024/QH15", "article": "kiểm tra thuốc trước khi giao cho người mua/bệnh nhân; truy xuất nguồn gốc", "note": "bảng ph_scan_checks chỉ là bằng chứng bổ sung (số dòng, số dòng quét đúng, số lần quét sai, người, lúc), KHÔNG thay kiểm tra FEFO, hạn dùng, người nhận và người thứ hai của máy chủ" },
+    { "topic": "Thuốc kiểm soát đặc biệt phát qua điện thoại", "document": "TT 20/2017/TT-BYT (sửa đổi bởi TT 04/2022/TT-BYT)", "article": "xuất thuốc gây nghiện/hướng thần/tiền chất: người nhận, người xác nhận thứ hai, sổ theo dõi", "note": "app điện thoại gọi đúng POST /api/ph/dispense nên giữ nguyên người nhận + người thứ hai + sổ ph_controlled_log; mật khẩu người thứ hai chỉ nằm trong bộ nhớ trang, xóa ngay sau khi gửi; đơn kiểm soát KHÔNG đóng gói giao tận nơi (đúng quy tắc của pharmacy)" },
+    { "topic": "Thiết bị cá nhân xử lý dữ liệu sức khỏe", "document": "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, Nghị định 356/2025", "article": "dữ liệu sức khỏe là dữ liệu nhạy cảm", "note": "app không lưu dữ liệu bệnh nhân ở localStorage/sessionStorage/Cache; camera chỉ xử lý trên máy; tin đẩy trung tính (không tên bệnh nhân, không tên thuốc)" }
+  ]
+}

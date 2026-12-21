@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Chạy TOÀN BỘ kiểm tra rồi in bảng tổng kết:
 //   1. tests   kiểm thử máy chủ + hàm giao diện (node --test tests/*.test.js)
-//   2. pages   mở mọi mục menu bằng 15 tài khoản mẫu + cổng /platform + trang công khai + app bệnh nhân /app (scripts/ui-check.js)
+//   2. pages   mở mọi mục menu bằng 15 tài khoản mẫu + cổng /platform + trang công khai + app bệnh nhân /app + app nhân viên /m (scripts/ui-check.js)
 //   3. mobile  như trên ở màn hình điện thoại 390 px cho các vai trò hay dùng điện thoại
 //   4. flow-*  mọi kịch bản thao tác trong scripts/ui-flows (mỗi kịch bản một máy chủ tạm riêng)
 // Không đụng data/ thật: mỗi phần dùng máy chủ tạm với dữ liệu mẫu riêng.
@@ -32,7 +32,7 @@ let dist = process.env.WEB_DIST ? path.resolve(process.env.WEB_DIST) : path.join
 if (!opt('no-build')) {
   dist = path.join(OUT, 'dist');
   const env = { ...process.env, WEB_OUT: dist };
-  for (const k of ['WEB_PAGES', 'WEB_PLATFORM_PAGES', 'WEB_ENTRIES', 'WEB_PATIENT_SCREENS', 'WEB_PATIENT_CARDS']) delete env[k];
+  for (const k of ['WEB_PAGES', 'WEB_PLATFORM_PAGES', 'WEB_ENTRIES', 'WEB_PATIENT_SCREENS', 'WEB_PATIENT_CARDS', 'WEB_STAFF_SCREENS']) delete env[k];
   const t0 = Date.now();
   const r = spawnSync(process.execPath, [path.join(ROOT, 'web', 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'error', '--bypass-lock'], { cwd: path.join(ROOT, 'web'), env, encoding: 'utf8' });
   if (r.status !== 0) { console.error('LỖI DỰNG GIAO DIỆN\n' + r.stdout + r.stderr); process.exit(1); }
@@ -49,7 +49,7 @@ if (want('tests')) {
   jobs.push({ name: 'tests', cmd: [node, '--test', '--no-warnings', ...files], parse: parseTests });
 }
 if (want('pages')) {
-  jobs.push({ name: 'pages', cmd: [node, check, '--platform', '--require-react', '--urls', '/modules/reception_booking.html?clinic=PK001,/modules/queue_tv.html?clinic=PK001,/app', '--out', path.join(OUT, 'pages')], parse: parseCheck });
+  jobs.push({ name: 'pages', cmd: [node, check, '--platform', '--require-react', '--urls', '/modules/reception_booking.html?clinic=PK001,/modules/queue_tv.html?clinic=PK001,/app,/m/', '--out', path.join(OUT, 'pages')], parse: parseCheck });
 }
 if (want('mobile')) {
   jobs.push({ name: 'mobile', cmd: [node, check, '--require-react', '--width', '390', '--height', '844', '--users', 'giaohang_kv1,doitac_nhathuoc,doitac_vanchuyen,doitac_cdha,tieptan_kv1,bacsi_kv1,nhansu_kv1', '--out', path.join(OUT, 'mobile')], parse: parseCheck });

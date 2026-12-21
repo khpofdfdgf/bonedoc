@@ -1,5 +1,10 @@
 # Ghép các đặc tả JSON thành DOCX và XLSX.
 import json, glob, sys, os
+
+# Trường của một đối tượng: danh sách (đợt 1-2) hoặc một chuỗi đã nối sẵn (đợt 3 trở đi)
+def fields_of(e):
+    f = e.get('fields', '')
+    return f if isinstance(f, str) else ', '.join(f)
 from docx import Document
 from docx.shared import Pt, RGBColor
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -80,7 +85,7 @@ for i, m in enumerate(mods, 1):
         doc.add_paragraph(f['description'])
         a = doc.add_paragraph(); a.add_run('Tiêu chí nghiệm thu: ').italic = True; a.add_run(f['acceptance'])
     doc.add_heading('Dữ liệu chính', 3)
-    table(['Đối tượng', 'Trường'], [(e['name'], ', '.join(e['fields'])) for e in m['entities']])
+    table(['Đối tượng', 'Trường'], [(e['name'], fields_of(e)) for e in m['entities']])
     doc.add_heading('Quy tắc nghiệp vụ', 3)
     for r in m['rules']: doc.add_paragraph(r, style='List Number')
 
@@ -153,7 +158,7 @@ sheet(ws, ['Mã', 'Tính năng'] + ROLES, role_rows, [9, 36] + [11] * len(ROLES)
 
 ws = wb.create_sheet('Dữ liệu')
 sheet(ws, ['Nhóm', 'Đối tượng', 'Trường'],
-      [(m['module'], e['name'], ', '.join(e['fields'])) for m in mods for e in m['entities']], [26, 28, 100])
+      [(m['module'], e['name'], fields_of(e)) for m in mods for e in m['entities']], [26, 28, 100])
 
 ws = wb.create_sheet('Quy tắc')
 sheet(ws, ['Nhóm', 'STT', 'Quy tắc nghiệp vụ'],

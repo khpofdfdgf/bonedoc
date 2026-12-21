@@ -2,6 +2,7 @@
 
 Nhiều phòng khám trên một nền tảng. Mỗi phòng khám có CSDL SQLite riêng (`data/tenants/<MÃ>/clinic.db`) và khóa dữ liệu riêng.
 Bệnh nhân dùng chung một **app bệnh nhân** (`/app`) cho mọi phòng khám trên nền tảng. Đối tác chẩn đoán hình ảnh có cổng riêng để tải ảnh CT, MRI.
+Nhân viên có **app điện thoại theo vai trò** (`/m`): tiếp tân, bác sĩ, điều dưỡng, kỹ thuật viên, dược sĩ, quản lý.
 
 | Phần | Công nghệ | Thư viện ngoài |
 |---|---|---|
@@ -17,6 +18,7 @@ node server.js
 
 - Phòng khám: http://127.0.0.1:3000 (mã phòng khám + tên đăng nhập + mật khẩu, thêm mã 2FA nếu đã bật).
 - App bệnh nhân: http://127.0.0.1:3000/app (số điện thoại + mã OTP). Khi chưa chạy thật, OTP ở chế độ mô phỏng: mã hiện ngay trên màn hình.
+- App nhân viên trên điện thoại: http://127.0.0.1:3000/m (cùng tài khoản nhân viên; mỗi vai trò một app).
 - Cổng quản trị nền tảng: http://127.0.0.1:3000/platform (tài khoản `sysadmin`).
 - Lần đầu, mật khẩu `sysadmin` nằm trong `data/sysadmin-initial-password.txt`. Đăng nhập, đổi mật khẩu, bật 2FA, rồi xóa tệp đó.
 - Dữ liệu mẫu (chỉ để chạy thử, dừng máy chủ trước): `node scripts/seed-platform-demo.js`. Mật khẩu chung `Demo@12345`.
@@ -43,6 +45,23 @@ Chưa dựng thì trang chủ báo cách dựng.
 
 Thiết kế và hợp đồng giữa các phần: `docs/WAVE3_BRIEF.md`, báo cáo từng nhóm `docs/wave3/*.md`, kế hoạch `docs/KE_HOACH_APP_BENH_NHAN.md`.
 
+## App nhân viên trên điện thoại (`/m`)
+
+| App | Vai trò | Việc chính |
+|---|---|---|
+| Tiếp tân | receptionist | Check-in bằng quét QR lịch hẹn/mã bệnh nhân/CCCD, đăng ký nhanh, hàng chờ gọi số, xác nhận lịch đặt online, liên kết app |
+| Bác sĩ | doctor | Hàng chờ của tôi, xem nhanh lượt khám, mời vào khám, kết quả nguy kịch (xác nhận đã biết), kết quả mới, ảnh CĐHA, tái khám |
+| Điều dưỡng | nurse | Bệnh nhân chờ đo sinh hiệu, nhập sinh hiệu (cảnh báo bất thường), dị ứng, thủ thuật |
+| Kỹ thuật viên | technician | Lấy mẫu (mã vạch Code 128), quét mã mẫu, nhập và duyệt kết quả, tin LIS, danh sách chụp chiếu |
+| Dược sĩ | pharmacist | Đơn chờ phát, phát thuốc (FEFO, thuốc kiểm soát 2 người), kiểm thuốc bằng quét mã vạch hộp thuốc, đóng gói đơn giao |
+| Quản lý | owner, admin, manager | Số liệu hôm nay, mọi việc chờ duyệt gom một chỗ, cảnh báo |
+
+- Cài vào màn hình chính (PWA, phạm vi `/m/`); thông báo đẩy bật ở màn hình Tôi (iPhone: cài app trước). Tin đẩy chỉ có chữ trung tính.
+- Mất mạng: sinh hiệu, nhập kết quả, xác nhận đã biết được lưu mã hóa trên máy và tự gửi khi có mạng (chỉ gửi bằng phiên của đúng người).
+  Check-in, phát thuốc, lấy mẫu, duyệt cần có mạng.
+- Máy quét dùng camera (BarcodeDetector, không có thì bộ giải mã QR/mã vạch viết bằng JS); luôn có ô gõ tay.
+- Thiết kế: `docs/WAVE4_BRIEF.md`, báo cáo từng nhóm `docs/wave4/*.md`, rà soát bảo mật `docs/wave4/REVIEW.md`.
+
 ## Giao diện React (`web/`)
 
 PowerShell chặn `npm.ps1`, nên gõ `npm.cmd` thay cho `npm`.
@@ -62,6 +81,9 @@ npm.cmd run dev         # chạy thử khi sửa: http://127.0.0.1:5173, chuyể
 | `web/src/pages/<khóa>.jsx` | Mỗi mục menu một trang; thư mục con là mã dùng chung của nhóm trang |
 | `web/src/platform/` | Cổng quản trị nền tảng `/platform` |
 | `web/src/patient/` + `web/patient.html` | App bệnh nhân `/app`: màn hình `screens/<khóa>.jsx` (mở bằng `#<khóa>`), thẻ trang chủ `cards/<khóa>.jsx` |
+| `web/src/staff/` + `web/staff.html` | App nhân viên `/m`: app theo vai trò `apps.js`, màn hình `screens/<khóa>.jsx` (tiền tố `tt_`, `bs_`, `dd_`, `ktv_`, `ds_`, `ql_`) |
+| `web/src/ui/scan/` | Máy quét mã bằng camera, bộ giải mã QR/EAN/Code 128, đọc mã GS1 hộp thuốc |
+| `web/src/lib/push.js`, `outbox.js` | Thông báo đẩy (nhân viên, bệnh nhân); hộp thư đi khi mất mạng |
 | `web/public/` | Tệp tĩnh: biểu tượng, tệp kê khai và service worker của app bệnh nhân (cài như ứng dụng) |
 | `web/src/ui/dicom/` | Bộ đọc và trình xem ảnh DICOM (không thư viện) |
 | `web/src/standalone/` + `web/modules/*.html` | Trang công khai: kiosk, theo dõi lượt, TV hàng chờ, đặt lịch online |
@@ -108,6 +130,8 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | Chia sẻ giữa phòng khám | `platform/modules/patient_share.js`, `modules/pa_share.js` | `docs/modules/pa_share.md` |
 | Đối tác chẩn đoán hình ảnh (CT, MRI) | `modules/imaging.js` | `docs/modules/imaging.md` |
 | Zalo OA chatbot | `modules/zalobot.js` | `docs/modules/zalobot.md` |
+| Thông báo đẩy (Web Push, nguồn tin theo vai trò) | `modules/push.js`, `modules/push/`, `platform/modules/patient_push.js` | `docs/modules/push.md` |
+| App điện thoại: điều dưỡng, dược sĩ (mã vạch thuốc), quản lý (việc chờ duyệt) | `modules/m_dd.js`, `modules/m_ds.js`, `modules/m_ql.js` | `docs/modules/m_ds.md`, `docs/modules/m_ql.md` |
 
 ## Biến môi trường khi chạy thật
 
@@ -132,6 +156,9 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `OTP_PROVIDER` | Nhà cung cấp gửi mã OTP giao thuốc (chưa đặt: mô phỏng) |
 | `PATIENT_SESSION_DAYS`, `PATIENT_IDLE_DAYS` | Phiên app bệnh nhân (mặc định 30 ngày, hết khi không dùng 7 ngày) |
 | `PATIENT_OTP_MOCK=1` | Cho phép OTP mô phỏng khi chạy thật (chỉ để thử). Chạy thật phải cấu hình nhà cung cấp SMS/Zalo, nếu không đăng nhập app bị chặn |
+| `PUSH_SUBJECT` | Liên hệ trong khóa VAPID của thông báo đẩy, dạng `mailto:email-that@...` hoặc URL https. Chạy thật phải đặt (Apple/Mozilla có thể từ chối địa chỉ mẫu) |
+| `PUSH_VAPID_PRIVATE` | (Tùy chọn) khóa riêng VAPID, base64url 32 byte. Không đặt thì suy ra cố định từ khóa chủ (đổi khóa chủ thì máy phải bật lại thông báo) |
+| `PUSH_ALLOW_LOCAL=1` | CHỈ cho kiểm thử: nhận máy chủ đẩy giả `http://127.0.0.1`. Không bao giờ đặt khi chạy thật (luôn bị bỏ qua khi `NODE_ENV=production`) |
 
 Bắt buộc đặt máy chủ sau HTTPS (nginx, Caddy, IIS...). Không mở cổng Node trực tiếp ra Internet.
 

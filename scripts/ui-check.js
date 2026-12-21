@@ -13,14 +13,16 @@
 //   --pages a,b           chỉ đưa các trang React này vào bản dựng (WEB_PAGES); trang khác chạy giao diện cũ.
 //                         Không có --keys thì chỉ mở các trang này.
 //   --platform-pages a,b  như --pages cho cổng /platform (WEB_PLATFORM_PAGES)
-//   --entries a,b         chỉ dựng các trang HTML này: index, platform, kiosk, track, tv, booking (WEB_ENTRIES)
+//   --entries a,b         chỉ dựng các trang HTML này: index, platform, patient, staff, kiosk, track, tv, booking (WEB_ENTRIES)
 //   --users a,b | none    tài khoản PK001 (mặc định: bộ phủ mọi vai trò). Dạng PK002:chu_pk2 cho phòng khám khác.
 //   --keys a,b            chỉ mở các mục menu này (mục mà tài khoản không có thì bỏ qua)
 //   --platform            kiểm tra thêm cổng /platform bằng sysadmin;  --platform-keys a,b để giới hạn
 //   --urls /a,/b          mở thêm trang công khai (vd. /modules/queue_tv.html?clinic=PK001)
 //   (máy chủ tạm luôn chạy dữ liệu mẫu chung scripts/ui-seed/*.js trước; --no-seed để bỏ)
-//   --seed a.js,b.js      chạy trước khi mở trình duyệt: module.exports = async (ctx) => { ... return { urls: [...] } }
+//   --seed a.js,b.js      chạy trước khi mở trình duyệt: module.exports = async (ctx) => { ... return { urls: [...], camera: 'tệp.y4m' } }
 //                         ctx = { base, login(user, code?), platformLogin(), pw } ; client = { get, post, put, del } -> { status, data }
+//   --camera tệp.y4m      camera giả cho Chrome: getUserMedia đọc tệp video Y4M/MJPEG (lặp lại), quyền camera tự cho phép.
+//                         Seed trả { camera } cũng được (vd. tạo video có mã QR để thử máy quét).
 //   --out THƯ_MỤC         nơi lưu ảnh + report.json (mặc định $KIROCREW_SCRATCH hoặc thư mục tạm / ui-check-<giờ>)
 //   --width 1366 --height 860 --mobile (thêm lượt 390x844)  --full (ảnh cả trang)  --no-shots
 //   --wait 400            chờ thêm sau khi trang hết tải (ms)   --require-react (trang còn giao diện cũ = lỗi)
@@ -97,7 +99,8 @@ async function main() {
       const dataDir = path.join(out, 'data');
       fs.rmSync(dataDir, { recursive: true, force: true });
       fs.mkdirSync(dataDir, { recursive: true });
-      const env = { ...process.env, DATA_DIR: dataDir, CLINIC_KEY: crypto.randomBytes(32).toString('hex'), NODE_ENV: 'development', WEB_DIST: dist, DEMO_PASSWORD: PW };
+      // PUSH_ALLOW_LOCAL: máy chủ tạm nhận đăng ký đẩy giả http://127.0.0.1 (kịch bản mwp); máy chủ thật không bao giờ bật.
+      const env = { ...process.env, DATA_DIR: dataDir, CLINIC_KEY: crypto.randomBytes(32).toString('hex'), NODE_ENV: 'development', WEB_DIST: dist, DEMO_PASSWORD: PW, PUSH_ALLOW_LOCAL: '1' };
       delete env.HTTPS;
       const s = spawnSync(process.execPath, ['--no-warnings', path.join(ROOT, 'scripts', 'seed-platform-demo.js')], { cwd: ROOT, env, encoding: 'utf8' });
       if (s.status !== 0) { console.error('LỖI TẠO DỮ LIỆU MẪU\n' + s.stdout + s.stderr); process.exitCode = 2; return; }
@@ -116,6 +119,7 @@ async function main() {
 
     // ---- 3. Dữ liệu thêm cho trang (tùy chọn)
     const extraUrls = list(A.urls) || [];
+    let camera = A.camera && A.camera !== true ? path.resolve(A.camera) : null;
     // Dữ liệu mẫu chung (scripts/ui-seed/*.js, chỉ khi tự dựng máy chủ tạm; bỏ bằng --no-seed) rồi --seed của nhóm.
     const seedDir = path.join(ROOT, 'scripts', 'ui-seed');
     const common = !A.base && !A['no-seed'] && fs.existsSync(seedDir) ? fs.readdirSync(seedDir).filter((f) => f.endsWith('.js')).sort().map((f) => path.join(seedDir, f)) : [];
@@ -125,6 +129,7 @@ async function main() {
         const fn = require(path.resolve(file));
         const r = await (typeof fn === 'function' ? fn : fn.default)({ base, pw: PW, log, login: (u, code) => apiClient(base, u, code || 'PK001'), platformLogin: () => apiClient(base, 'sysadmin', null, true) });
         if (r && Array.isArray(r.urls)) extraUrls.push(...r.urls);
+        if (r && r.camera) camera = path.resolve(String(r.camera));   // seed tạo video camera giả (vd. mã QR để thử quét)
         log('Đã chạy seed ' + path.relative(ROOT, file));
       } catch (e) {
         if (own) throw e;
@@ -137,7 +142,10 @@ async function main() {
     if (!chromePath) { console.error('Không tìm thấy Chrome/Edge (đặt CHROME_PATH)'); process.exitCode = 2; return; }
     const prof = fs.mkdtempSync(path.join(out, 'chrome-'));
     const ch = spawn(chromePath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--hide-scrollbars', '--no-first-run',
-      '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--disable-gpu', '--lang=vi-VN', 'about:blank'], { stdio: 'ignore' });
+      '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--disable-gpu', '--lang=vi-VN',
+      // Camera giả: getUserMedia đọc tệp video (Y4M/MJPEG, lặp lại), tự cho phép quyền camera.
+      ...(camera ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + camera] : []),
+      'about:blank'], { stdio: 'ignore' });
     cleanup.push(() => { try { ch.kill(); } catch { /* đã đóng */ } }, () => setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch { /* chrome còn giữ tệp */ } }, 800));
     let dport;
     for (let i = 0; i < 150 && !dport; i++) { await sleep(100); try { dport = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { /* chưa có */ } }

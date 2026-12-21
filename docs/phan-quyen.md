@@ -934,6 +934,28 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | GET | `/api/legal` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 
+### /api/m/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/m/dd/queue` |  |  |  |  | [x] |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/dd/tasks` |  |  |  |  | [x] |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/dd/tasks/:id` |  |  |  |  | [x] |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/dd/visits/:id` |  |  |  |  | [x] |  |  |  |  |  |  |  |  |  |
+| POST | `/api/m/ds/barcodes` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| GET | `/api/m/ds/barcodes/:code` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| POST | `/api/m/ds/barcodes/:id/delete` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/ds/drugs/:id` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| GET | `/api/m/ds/ident` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| GET | `/api/m/ds/queue` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| GET | `/api/m/ds/rx/:id` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| GET | `/api/m/ds/scan-checks` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
+| POST | `/api/m/ds/scan-checks` |  |  |  |  |  |  |  | [x] |  |  |  |  |  |  |
+| GET | `/api/m/ql/alerts` | [x] | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/ql/approvals` | [x] | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/ql/approvals/count` | [x] | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/m/ql/today` | [x] | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+
 ### /api/me/
 
 | Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
@@ -1216,6 +1238,16 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/public/kiosk/ticket` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/reception/display` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/track/:token` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
+
+### /api/push/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| POST | `/api/push/check` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| GET | `/api/push/key` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| POST | `/api/push/subscribe` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| POST | `/api/push/test` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| POST | `/api/push/unsubscribe` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 
 ### /api/reception/
 

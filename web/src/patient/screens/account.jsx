@@ -2,15 +2,21 @@
 // Mục của nhóm khác (sharing, share_requests, access_log) chỉ hiện khi màn hình đó đã có trong bản dựng.
 import screens from 'virtual:patient-screens';
 import { papi, useAct } from '../lib.js';
+import { pauseBeforeLogout } from '../../lib/push.js';
 import { canInstall, installHelp, isStandalone, promptInstall } from '../pwa.js';
 import { Badge, Btn, Item, Screen, Section, ask } from '../ui.jsx';
 import '../lk/lk.css';
+import PushToggle from '../wp/PushToggle.jsx';
 
 export const tab = 'account';
 const has = (k) => Object.prototype.hasOwnProperty.call(screens, k);
 
 export default function Account({ me, profile }) {
-  const [logout, busy] = useAct(async () => { try { await papi('/auth/logout', 'POST', {}, { quiet: true }); } catch { /* đã hết phiên */ } location.hash = '#home'; location.reload(); });
+  const [logout, busy] = useAct(async () => {
+    await pauseBeforeLogout('patient');   // máy dùng chung: tài khoản đã đăng xuất không còn nhận tin đẩy trên máy này
+    try { await papi('/auth/logout', 'POST', {}, { quiet: true }); } catch { /* đã hết phiên */ }
+    location.hash = '#home'; location.reload();
+  });
   const self = (me.profiles || []).find((p) => p.is_self);
   const links = me.links || [];
   const pending = me.pending_link_requests || 0, unread = me.unread_notifications || 0;
@@ -39,6 +45,7 @@ export default function Account({ me, profile }) {
       <Section title="Thông báo và chia sẻ">
         <div className="pa-list">
           <Item icon="bell" title="Hộp thư thông báo" right={unread ? <Badge tone="bad">{unread} mới</Badge> : null} href="#notifications" />
+          <PushToggle realm="patient" />
           {has('sharing') && <Item icon="shield" title="Chia sẻ giữa các phòng khám" sub="Bật/tắt, xem ai đã xem" href="#sharing" />}
           {has('share_requests') && <Item icon="eye" title="Yêu cầu xem hồ sơ" href="#share_requests" />}
           {has('access_log') && <Item icon="clock" title="Ai đã xem hồ sơ của tôi" href="#access_log" />}

@@ -1,0 +1,32 @@
+/* App Quản lý trên điện thoại (nhóm QL): lớp tiền tố ql-. Dùng biến màu của patient.css. */
+.ql-count { margin: 0; }
+.ql-r { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.ql-r b { font-size: 15px; }
+.ql-r small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+.ql-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ql-lb { color: var(--muted); font-size: 13px; font-weight: 600; }
+.ql-n { font-size: 30px; font-weight: 800; line-height: 1.15; color: var(--brand-dark); overflow-wrap: anywhere; }
+.ql-n small { font-size: 14px; font-weight: 600; color: var(--muted); }
+.ql-sub { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+
+.ql-bars { display: flex; align-items: flex-end; gap: 6px; height: 72px; margin-top: 10px; }
+.ql-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; }
+.ql-bar i { display: block; width: 100%; background: var(--brand-soft); border-radius: 4px 4px 0 0; }
+.ql-bar.on i { background: var(--brand); }
+.ql-bar small { font-size: 11px; color: var(--muted); }
+
+.ql-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ql-title { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 800; overflow-wrap: anywhere; }
+.ql-amount { font-size: 26px; font-weight: 800; color: var(--brand-dark); }
+.ql-warn { padding: 12px 14px; border-radius: var(--radius); background: var(--warn-bg); border: 1px solid #f0d68a; color: var(--warn-text); font-weight: 600; }
+.ql-kv { margin: 0; background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 2px 14px; }
+.ql-kvrow { display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
+.ql-kvrow:last-child { border-bottom: 0; }
+.ql-kvrow dt { color: var(--muted); font-size: 14px; }
+.ql-kvrow dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ql-foot .pa-btn { min-height: 48px; }
+.ql-small { font-size: 13px; }
+a.pa-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
+/* staff.css đặt .st-app button { height: auto } làm nút quay lại (.pa-back) thấp ~22 px: trả lại 44 px trong màn hình của nhóm QL. */
+[data-screen^="ql_"] .pa-back { height: 44px; }

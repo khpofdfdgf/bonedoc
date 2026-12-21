@@ -20,7 +20,10 @@ const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUB
 
 const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 30);
 // Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
-const STATIC_ALIAS = { '/platform': '/platform.html', '/app': '/patient.html', '/app/': '/patient.html' };
+// /m: app nhân viên trên điện thoại (theo vai trò: KTV, bác sĩ, điều dưỡng, dược sĩ, tiếp tân, chủ/quản lý).
+const STATIC_ALIAS = { '/platform': '/platform.html', '/app': '/patient.html', '/app/': '/patient.html', '/m/': '/staff.html' };
+// /m -> /m/: phạm vi service worker của app nhân viên là /m/ (phạm vi /m sẽ chứa cả /modules/*, /me... vì phạm vi so theo tiền tố chuỗi).
+const REDIRECT = { '/m': '/m/' };
 const CODE_RE = /^[A-Z0-9]{3,12}$/;
 // Tính năng theo gói. Hóa đơn điện tử có ở MỌI gói: bán dịch vụ phải xuất hóa đơn điện tử theo quy định.
 const DEFAULT_PLANS = [
@@ -455,7 +458,10 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/platform/') || url.pathname.startsWith('/api/patient/')) return platformHandle(req, res, url);
-    if (!url.pathname.startsWith('/api/')) return serveStatic(STATIC_ALIAS[url.pathname] || url.pathname, res, staticDirs, req);
+    if (!url.pathname.startsWith('/api/')) {
+      if (REDIRECT[url.pathname]) { res.writeHead(302, { Location: REDIRECT[url.pathname] + url.search, 'Cache-Control': 'no-store', ...SEC }); return res.end(); }
+      return serveStatic(STATIC_ALIAS[url.pathname] || url.pathname, res, staticDirs, req);
+    }
     const ip = clientIp(req);
     if (unknownRl.count('u:' + ip) >= 30) return json(res, 429, { error: 'Thử quá nhiều lần. Thử lại sau 15 phút.' });
     const code = codeOf(req, url), e = code ? open(code) : null;

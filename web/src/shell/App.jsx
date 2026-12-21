@@ -8,7 +8,8 @@ import Layout from './Layout.jsx';
 
 const q = (code) => (code ? '?clinic=' + encodeURIComponent(code) : '');
 
-export default function App() {
+// Main: khung sau đăng nhập (mặc định Layout của bản máy tính; app nhân viên trên điện thoại /m truyền khung riêng).
+export default function App({ Main = Layout } = {}) {
   const [view, setView] = useState({ name: 'boot' });
   const [me, setMe] = useState(null);
   const loginName = useRef('');
@@ -68,7 +69,7 @@ export default function App() {
 
   let screen;
   if (view.name === 'main' && me) {
-    screen = <Layout me={me} reload={boot} onLogout={logout} onPassword={changePassword} />;
+    screen = <Main me={me} reload={boot} onLogout={logout} onPassword={changePassword} />;
   } else {
     let inner;
     if (view.name === 'boot') inner = <Loading />;

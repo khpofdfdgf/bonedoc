@@ -188,7 +188,7 @@ test('DK: check-in lịch app (cách C): id_checked, liên kết giả lập, k�
   try {
     const c = await s.patient(newPhone(), SELF), tt = await s.staff('PKA', 'tieptan'), d1 = await doc('bacsi'), today = localDate(new Date());
     const sl = await slots(c, 'PKA', d1, today);
-    if (!sl.length) return;   // sát nửa đêm: không còn khung giờ hôm nay
+    if (sl.length < 5) return;   // sát nửa đêm: không còn đủ khung giờ hôm nay (dùng sl[0..4])
     const calls = [], real = s.inClinic('PKA', (sv, db, e) => e.app.ctx.platform.services.patients.links);   // bản thật của nhóm LK (nếu đã có), khôi phục ở cuối
     s.inClinic('PKA', (sv, db, e) => { e.app.ctx.platform.services.patients.links = { fromBooking: (o) => { calls.push(o); return o.patient.dob === '1990-05-01' ? { linked: true, link_id: 7, level: o.idChecked ? 'M1' : 'M0' } : { linked: false, reason: 'dob_mismatch' }; } }; });
     const a = (await book(c, 'PKA', { doctor_id: d1, start_at: sl[0] })).data, aid = s.inClinic('PKA', (sv, db) => db.get('SELECT id FROM appointments WHERE code = ?', a.code).id);
@@ -228,7 +228,7 @@ test('DK: số thứ tự trực tiếp theo hồ sơ đã liên kết, cô lậ
   try {
     const c = await s.patient(newPhone(), SELF), other = await s.patient(newPhone(), { full_name: 'Lê Văn C', dob: '1970-01-01', gender: 'male' });
     const tt = await s.staff('PKA', 'tieptan'), d1 = await doc('bacsi'), today = localDate(new Date()), sl = await slots(c, 'PKA', d1, today);
-    if (!sl.length) return;
+    if (sl.length < 2) return;   // sát nửa đêm: cần 2 khung giờ hôm nay
     const p = await mkPatient(tt), p2 = await mkPatient(tt, { full_name: 'Người Đến Trước' });
     assert.deepEqual((await c.get('/api/patient/queue')).data, { items: [], errors: [] });   // chưa liên kết: không có gì
     // người khác đến trước
@@ -254,7 +254,7 @@ test('DK: số thứ tự trực tiếp theo hồ sơ đã liên kết, cô lậ
     // hồ sơ khác của tài khoản khác: 404
     assert.equal((await other.get(`/api/patient/queue?profile_id=${(await c.me()).self_profile_id}`)).status, 404);
     // lịch của hồ sơ đã liên kết hiện cả lịch đặt ở quầy
-    const cnt = await tt.post('/api/reception/appointments', { patient_id: p.id, doctor_id: d1, start_at: sl[6], reason: 'x' });
+    const cnt = await tt.post('/api/reception/appointments', { patient_id: p.id, doctor_id: d1, start_at: sl[Math.min(6, sl.length - 1)], reason: 'x' });   // buổi tối còn ít khung giờ: lấy khung cuối
     assert.equal(cnt.status, 200, JSON.stringify(cnt.data));
     const mine = (await c.get('/api/patient/appointments')).data.items;
     assert.ok(mine.some(x => x.code === cnt.data.code && x.source === 'staff'));

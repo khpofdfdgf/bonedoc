@@ -60,7 +60,8 @@ const SETUP_2FA_OK = new Set(['/api/me', '/api/auth/logout', '/api/auth/password
 // Phòng khám bị hạn chế do quá hạn thanh toán: tính năng bị khóa (mọi yêu cầu, hoặc chỉ ghi).
 const RESTRICTED_ALL = new Set(['reports']);
 const RESTRICTED_WRITE = new Set(['crm', 'partner_sales', 'api']);
-const DPA_FREE = new Set(['core', 'admin', 'subscription']);
+// push: nhân viên đăng ký/hủy thông báo đẩy trên máy của mình (định danh thiết bị, không phải dữ liệu người bệnh).
+const DPA_FREE = new Set(['core', 'admin', 'subscription', 'push']);
 const AUTH_PATHS = new Set(['/api/auth/login', '/api/auth/login/otp', '/api/auth/logout', '/api/auth/password', '/api/me',
   '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes']);
 
@@ -344,7 +345,7 @@ function serveStatic(p, res, dirs, req) {
     return fs.createReadStream(file).pipe(res);
   }
   // Chưa dựng giao diện (web/dist trống): báo cách dựng thay vì trang 404 trắng.
-  if (p === '/' || p === '/index.html' || p === '/platform.html' || p === '/patient.html') {
+  if (p === '/' || p === '/index.html' || p === '/platform.html' || p === '/patient.html' || p === '/staff.html') {
     res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC });
     return res.end('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Chưa dựng giao diện</title>'
       + '<body style="font-family:system-ui,sans-serif;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">'

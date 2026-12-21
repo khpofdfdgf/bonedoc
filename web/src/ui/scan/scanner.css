@@ -1,0 +1,19 @@
+/* Máy quét mã (Scanner.jsx). Dùng biến màu của bộ giao diện điện thoại (patient.css). Tiền tố qr-. */
+.qr-scanner { display: flex; flex-direction: column; gap: 12px; }
+.qr-view { position: relative; display: none; aspect-ratio: 4 / 3; max-height: 60vh; width: 100%; overflow: hidden; border-radius: var(--radius, 14px); background: #000; }
+.qr-view.on { display: block; }
+.qr-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.qr-frame { position: absolute; inset: 14% 14%; pointer-events: none; }
+.qr-frame i { position: absolute; width: 28px; height: 28px; border: 0 solid #fff; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .6)); }
+.qr-frame i:nth-child(1) { top: 0; left: 0; border-top-width: 4px; border-left-width: 4px; border-top-left-radius: 8px; }
+.qr-frame i:nth-child(2) { top: 0; right: 0; border-top-width: 4px; border-right-width: 4px; border-top-right-radius: 8px; }
+.qr-frame i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 4px; border-left-width: 4px; border-bottom-left-radius: 8px; }
+.qr-frame i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 4px; border-right-width: 4px; border-bottom-right-radius: 8px; }
+.qr-hint { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+.qr-err { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--bad-bg, #fbe0dd); color: var(--bad, #b3261e); font-size: 14px; }
+.qr-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--warn-bg, #fff1c9); color: var(--warn-text, #7a5600); font-size: 14px; }
+.qr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.qr-actions .pa-btn { flex: 1 1 140px; }
+.qr-manual { display: flex; flex-direction: column; gap: 10px; }
+@media (prefers-reduced-motion: no-preference) { .qr-frame i { animation: qr-pulse 1.8s ease-in-out infinite; } }
+@keyframes qr-pulse { 50% { opacity: .55; } }

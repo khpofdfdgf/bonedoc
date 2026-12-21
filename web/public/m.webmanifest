@@ -1,0 +1,20 @@
+{
+  "id": "/m/",
+  "name": "Bonedoc Nhân viên",
+  "short_name": "Nhân viên",
+  "description": "App nhân viên phòng khám trên điện thoại: tiếp tân, bác sĩ, điều dưỡng, kỹ thuật viên, dược sĩ, quản lý",
+  "lang": "vi",
+  "dir": "ltr",
+  "start_url": "/m/",
+  "scope": "/m/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef2f8",
+  "theme_color": "#1f4e8c",
+  "categories": ["medical", "business"],
+  "icons": [
+    { "src": "/m-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/m-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/m-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

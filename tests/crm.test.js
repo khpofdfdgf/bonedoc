@@ -1,4 +1,4 @@
-﻿const test = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert');
 const { start } = require('./helper');
 
@@ -127,6 +127,10 @@ test('crm: nhắc tái khám (tin chăm sóc, không cần marketing consent, kh
 
 test('crm: tin tiếp thị chỉ cho khách đồng ý, cần xác nhận quảng cáo, hủy nhận tin', async () => {
   const t = await start();
+  // Khung giờ quảng cáo 07:00-22:00 (NĐ 91/2020): mở cả ngày trong test này để kết quả không phụ thuộc giờ chạy.
+  // Mỗi tệp test chạy trong tiến trình riêng: sửa bản đệm tham số pháp lý chỉ ảnh hưởng tệp này, khôi phục ở cuối.
+  const L = require('../core/legal').get(), savedMsg = L.messaging;
+  L.messaging = { ...(savedMsg || {}), marketing_window: { from: '00:00', to: '24:00' } };
   try {
     const rec = await t.login('receptionist'), mgr = await t.login('manager');
     const yes = seedPatient(t, { mk: 1, name: 'Có' }), no = seedPatient(t, { mk: 0, name: 'Không' }), yes2 = seedPatient(t, { mk: 1, name: 'Có2' });
@@ -163,7 +167,7 @@ test('crm: tin tiếp thị chỉ cho khách đồng ý, cần xác nhận quả
     t.db.run('UPDATE patients SET marketing_consent = 0 WHERE id = ?', yes2);
     await mgr.post('/api/crm/outbox/dispatch');
     assert.equal(t.db.all('SELECT status FROM crm_outbox WHERE patient_id = ?', yes2).every(r => r.status !== 'sent'), true);
-  } finally { await t.stop(); }
+  } finally { L.messaging = savedMsg; await t.stop(); }
 });
 
 test('crm: sinh nhật chỉ cho khách đồng ý; khung giờ quảng cáo; kênh dự phòng', async () => {

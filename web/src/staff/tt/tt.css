@@ -1,0 +1,23 @@
+/* App Tiếp tân (/m): lớp riêng tiền tố tt- */
+.tt-ticket { text-align: center; padding: 18px 14px; }
+.tt-ticket .tt-no { font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: .03em; color: var(--brand-dark); margin: 4px 0; }
+.tt-ticket .tt-room { font-size: 20px; font-weight: 700; }
+.tt-ticket p { margin: 4px 0 0; }
+.tt-call { text-align: center; }
+.tt-call .tt-no { font-size: 48px; font-weight: 800; color: var(--brand-dark); line-height: 1.1; }
+.tt-who { display: flex; flex-direction: column; gap: 2px; }
+.tt-who .tt-name { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.tt-who .tt-sub { color: var(--muted); }
+.tt-scan { display: flex; flex-direction: column; gap: 10px; }
+.tt-scan .qr-scanner { display: flex; flex-direction: column; gap: 8px; }
+.tt-check { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.tt-check .pa-check { min-height: 44px; }
+.tt-err { color: var(--bad); font-weight: 600; margin: 0; }
+.tt-warn { color: var(--warn-text); font-weight: 600; margin: 0; }
+.tt-count { font-variant-numeric: tabular-nums; }
+.tt-wait-alert { color: var(--bad); font-weight: 700; }
+.tt-qrow .pa-item-t { font-size: 17px; }
+.tt-no-sm { font-weight: 800; color: var(--brand-dark); }
+.tt-dup { display: flex; flex-direction: column; gap: 6px; }
+.tt-actions { display: flex; flex-direction: column; gap: 8px; }
+.tt-actions .pa-btn { min-height: 48px; }

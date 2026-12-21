@@ -1,0 +1,27 @@
+/* App nhân viên trên điện thoại (/m): dùng chung kiểu của app bệnh nhân (patient.css), thêm vài chỗ riêng.
+   Trang này nạp cả base.css (cho màn hình đăng nhập của bản máy tính) nên phải gỡ vài kiểu chung của base.css
+   (main có lề, button cao cố định và đổi nền khi rê chuột) cho các thành phần pa-.
+   Lớp riêng của từng nhóm: tiền tố tt-, bs-, dd-, ktv-, ds-, ql-, qr-, wp- trong tệp CSS của nhóm. */
+body.staff { background: var(--bg); }
+.st-app main.pa-main { display: block; max-width: none; margin: 0; padding: 0 0 calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px) + 16px); }
+.st-app .st-appbar { border-radius: 0; height: auto; min-height: 44px; background: var(--brand); color: #fff; border-bottom: 0; }
+.st-app .st-appbar:hover:not(:disabled) { background: var(--brand-dark); }
+.st-app .st-appbar b { color: #fff; }
+.st-app button { height: auto; }
+/* Nút tròn 44 px của bộ điện thoại (quay lại, đóng): giữ kích thước sau dòng trên; base.css thêm padding cho mọi button */
+.st-app .pa-back, .st-app .pa-x { height: 44px; padding: 0; }
+/* base.css đặt white-space: nowrap cho mọi button: dòng danh sách/thẻ bấm được phải xuống dòng như app bệnh nhân */
+.st-app .pa-item, .st-app .pa-card, .st-app .pa-toggle, .st-app .pa-chip { white-space: normal; }
+/* Nút có chữ dài (vd. "Quét QR lịch hẹn, mã bệnh nhân hoặc CCCD") xuống dòng thay vì tràn ngang màn hình 390 px */
+.st-app .pa-btn { white-space: normal; max-width: 100%; }
+.st-app .pa-btn > span { text-align: center; }
+.st-app .pa-list > .pa-item { border-radius: 0; }
+.st-app .pa-btn.k-primary:hover:not(:disabled) { background: var(--brand-dark); border-color: transparent; }
+.st-app .pa-btn.k-secondary:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border); }
+.st-app .pa-btn.k-ghost:hover:not(:disabled) { background: var(--brand-soft); border-color: transparent; }
+.st-app .pa-btn.k-danger:hover:not(:disabled) { background: #8f1e18; border-color: transparent; }
+.st-app .pa-item.tap:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-soft); }
+.st-app .pa-chip:hover:not(:disabled) { border-color: var(--brand); }
+.st-app .pa-chip.on:hover:not(:disabled) { background: var(--brand-dark); }
+/* Bảng của bản máy tính khi đặt trong màn hình điện thoại: cuộn ngang thay vì tràn */
+.st-app .pa-body table { display: block; overflow-x: auto; max-width: 100%; }

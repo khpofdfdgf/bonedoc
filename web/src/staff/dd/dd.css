@@ -1,0 +1,28 @@
+/* App Điều dưỡng (/m): lớp tiền tố dd- */
+.dd-ident { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 14px; border-radius: 14px; background: var(--brand-soft); border: 1px solid var(--border); }
+.dd-ident-name { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.dd-ident-sub { grid-column: 1; font-size: 15px; font-weight: 600; color: var(--text, #1a2b27); }
+.dd-ident-code { grid-column: 1; font-size: 14px; color: var(--muted); }
+.dd-ident-no { grid-row: 1 / span 3; grid-column: 2; font-size: 30px; font-weight: 800; color: var(--brand-dark); letter-spacing: .02em; text-align: right; }
+.dd-ident-room { display: block; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.dd-allergy { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--bad-bg); color: var(--bad); font-weight: 600; overflow-wrap: anywhere; }
+
+.dd-row-no { min-width: 52px; font-size: 20px; font-weight: 800; color: var(--brand-dark); }
+.dd-item-todo { border-left: 5px solid var(--warn, #d98e04); }
+.dd-item-ok { opacity: .85; }
+.dd-summary { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.dd-summary b { font-size: 15px; }
+
+.dd-vgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dd-vf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dd-vf-label { font-size: 13px; font-weight: 600; color: var(--muted); min-height: 2.6em; line-height: 1.3; display: flex; align-items: flex-end; }
+.dd-vf-unit { font-weight: 500; }
+.dd-num { width: 100%; min-height: 56px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 24px; font-weight: 700; text-align: center; }
+.dd-vf.bad .dd-num { border-color: var(--bad); background: var(--bad-bg); }
+.dd-vf.soft .dd-num { border-color: var(--warn, #d98e04); }
+.dd-vf-hint { font-size: 12px; color: var(--bad); min-height: 14px; }
+.dd-derived { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.dd-warn { padding: 10px 12px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
+.dd-warn ul { margin: 4px 0 0 18px; padding: 0; }
+.dd-ask-list { margin: 8px 0 0 18px; padding: 0; text-align: left; }
+.dd-offline { font-size: 13px; color: var(--muted); }

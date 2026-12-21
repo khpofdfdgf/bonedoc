@@ -3,10 +3,11 @@
 //   npm run dev              -> http://127.0.0.1:5173, chuyển /api sang máy chủ ở 127.0.0.1:3000 (đổi bằng API_TARGET)
 // Biến môi trường (dùng khi kiểm tra riêng một nhóm trang, xem scripts/ui-check.js):
 //   WEB_OUT=<thư mục>           thư mục ra (mặc định web/dist)
-//   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, patient, kiosk, track, tv, booking)
+//   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, patient, staff, kiosk, track, tv, booking)
 //   WEB_PAGES=k1,k2              chỉ đưa các trang src/pages/<k>.jsx này vào gói (trang khác báo "chưa có giao diện")
 //   WEB_PLATFORM_PAGES=k1,k2     như trên cho src/platform/pages
 //   WEB_PATIENT_SCREENS / WEB_PATIENT_CARDS   như trên cho app bệnh nhân (src/patient/screens, src/patient/cards)
+//   WEB_STAFF_SCREENS            như trên cho app nhân viên trên điện thoại (src/staff/screens)
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ const ENTRIES = {
   index: 'index.html',
   platform: 'platform.html',
   patient: 'patient.html',
+  staff: 'staff.html',
   kiosk: 'modules/queue_kiosk.html',
   track: 'modules/queue_track.html',
   tv: 'modules/queue_tv.html',
@@ -78,6 +80,7 @@ function devRoutes() {
       server.middlewares.use((req, _res, next) => {
         alias(req, '/platform', '/platform.html');
         alias(req, '/app', '/patient.html');
+        alias(req, '/m', '/staff.html');
         next();
       });
     },
@@ -96,6 +99,8 @@ export default defineConfig({
     // App bệnh nhân: màn hình src/patient/screens/<khóa>.jsx (#<khóa>), thẻ trang chủ src/patient/cards/<khóa>.jsx
     pageRegistry('virtual:patient-screens', 'src/patient/screens', 'WEB_PATIENT_SCREENS'),
     pageRegistry('virtual:patient-cards', 'src/patient/cards', 'WEB_PATIENT_CARDS'),
+    // App nhân viên trên điện thoại (/m): màn hình src/staff/screens/<khóa>.jsx (#<khóa>)
+    pageRegistry('virtual:staff-screens', 'src/staff/screens', 'WEB_STAFF_SCREENS'),
     devRoutes(),
   ],
   build: {

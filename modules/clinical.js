@@ -736,6 +736,8 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
         order_note: x.order_note ?? null, dx_hint: x.dx_hint ?? null, order_barcode: x.order_code ?? null, ordered_by_name: x.ordered_by_name ?? null, created_at: x.created_at,
         stage, sample_code: x.sample_code ?? null, barcode: x.sample_code ?? null, collected_at: x.collected_at ?? null,
         entered_at: x.entered_at ?? null, approved_at: x.approved_at ?? null, critical: !!x.critical, corrected_count: x.corrected_count ?? 0,
+        // mã người nhập kết quả: giao diện ẩn nút "Duyệt" với chính người đó (máy chủ vẫn chặn tự duyệt bằng 403)
+        entered_by: x.entered_by ?? null,
       };
     }
     function labGet(q, id) {

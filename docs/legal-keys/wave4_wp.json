@@ -1,0 +1,13 @@
+{
+  "_note": "Nhóm WP đợt 4 (cài app, thông báo đẩy, hộp thư đi). Mã KHÔNG đọc khóa pháp lý nào từ config/legal-params.json; các tham số dưới đây hiện là hằng số trong mã hoặc cấu hình nền tảng. Mọi nhận định pháp lý lấy từ báo chí/tóm tắt, CHƯA đối chiếu văn bản gốc: cần luật sư/pháp chế duyệt.",
+  "keys": [
+    { "path": "push.quiet_hours", "default": "22:00-06:30 (giờ Việt Nam)", "used_in": "platform/modules/patient_push.js (đọc pa_config.push_quiet_start / push_quiet_end, không phải legal-params)", "meaning": "Giờ yên tĩnh của tin đẩy app bệnh nhân: hoãn tới hết giờ. Căn cứ: quyền riêng tư, quy định tin nhắn quảng cáo ban đêm (chưa đối chiếu). Tin đẩy của app bệnh nhân là tin chăm sóc, không quảng cáo. Cần pháp chế xác nhận khung giờ." },
+    { "path": "push.staff_urgent_after_hours", "default": "tin khẩn (urgent) luôn gửi; tin không khẩn gộp theo kind trong quiet giây", "used_in": "modules/push.js, modules/push/sources/*.js (mục 6.1 brief)", "meaning": "Bộ luật Lao động 2019 (thời giờ làm việc, quyền ngắt kết nối - chưa đối chiếu): đề xuất cho nhân viên tắt thông báo ngoài giờ; chưa có công tắc theo giờ cho nhân viên, chỉ có bật/tắt." },
+    { "path": "push.outbox_expire_hours", "default": 24, "used_in": "web/src/lib/outbox-core.js EXPIRE_MS", "meaning": "Việc xếp hàng khi mất mạng quá 24 giờ thì không gửi nữa. Thân yêu cầu (có thể chứa dữ liệu sức khỏe như sinh hiệu) lưu mã hóa AES-GCM trên thiết bị nhân viên tới khi gửi được hoặc bị bỏ; cần pháp chế xác nhận thời hạn lưu tối đa trên thiết bị cá nhân (Luật BVDLCN 91/2025/QH15, NĐ 356/2025 - chưa đối chiếu)." },
+    { "path": "push.cross_border_transfer", "default": "chỉ endpoint + nội dung mã hóa đầu cuối, trung tính", "used_in": "modules/push/webpush.js", "meaning": "Dịch vụ đẩy của Google (FCM), Mozilla, Apple, Microsoft ở nước ngoài: chỉ nhận endpoint (định danh thiết bị) và bản mã aes128gcm của tin trung tính (không tên, mã, tuổi, chẩn đoán, kết quả). Luật sư cần xem đây có là chuyển dữ liệu cá nhân ra nước ngoài (hồ sơ đánh giá tác động chuyển dữ liệu) hay không." }
+  ],
+  "env": [
+    { "name": "PUSH_VAPID_PRIVATE", "format": "base64url 32 byte (khóa riêng ECDSA P-256)", "meaning": "Tùy chọn. Không đặt thì khóa VAPID suy ra bằng HKDF-SHA256 từ khóa chủ (CLINIC_KEY): đổi khóa chủ thì mọi đăng ký đẩy cũ mất hiệu lực, thiết bị phải bật lại thông báo." },
+    { "name": "PUSH_SUBJECT", "format": "mailto:email-that@... hoặc https://...", "meaning": "Trường sub của JWT VAPID: chạy thật phải đặt email thật của quản trị (dịch vụ đẩy dùng để liên hệ khi có sự cố). Mặc định mailto:admin@example.invalid." }
+  ]
+}

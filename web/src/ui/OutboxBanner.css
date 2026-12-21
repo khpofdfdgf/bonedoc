@@ -1,0 +1,8 @@
+/* Dải báo hộp thư đi (app nhân viên) */
+.wp-ob { display: flex; flex-direction: column; }
+.wp-ob-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; font-size: 14px; line-height: 1.3; border: 0; border-bottom: 1px solid var(--border-soft, #e2e8f0); width: 100%; text-align: left; font-family: inherit; }
+.wp-ob-row > span { flex: 1; min-width: 0; }
+.wp-ob-row .pa-btn { min-height: 44px; padding: 0 14px; flex: none; }
+.wp-ob-off { background: var(--warn-bg, #fff4d6); color: var(--warn-text, #6b4b00); }
+.wp-ob-wait { background: var(--info-bg, #e6f0ff); color: var(--info, #1f4e8c); }
+.wp-ob-fail { background: var(--bad-bg, #fde8e8); color: var(--bad, #a31515); cursor: pointer; }

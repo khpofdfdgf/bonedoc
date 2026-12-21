@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import screens from 'virtual:patient-screens';
 import { onAuthEvent } from '../lib/api.js';
+import { pauseBeforeLogout } from '../lib/push.js';
 import { ErrorBoundary } from '../ui/Async.jsx';
 import { Toaster } from '../ui/Toaster.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -108,7 +109,11 @@ export default function App() {
   }, []);
   useEffect(() => { reloadMe(); }, [reloadMe]);
   useEffect(() => onAuthEvent((ev) => { if (ev.type === 'login') setMe(false); else if (ev.type === 'onboard') reloadMe(); }), [reloadMe]);
-  const logout = async () => { try { await papi('/auth/logout', 'POST', {}, { quiet: true }); } catch { /* đã hết phiên */ } setMe(false); };
+  const logout = async () => {
+    await pauseBeforeLogout('patient');   // máy dùng chung: tài khoản đã đăng xuất không còn nhận tin đẩy trên máy này
+    try { await papi('/auth/logout', 'POST', {}, { quiet: true }); } catch { /* đã hết phiên */ }
+    setMe(false);
+  };
 
   let body;
   if (me === undefined) body = <Spinner label="Đang mở app..." />;
