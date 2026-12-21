@@ -34,7 +34,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | `delivery.dispatch` | Điều phối giao thuốc: gán người giao, theo dõi, giao lại, hoàn kho | delivery | pharmacist, manager |
 | `delivery.proof_view` | Xem ảnh xác nhận giao hàng (mỗi lần xem ghi nhật ký) | delivery | pharmacist, manager |
 | `finance.refund_done` | Duyệt hoàn tiền dịch vụ đã thực hiện | finance | manager |
-| `hr.adjust.approve` | Duyệt thưởng/phạt và tạm ứng lương | hr | accountant, manager |
+| `hr.adjust.approve` | Duyệt thưởng, trừ thưởng chuyên cần và tạm ứng lương | hr | accountant, manager |
 | `hr.payroll.lock` | Chốt kỳ lương | hr | accountant, manager |
 | `hr.salary.view` | Xem và tính lương | hr | hr, manager, accountant |
 | `pharmacy.audit` | Tra cứu nhật ký thao tác của kho và đối tác | pharmacy | manager, admin |
@@ -102,7 +102,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Xếp ca (`hr_shifts`) | hr |  |  | [x] | [x] | [x] | [x] | [x] |  |  | [x] | [x] | [x] |  |  |
 | Chấm công/Phép (`hr_attendance`) | hr |  |  | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] |  |  |
 | Bảng công (`hr_timesheet`) | hr |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  |  |
-| Thưởng/Phạt/Ứng (`hr_adjust`) | hr |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  |  |
+| Thưởng/Chuyên cần/Ứng (`hr_adjust`) | hr |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  |  |
 | Lương (`hr_payroll`) | hr |  |  | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] |  |  |
 | Báo cáo NS-Lương (`hr_reports`) | hr |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  |  |
 | Tuyển dụng (`hr_recruit`) | hr |  |  | [x] |  |  |  |  |  |  |  | [x] |  |  |  |
@@ -693,6 +693,9 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/hr/attachments/:id` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/attendance` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/hr/attendance` |  |  | [x] |  |  |  |  |  |  |  | [x] |  |  |  |
+| GET | `/api/hr/attendance-cut-rules` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
+| POST | `/api/hr/attendance-cut-rules` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
+| DELETE | `/api/hr/attendance-cut-rules/:id` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
 | POST | `/api/hr/attendance/check` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/hr/attendance/qr` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/candidates` |  |  | [x] |  |  |  |  |  |  |  | [x] |  |  |  |
@@ -835,9 +838,6 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/hr/payslips/:id/print` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/protected` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/mine` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
-| GET | `/api/hr/penalty-rules` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
-| POST | `/api/hr/penalty-rules` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
-| DELETE | `/api/hr/penalty-rules/:id` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
 | GET | `/api/hr/portal` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/hr/portal/profile` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/positions` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |

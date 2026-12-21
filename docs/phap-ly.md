@@ -91,6 +91,7 @@ Cột "Căn cứ": điều khoản nêu theo hiểu biết, [C] = cần đối c
 | Làm thêm giờ: 150%/200%/300%, đêm +30%; ≤40 giờ/tháng, ≤200 giờ/năm (300 giờ ngành đặc thù), ≤12 giờ/ngày gồm giờ thường | BLLĐ 2019 Đ98, Đ107; NĐ 145/2020 [C] | Chặn/cảnh báo vượt giới hạn; lưu sự đồng ý của NLĐ |
 | Phép năm 12 ngày, +1 ngày/5 năm | BLLĐ 2019 Đ113 [C] | Tự tính quyền nghỉ phép theo thâm niên |
 | Hợp đồng lao động bằng văn bản; thời hạn | BLLĐ 2019 Đ14-20 [C] | Lưu loại HĐ, ngày hiệu lực/hết hạn, nhắc ký lại |
+| Không phạt tiền, cắt lương thay kỷ luật; quy chế thưởng công bố công khai | BLLĐ 2019 Đ127, Đ104 [C] | Không có khoản phạt trừ vào lương. Vi phạm (đi trễ...) chỉ giảm thưởng chuyên cần (thành phần `attendance_bonus`), tối đa bằng mức thưởng; không trừ lương theo ngày công, phụ cấp, tiền lương đóng BHXH (`modules/hr/calc.js`). Pháp chế cần xác nhận quy chế thưởng chuyên cần của từng phòng khám |
 | Chứng chỉ hành nghề nhân viên y tế còn hạn | Luật KBCB 2023 | Nhắc hết hạn; chặn phân công nếu hết hạn |
 | Bảo mật dữ liệu nhân sự | Luật BVDLCN | Phân quyền, mã hóa lương/CCCD |
 

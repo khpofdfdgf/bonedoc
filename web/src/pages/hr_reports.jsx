@@ -8,7 +8,7 @@ import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, Muted, Select, Toolbar } from '../ui/index.js';
 import { useHrRoles } from './hr-people/common.jsx';
 
-const MONEY = /gross|net|tax|insurance|cost|revenue|amount|balance|repaid|bhxh|bhyt|bhtn|penalty|advance|labor|base|employee_total|employer_total/;
+const MONEY = /gross|net|tax|insurance|cost|revenue|amount|balance|repaid|bhxh|bhyt|bhtn|attendance_cut|penalty|advance|labor|base|employee_total|employer_total/;
 const GROUPS = [['', 'Mặc định'], ['department', 'Phòng ban'], ['position', 'Chức danh'], ['branch', 'Chi nhánh'], ['employee', 'Nhân viên'], ['category', 'Nhóm dịch vụ (hoa hồng)']];
 const dl = (url, name) => downloadUrl(url, name).catch(() => {});
 

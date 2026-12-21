@@ -126,7 +126,7 @@ module.exports = async ({ B, step, shot, login, sleep }) => {
     return await okToast(/Đã duyệt/);
   });
   await step('hr_adjust: nhân sự lập khoản thưởng cho nhân viên', async () => {
-    must(await open('hr_adjust', "document.querySelectorAll('#adj-form select[name=employee_id] option').length >= 12"), 'không mở được trang thưởng/phạt');
+    must(await open('hr_adjust', "document.querySelectorAll('#adj-form select[name=employee_id] option').length >= 12"), 'không mở được trang thưởng/chuyên cần/ứng');
     await setv('#adj-form select[name=employee_id]', emp['Lễ tân']);
     await setv('#adj-form select[name=kind]', 'bonus');
     await setv('#adj-form input[name=amount]', 500000);
@@ -135,7 +135,7 @@ module.exports = async ({ B, step, shot, login, sleep }) => {
     return must(await okToast(/Đã lập khoản/), 'không lập được khoản');
   });
 
-  // ---- Quản lý: duyệt thưởng/ứng, quy tắc phạt, lương ----
+  // ---- Quản lý: duyệt thưởng/ứng, quy tắc trừ thưởng chuyên cần, lương ----
   await login('quanly_kv1');
   await step('hr_adjust: duyệt thưởng, duyệt và chi tạm ứng', async () => {
     must(await open('hr_adjust', "document.querySelector('[data-act=adj-ok]')"), 'không thấy khoản thưởng chờ duyệt');
@@ -150,7 +150,7 @@ module.exports = async ({ B, step, shot, login, sleep }) => {
     await shot('thuong-phat-ung');
     return true;
   });
-  await step('hr_adjust: thêm quy tắc phạt đi trễ rồi xóa', async () => {
+  await step('hr_adjust: thêm quy tắc trừ thưởng chuyên cần khi đi trễ rồi xóa', async () => {
     await setv('#rule-form input[name=from_min]', 5);
     await setv('#rule-form input[name=amount]', 20000);
     await B.click('#rule-form button[type=submit]');

@@ -153,7 +153,7 @@ export default function HrKpi() {
               <div><Button variant="pri" type="submit" icon="save" busy={busy}>Lưu</Button></div>
             </FormGrid>
           </form>
-          <Muted>Hạng A từ {bonus.data.grades.A} điểm, B từ {bonus.data.grades.B} điểm. Thưởng được tạo ở trạng thái chờ duyệt trong trang Thưởng/Phạt/Ứng.</Muted>
+          <Muted>Hạng A từ {bonus.data.grades.A} điểm, B từ {bonus.data.grades.B} điểm. Thưởng được tạo ở trạng thái chờ duyệt trong trang Thưởng/Chuyên cần/Ứng.</Muted>
         </Card>
       )}
 

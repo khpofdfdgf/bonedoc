@@ -211,8 +211,8 @@
     },
     {
       "id": "NS-15",
-      "name": "Thưởng, phạt và khoản điều chỉnh",
-      "description": "Ghi nhận thưởng (KPI, doanh số, chuyên cần, lễ Tết, tháng 13) và phạt (đi trễ tự động theo quy tắc, vi phạm quy chế, sai sót chuyên môn) với lý do, ngày áp dụng, tệp đính kèm; quy tắc phạt tự động theo số lần/phút đi trễ; khoản khác (truy lĩnh, truy thu, trừ đồ dùng). Quy trình duyệt trước khi đưa vào kỳ lương. Đánh dấu khoản chịu thuế hay không.",
+      "name": "Thưởng, trừ thưởng chuyên cần và khoản điều chỉnh",
+      "description": "Ghi nhận thưởng (KPI, doanh số, chuyên cần, lễ Tết, tháng 13) và khoản trừ thưởng chuyên cần khi vi phạm (đi trễ tự động theo quy tắc, vi phạm quy chế) với lý do, ngày áp dụng; không phạt tiền, không cắt lương (BLLĐ 2019 Điều 127): mức trừ tối đa bằng thưởng chuyên cần của kỳ, không trừ vào lương cơ bản, phụ cấp, tiền lương đóng BHXH. Khoản khác (truy lĩnh, truy thu). Quy trình duyệt trước khi đưa vào kỳ lương. Đánh dấu khoản chịu thuế hay không.",
       "roles": [
         "Trưởng bộ phận",
         "Quản lý nhân sự",
@@ -220,9 +220,9 @@
       ],
       "priority": "Trung bình",
       "phase": 4,
-      "acceptance": "Khoản thưởng/phạt chỉ vào kỳ lương khi đã duyệt; phạt đi trễ tự động tính đúng theo quy tắc cấu hình; có thể thu hồi khoản chưa chốt kỳ; mọi khoản hiển thị rõ trên phiếu lương.",
+      "acceptance": "Khoản thưởng / trừ chuyên cần chỉ vào kỳ lương khi đã duyệt; đi trễ tự trừ thưởng chuyên cần đúng theo quy tắc; mức trừ không vượt thưởng chuyên cần và không làm giảm lương theo ngày công, phụ cấp, BHXH; thu hồi được khoản chưa chốt kỳ; mọi khoản hiển thị rõ trên phiếu lương.",
       "status": "done",
-      "status_note": "Thưởng/phạt chờ duyệt (người duyệt khác người lập, quyền hr.adjust.approve), thu hồi trước khi chốt, phạt đi trễ tự động theo quy tắc, hiện rõ trên phiếu lương."
+      "status_note": "Thưởng / trừ thưởng chuyên cần chờ duyệt (người duyệt khác người lập, quyền hr.adjust.approve), thu hồi trước khi chốt, đi trễ tự trừ thưởng chuyên cần theo quy tắc, trừ tối đa bằng mức thưởng (phần vượt có cảnh báo, không trừ lương), hiện rõ trên phiếu lương. Bỏ phạt tiền theo Điều 127 BLLĐ 2019."
     },
     {
       "id": "NS-16",
@@ -1115,7 +1115,7 @@
     "Bảng công và kỳ lương đã khóa không cho sửa; sai sót xử lý bằng khoản truy lĩnh/truy thu ở kỳ sau hoặc mở khóa bởi người có quyền kèm nhật ký.",
     "Phép năm mặc định 12 ngày, cộng thêm 1 ngày cho mỗi 5 năm thâm niên (cấu hình); phép tồn chuyển sang năm sau có hạn sử dụng cấu hình; nghỉ vượt quỹ phép chuyển thành nghỉ không lương nếu được duyệt.",
     "Tăng ca chỉ được tính khi có đề nghị đã duyệt; hệ số mặc định 150% ngày thường, 200% ngày nghỉ hàng tuần, 300% ngày lễ (chưa tính lương ngày lễ); làm đêm cộng thêm theo quy định; tổng tăng ca không quá 40 giờ/tháng và 300 giờ/năm trừ trường hợp cấu hình được phép.",
-    "Lương thực lĩnh = tổng thu nhập (lương theo ngày công + phụ cấp + hoa hồng + tăng ca + thưởng) - phạt - BHXH/BHYT/BHTN phần người lao động - thuế TNCN - khấu trừ tạm ứng; thực lĩnh không được âm, nếu âm thì cảnh báo và chuyển phần còn thiếu sang kỳ sau theo xác nhận.",
+    "Lương thực lĩnh = tổng thu nhập (lương theo ngày công + phụ cấp + hoa hồng + tăng ca + thưởng + thưởng chuyên cần sau khi trừ vi phạm) - BHXH/BHYT/BHTN phần người lao động - thuế TNCN - khấu trừ tạm ứng (không có khoản phạt tiền); thực lĩnh không được âm, nếu âm thì cảnh báo và chuyển phần còn thiếu sang kỳ sau theo xác nhận.",
     "Lương theo ngày công = lương cơ bản / ngày công chuẩn của kỳ x ngày công thực tế (gồm nghỉ lễ, nghỉ phép có lương); lương thay đổi giữa kỳ tính theo tỷ lệ ngày của từng mức.",
     "Hoa hồng chỉ tính trên hóa đơn đã thanh toán; hóa đơn hoàn tiền/hủy dịch vụ trong hoặc sau kỳ phải trừ ngược hoa hồng tương ứng ở kỳ hiện hành; mỗi khoản hoa hồng truy vết được đến hóa đơn và ca khám gốc.",
     "Một dịch vụ có thể chia hoa hồng cho nhiều người; tổng tỷ lệ chia không vượt 100% giá trị cơ sở tính hoa hồng.",

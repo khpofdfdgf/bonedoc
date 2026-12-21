@@ -1,18 +1,20 @@
-// Lương: thành phần lương, hoa hồng, thưởng/phạt, tạm ứng, bảo hiểm, quyết toán thuế năm (NS-13 đến NS-18).
+// Lương: thành phần lương, hoa hồng, thưởng / trừ thưởng chuyên cần, tạm ứng, bảo hiểm, quyết toán thuế năm (NS-13 đến NS-18).
+// Không có khoản "phạt tiền" trừ vào lương (BLLĐ 2019 Điều 127): vi phạm chỉ làm giảm thưởng chuyên cần (thành phần kind = 'attendance_bonus').
 const calc = require('./calc');
 const APPROVE = ['perm:hr.adjust.approve'];
+const COMPONENT_KINDS = ['earning', 'deduction', 'attendance_bonus'];   // cộng thêm | khấu trừ sau thuế | thưởng chuyên cần (giảm khi vi phạm)
 
 module.exports = {
   migrate(db) {
     db.exec(`
     CREATE TABLE IF NOT EXISTS hr_pay_components(
-      id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'earning',   -- earning (cộng) | deduction (trừ sau thuế)
+      id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'earning',   -- earning (cộng) | deduction (trừ sau thuế) | attendance_bonus (thưởng chuyên cần)
       taxable INTEGER DEFAULT 1, tax_exempt_max INTEGER, active INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS hr_emp_components(
       id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES hr_employees(id), component_id INTEGER NOT NULL REFERENCES hr_pay_components(id),
       amount INTEGER NOT NULL, from_date TEXT NOT NULL, to_date TEXT, note TEXT, by_user INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS hr_penalty_rules(
-      id INTEGER PRIMARY KEY, name TEXT NOT NULL, from_min INTEGER NOT NULL, to_min INTEGER, amount INTEGER NOT NULL, active INTEGER DEFAULT 1);   -- phạt đi trễ theo số phút trễ mỗi lần
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, from_min INTEGER NOT NULL, to_min INTEGER, amount INTEGER NOT NULL, active INTEGER DEFAULT 1);   -- mức trừ THƯỞNG CHUYÊN CẦN mỗi lần đi trễ (không phải phạt tiền)
     CREATE TABLE IF NOT EXISTS hr_advances(
       id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES hr_employees(id), amount INTEGER NOT NULL, installments INTEGER DEFAULT 1, reason TEXT,
       status TEXT DEFAULT 'pending',   -- pending | approved | rejected | paid | cancelled
@@ -28,6 +30,8 @@ module.exports = {
     addCol('hr_commission_rules', 'fixed_amount', 'INTEGER');
     addCol('hr_commission_rules', 'tiers_json', 'TEXT');
     for (const [c, d] of [['decided_by', 'INTEGER'], ['decided_at', 'TEXT'], ['decision_note', 'TEXT'], ['revoked_by', 'INTEGER'], ['revoked_at', 'TEXT'], ['revoke_reason', 'TEXT']]) addCol('hr_adjustments', c, d);
+    // Bỏ "phạt tiền": khoản phạt cũ chưa chốt kỳ thành khoản trừ thưởng chuyên cần (phiếu lương đã chốt giữ nguyên lịch sử).
+    db.run("UPDATE hr_adjustments SET kind = 'attendance_cut' WHERE kind = 'penalty'");
   },
 
   routes(r, ctx, H) {
@@ -43,7 +47,7 @@ module.exports = {
       const b = q.body; if (!String(b.name || '').trim()) fail(400, 'Thiếu tên thành phần');
       const code = String(b.code || b.name).trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 30);
       if (db.get('SELECT 1 FROM hr_pay_components WHERE code = ?', code)) fail(409, 'Mã thành phần đã tồn tại');
-      if (!['earning', 'deduction'].includes(b.kind || 'earning')) fail(400, 'Loại phải là earning hoặc deduction');
+      if (!COMPONENT_KINDS.includes(b.kind || 'earning')) fail(400, 'Loại phải là earning, deduction hoặc attendance_bonus');
       const { id } = db.run('INSERT INTO hr_pay_components(code, name, kind, taxable, tax_exempt_max) VALUES (?,?,?,?,?)', code, b.name.trim(), b.kind || 'earning', b.taxable === false ? 0 : 1, b.tax_exempt_max ?? null);
       q.audit('create', 'hr_pay_component', id); return { id, code };
     });
@@ -162,15 +166,25 @@ module.exports = {
       return { month: p.month, commission: d.commission, lines: d.commission_lines || [] };
     });
 
-    // ================= NS-15 Thưởng, phạt, điều chỉnh (có duyệt) =================
+    // ================= NS-15 Thưởng, trừ thưởng chuyên cần, điều chỉnh (có duyệt) =================
+    // Nhân viên có thưởng chuyên cần (thành phần attendance_bonus, mức > 0) hiệu lực trong tháng không.
+    const hasAttendanceBonus = (empId, month) => {
+      const from = month + '-01', to = addDays(addMonths(from, 1), -1);
+      return !!db.get(`SELECT 1 FROM hr_emp_components ec JOIN hr_pay_components pc ON pc.id = ec.component_id
+        WHERE ec.employee_id = ? AND pc.kind = 'attendance_bonus' AND pc.active = 1 AND ec.amount > 0 AND ec.from_date <= ? AND (ec.to_date IS NULL OR ec.to_date >= ?)`, empId, to, from);
+    };
     r.post('/api/hr/adjustments', PAY, (q) => {
-      const b = q.body, e = empOf(Number(b.employee_id));
-      if (!['bonus', 'penalty', 'advance'].includes(b.kind)) fail(400, 'Loại khoản không hợp lệ');
+      const b = { ...q.body }, e = empOf(Number(b.employee_id));
+      if (b.kind === 'penalty') b.kind = 'attendance_cut';   // tên cũ: không còn phạt tiền, chỉ trừ thưởng chuyên cần
+      if (!['bonus', 'attendance_cut', 'advance'].includes(b.kind)) fail(400, 'Loại khoản không hợp lệ (bonus, attendance_cut, advance)');
       if (!/^\d{4}-\d{2}$/.test(b.month || '')) fail(400, 'Tháng không hợp lệ (YYYY-MM)');
       if (!Number.isInteger(b.amount) || b.amount <= 0) fail(400, 'Số tiền phải là số nguyên dương');
       if (!b.reason) fail(400, 'Cần ghi lý do');
       const per = periodOfMonth(b.month);
       if (per?.status === 'locked') fail(409, 'Kỳ lương đã khóa; hãy ghi vào kỳ sau (truy lĩnh/truy thu)');
+      if (b.kind === 'attendance_cut' && !hasAttendanceBonus(e.id, b.month)) {
+        fail(409, 'Nhân viên không có thưởng chuyên cần trong tháng này nên không trừ được. Không phạt tiền, không trừ vào lương, phụ cấp, BHXH (Bộ luật Lao động 2019, Điều 127).', { field: 'kind' });
+      }
       const { id } = db.run(`INSERT INTO hr_adjustments(employee_id, month, kind, amount, reason, status, created_by) VALUES (?,?,?,?,?,'pending',?)`, e.id, b.month, b.kind, b.amount, b.reason, q.user.id);
       q.audit('create', 'hr_adjustment', id, { employee_id: e.id, kind: b.kind, amount: b.amount }); return { id, status: 'pending' };
     });
@@ -198,16 +212,16 @@ module.exports = {
       db.run(`UPDATE hr_adjustments SET status = 'revoked', revoked_by = ?, revoked_at = CURRENT_TIMESTAMP, revoke_reason = ? WHERE id = ?`, q.user.id, q.body.reason, a.id);
       q.audit('revoke', 'hr_adjustment', a.id, { reason: q.body.reason }); return { ok: true };
     });
-    // Phạt đi trễ theo quy tắc: bậc theo số phút trễ của mỗi lần.
-    r.get('/api/hr/penalty-rules', PAY, () => db.all('SELECT * FROM hr_penalty_rules WHERE active = 1 ORDER BY from_min'));
-    r.post('/api/hr/penalty-rules', PAY, (q) => {
+    // Quy tắc trừ thưởng chuyên cần khi đi trễ: bậc theo số phút trễ của mỗi lần (bảng hr_penalty_rules giữ tên cũ).
+    r.get('/api/hr/attendance-cut-rules', PAY, () => db.all('SELECT * FROM hr_penalty_rules WHERE active = 1 ORDER BY from_min'));
+    r.post('/api/hr/attendance-cut-rules', PAY, (q) => {
       const b = q.body, from = Number(b.from_min), to = b.to_min == null || b.to_min === '' ? null : Number(b.to_min), amount = Number(b.amount);
-      if (!(from >= 0) || (to != null && !(to >= from)) || !Number.isInteger(amount) || amount <= 0) fail(400, 'Cần from_min >= 0, to_min >= from_min (hoặc trống) và số tiền nguyên dương');
+      if (!(from >= 0) || (to != null && !(to >= from)) || !Number.isInteger(amount) || amount <= 0) fail(400, 'Cần from_min >= 0, to_min >= from_min (hoặc trống) và mức trừ nguyên dương');
       const { id } = db.run('INSERT INTO hr_penalty_rules(name, from_min, to_min, amount) VALUES (?,?,?,?)', b.name || `Trễ từ ${from} phút`, from, to, amount);
-      q.audit('create', 'hr_penalty_rule', id, b); return { id };
+      q.audit('create', 'hr_attendance_cut_rule', id, b); return { id };
     });
-    r.del('/api/hr/penalty-rules/:id', PAY, (q) => { db.run('UPDATE hr_penalty_rules SET active = 0 WHERE id = ?', Number(q.params.id)); q.audit('deactivate', 'hr_penalty_rule', q.params.id); return { ok: true }; });
-    const autoPenalties = (e, p) => {
+    r.del('/api/hr/attendance-cut-rules/:id', PAY, (q) => { db.run('UPDATE hr_penalty_rules SET active = 0 WHERE id = ?', Number(q.params.id)); q.audit('deactivate', 'hr_attendance_cut_rule', q.params.id); return { ok: true }; });
+    const autoCuts = (e, p) => {
       const rules = db.all('SELECT * FROM hr_penalty_rules WHERE active = 1 ORDER BY from_min');
       if (!rules.length) return [];
       const out = [];
@@ -299,7 +313,7 @@ module.exports = {
       const otb = calc.overtimeBreakdown(sal.base, p.standard_days, paidOt.map(o => ({ hours: o.hours, day_type: o.day_type, night: !!o.night })), legal);
       const flat = c.type === 'service' || (c.type !== 'indefinite' && c.end_date && c.end_date < addMonths(c.start_date, 3));
       const deps = db.get(`SELECT COUNT(*) n FROM hr_dependants WHERE employee_id = ? AND from_month <= ? AND (to_month IS NULL OR to_month >= ?)`, e.id, p.month, p.month).n;
-      const comps = componentLines(e, p), pen = autoPenalties(e, p), adv = advanceLines(e, p);
+      const comps = componentLines(e, p), cuts = autoCuts(e, p), adv = advanceLines(e, p);
       const ship = H.shipperAllowance(e, p, legal);   // phụ cấp giao hàng theo số đơn giao thành công trong kỳ (null nếu không có)
       const workDays = Math.min(attendance + paidLeave, p.standard_days);
       if (!attendance && !paidLeave) warnings.push('Không có ngày công');
@@ -307,16 +321,21 @@ module.exports = {
       if (adv.some(a => a.final)) warnings.push('Lương cuối kỳ: khấu trừ hết nợ tạm ứng còn lại');
       if (ship && ship.orders && !ship.configured) warnings.push(`Có ${ship.orders} đơn giao thành công nhưng chưa cấu hình mức phụ cấp giao hàng`);
       const earn = comps.filter(x => x.kind === 'earning'), ded = comps.filter(x => x.kind === 'deduction');
+      // Thưởng chuyên cần và các mức trừ (khoản trừ đã duyệt + đi trễ theo quy tắc); trừ tối đa bằng mức thưởng (calcPayslip).
+      const attendanceBonus = comps.filter(x => x.kind === 'attendance_bonus').reduce((s, x) => s + x.amount, 0);
+      const attendanceCut = adj('attendance_cut') + cuts.reduce((s, x) => s + x.amount, 0);
+      if (attendanceCut > attendanceBonus) warnings.push(attendanceBonus
+        ? `Mức trừ chuyên cần ${money(attendanceCut)} vượt thưởng chuyên cần ${money(attendanceBonus)}: chỉ trừ hết thưởng chuyên cần, không trừ vào lương`
+        : `Có vi phạm (${money(attendanceCut)}) nhưng nhân viên không có thưởng chuyên cần: không trừ vào lương`);
       return { contract: c, warnings, commissionBase: comm.base,
-        extra: { delivery: ship, adjustments: adjRows, commission_lines: comm.lines, components: comps, penalty_auto: pen, advance_lines: adv, salary_segments: sal.segments, base_salary: sal.base, night_extra_pay: otb.nightExtra,
+        extra: { delivery: ship, adjustments: adjRows, commission_lines: comm.lines, components: comps, attendance_cut_auto: cuts, advance_lines: adv, salary_segments: sal.segments, base_salary: sal.base, night_extra_pay: otb.nightExtra,
           overtime: paidOt.map(o => ({ hours: o.hours, day_type: o.day_type, night: !!o.night })), overtime_comp_hours: otRows.filter(o => o.settle === 'comp').reduce((s, o) => s + o.hours, 0) },
         inp: { baseSalary: sal.base, insuranceSalary: sal.ins, workDays, standardDays: p.standard_days,
           allowances: [...JSON.parse(c.allowances_json || '[]').map(a => ({ name: a.name, amount: a.amount, taxable: a.taxable, taxExemptMax: a.tax_exempt_max })),
             ...earn.map(x => ({ name: x.name, amount: x.amount, taxable: x.taxable, taxExemptMax: x.taxExemptMax })),
             ...(ship && ship.amount ? [{ name: ship.label, amount: ship.amount, taxable: true }] : [])],
           overtimePay: otb.total, overtimeExempt: otb.exempt,   // phần miễn thuế = chênh lệch so với lương giờ thường [C: kế toán xác nhận]
-          commission: comm.total, bonus: adj('bonus'),
-          penalty: adj('penalty') + pen.reduce((s, x) => s + x.amount, 0),
+          commission: comm.total, bonus: adj('bonus'), attendanceBonus, attendanceCut,
           advance: adj('advance') + adv.reduce((s, x) => s + x.amount, 0), otherDeductions: ded.reduce((s, x) => s + x.amount, 0), dependants: deps,
           region: e.region || 'I', resident: e.resident !== 0, insured: c.type !== 'probation' && c.type !== 'service', flatTax: flat, periodDate: p.to_date } };
     };

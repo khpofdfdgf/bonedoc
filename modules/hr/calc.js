@@ -173,10 +173,13 @@ function annualSettlement(months, year, legal) {
 
 // Tính một phiếu lương.
 // inp: { baseSalary, insuranceSalary?, workDays, standardDays, allowances: [{name, amount, taxable?=true, taxExemptMax?}],
-//        overtimePay?, overtimeExempt?, otherDeductions? (khấu trừ khác sau thuế) (phần tiền làm thêm được miễn thuế), commission?, bonus?, penalty?, advance?, dependants?,
+//        overtimePay?, overtimeExempt?, otherDeductions? (khấu trừ khác sau thuế) (phần tiền làm thêm được miễn thuế), commission?, bonus?,
+//        attendanceBonus? (thưởng chuyên cần đầy đủ của kỳ), attendanceCut? (tổng mức trừ chuyên cần do vi phạm), advance?, dependants?,
 //        region?='I', insured?=true, resident?=true (false: không cư trú, thuế non_resident_rate trên toàn bộ thu nhập chịu thuế),
 //        flatTax?=false (HĐ dưới 3 tháng/cộng tác viên: khấu trừ cố định), periodDate }
 // Mọi tham số BH/thuế được chọn theo inp.periodDate.
+// KHÔNG PHẠT TIỀN, CẮT LƯƠNG (BLLĐ 2019 Điều 127): vi phạm (đi trễ...) chỉ làm giảm thưởng chuyên cần, tối đa bằng mức thưởng chuyên cần;
+// không bao giờ trừ vào lương theo ngày công, phụ cấp, tiền lương đóng BHXH. inp.penalty (tên cũ) được coi là mức trừ chuyên cần.
 function calcPayslip(inp, legal) {
   const std = num(inp.standardDays) || 1;
   const workDays = Math.min(num(inp.workDays), std);
@@ -190,7 +193,12 @@ function calcPayslip(inp, legal) {
   const ot = num(inp.overtimePay), comm = num(inp.commission), bonus = num(inp.bonus);
   const otExempt = Math.min(Math.max(0, num(inp.overtimeExempt)), ot);
   const exemptTotal = allowances.reduce((s, a) => s + a.exempt, 0) + otExempt;
-  const gross = salaryByDays + allowanceTotal + ot + comm + bonus;
+  // Thưởng chuyên cần: trừ do vi phạm chỉ đến hết mức thưởng, phần vượt bỏ qua (không trừ vào lương).
+  const attendanceBonus = Math.max(0, num(inp.attendanceBonus));
+  const attendanceCutRequested = Math.max(0, num(inp.attendanceCut)) + Math.max(0, num(inp.penalty));
+  const attendanceCut = Math.min(attendanceCutRequested, attendanceBonus);
+  const attendancePaid = attendanceBonus - attendanceCut;
+  const gross = salaryByDays + allowanceTotal + ot + comm + bonus + attendancePaid;
 
   const insured = inp.insured !== false;
   const ins = insured ? insurance(num(inp.insuranceSalary ?? inp.baseSalary), legal, inp.region || 'I', inp.periodDate)
@@ -213,9 +221,12 @@ function calcPayslip(inp, legal) {
     taxableIncome = Math.max(0, incomeBeforeDeduction - ins.employee.total - deductions);
     tax = progressiveTax(taxableIncome, pit.brackets);
   }
-  const penalty = num(inp.penalty), advance = num(inp.advance), otherDeductions = num(inp.otherDeductions);
-  const net = gross - ins.employee.total - tax - penalty - advance - otherDeductions;
-  return { salaryByDays, allowances, gross, overtimePay: ot, overtimeExempt: otExempt, commission: comm, bonus, penalty, advance, otherDeductions,
+  const advance = num(inp.advance), otherDeductions = num(inp.otherDeductions);
+  const net = gross - ins.employee.total - tax - advance - otherDeductions;
+  return { salaryByDays, allowances, gross, overtimePay: ot, overtimeExempt: otExempt, commission: comm, bonus,
+    attendanceBonus, attendanceCut, attendanceCutRequested, attendanceCutUnapplied: attendanceCutRequested - attendanceCut, attendancePaid,
+    penalty: 0,   // không còn khoản phạt trừ vào lương; giữ trường cho phiếu cũ và báo cáo
+    advance, otherDeductions,
     insurance: ins, taxExempt: exemptTotal, familyDeduction: deductions, taxableIncome, tax, taxMethod: method,
     net, negative: net < 0 };
 }

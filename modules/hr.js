@@ -44,7 +44,7 @@ module.exports = {
     { key: 'hr_shifts', label: 'Xếp ca', roles: SHIFT_VIEW, icon: 'calendar-clock', group: 'hr', order: 40 },
     { key: 'hr_attendance', label: 'Chấm công/Phép', roles: SELF, icon: 'timer', group: 'hr', order: 50 },
     { key: 'hr_timesheet', label: 'Bảng công', roles: VIEW, icon: 'table', group: 'hr', order: 60 },
-    { key: 'hr_adjust', label: 'Thưởng/Phạt/Ứng', roles: VIEW, icon: 'coins', group: 'hr', order: 70 },
+    { key: 'hr_adjust', label: 'Thưởng/Chuyên cần/Ứng', roles: VIEW, icon: 'coins', group: 'hr', order: 70 },
     { key: 'hr_payroll', label: 'Lương', roles: SELF, icon: 'banknote', group: 'hr', order: 80 },
     { key: 'hr_reports', label: 'Báo cáo NS-Lương', roles: VIEW, icon: 'chart', group: 'hr', order: 90 },
     { key: 'hr_recruit', label: 'Tuyển dụng', roles: HR, icon: 'user-plus', group: 'hr', order: 100 },
@@ -53,7 +53,7 @@ module.exports = {
     { key: 'hr_kpi', label: 'KPI', roles: SELF, icon: 'percent', group: 'hr', order: 130 },
   ],
   permissions: { 'hr.salary.view': { label: 'Xem và tính lương', roles: ['hr', 'manager', 'accountant'] }, 'hr.payroll.lock': { label: 'Chốt kỳ lương', roles: ['accountant', 'manager'] },
-    'hr.adjust.approve': { label: 'Duyệt thưởng/phạt và tạm ứng lương', roles: ['accountant', 'manager'] } },
+    'hr.adjust.approve': { label: 'Duyệt thưởng, trừ thưởng chuyên cần và tạm ứng lương', roles: ['accountant', 'manager'] } },
 
   migrate(db) {
     db.exec(`
@@ -103,7 +103,7 @@ module.exports = {
       created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS hr_adjustments(
       id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES hr_employees(id), month TEXT NOT NULL,   -- YYYY-MM
-      kind TEXT NOT NULL,                  -- bonus | penalty | advance
+      kind TEXT NOT NULL,                  -- bonus | attendance_cut (trừ thưởng chuyên cần; trước đây 'penalty') | advance
       amount INTEGER NOT NULL, reason TEXT NOT NULL, status TEXT DEFAULT 'approved', created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS hr_commission_rules(
       id INTEGER PRIMARY KEY, name TEXT, category TEXT, rate REAL NOT NULL, effective_from TEXT DEFAULT '0000-00-00', active INTEGER DEFAULT 1);
@@ -132,7 +132,7 @@ module.exports = {
     // Phạm vi khu vực (phần 'staff'): `cur` = yêu cầu đang xử lý (handler đồng bộ, mỗi phòng khám một bản routes()).
     // Danh sách trả về được lọc theo nhân viên/chi nhánh trong phạm vi; mở một nhân viên (empOf) ngoài phạm vi trả 403.
     let cur = null;
-    const SKIP_SCOPE = /^\/api\/hr\/(legal-missing|holidays|shift-defs|departments|positions|penalty-rules|pay-components|commission-rules|ship-rates|org$)/;
+    const SKIP_SCOPE = /^\/api\/hr\/(legal-missing|holidays|shift-defs|departments|positions|attendance-cut-rules|pay-components|commission-rules|ship-rates|org$)/;
     const empBranch = new Map();   // cache ngắn trong một yêu cầu
     const bOfEmp = (id) => { if (!empBranch.has(id)) empBranch.set(id, db.get('SELECT branch_id FROM hr_employees WHERE id = ?', id)?.branch_id ?? 1); return empBranch.get(id); };
     const scopeRows = (q, rows) => rows.filter(x => {
@@ -670,9 +670,9 @@ module.exports = {
       const html = `<!doctype html><html lang="vi"><meta charset="utf-8"><title>Phiếu lương ${esc(d.month)} - ${esc(d.employee.name)}</title>
 <style>body{font-family:Arial,sans-serif;max-width:720px;margin:20px auto;color:#111}h2{text-align:center;margin:0 0 4px}.sub{text-align:center;color:#555;margin:0 0 12px}
 table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ccc;padding:5px 6px;text-align:left}td.n{text-align:right;white-space:nowrap}
-tr.sec th{background:#eee}tr.tot td{font-weight:bold;border-top:2px solid #333}tr.net td{font-weight:bold;font-size:1.15em;background:#f4f4f4}
+tr.sec th{background:#eee}tr.tot td{font-weight:bold;border-top:2px solid #333}tr.net td{font-weight:bold;font-size:1.15em;background:#f4f4f4}tr.sub td{color:#555;font-size:.92em;padding-left:18px}
 .info td{border:0;padding:2px 6px}.sig{display:flex;justify-content:space-between;margin-top:40px;text-align:center}.warn{color:#a40}@media print{.noprint{display:none}}</style>
-<p class="noprint"><button onclick="print()">In phiếu lương</button></p>
+<p class="noprint">Nhấn Ctrl+P (hoặc menu In của trình duyệt) để in phiếu lương.</p>
 <h2>PHIẾU LƯƠNG THÁNG ${esc(d.month)}</h2><p class="sub">Hợp đồng ${esc(d.contract_number || '')} (${esc(d.contract_type)})${s.pstatus !== 'locked' ? ' - BẢN NHÁP' : ''}</p>
 <table class="info"><tr><td>Nhân viên: <b>${esc(d.employee.name)}</b> (${esc(d.employee.code)})</td><td>Chức danh: ${esc(d.employee.position)}</td></tr>
 <tr><td>Phòng ban: ${esc(d.employee.department || '')}</td><td>Tài khoản: ${esc(d.employee.bank_name || '')} ${esc(d.employee.bank_account || '')}</td></tr></table>
@@ -682,17 +682,21 @@ ${d.allowances.map(a => row('Phụ cấp: ' + a.name, a.amount)).join('')}
 ${d.overtimePay ? row('Làm thêm giờ (' + (d.overtime || []).reduce((t, o) => t + o.hours, 0) + ' giờ' + (d.night_extra_pay ? '; gồm phụ cấp ban đêm ' + money(d.night_extra_pay) : '') + ')', d.overtimePay) : ''}
 ${d.commission ? row('Hoa hồng (' + (d.commission_lines || []).length + ' dòng, doanh thu tính ' + money(d.commission_base) + ')', d.commission) : ''}
 ${adjOf('bonus').map(x => row('Thưởng: ' + x.reason, x.amount)).join('')}
+${d.attendanceBonus || d.attendanceCutRequested ? row('Thưởng chuyên cần (mức ' + money(d.attendanceBonus || 0) + (d.attendanceCut ? ', đã trừ ' + money(d.attendanceCut) : '') + ')', d.attendancePaid || 0) : ''}
+${adjOf('attendance_cut').map(x => row('· Trừ chuyên cần: ' + x.reason, -x.amount, 'sub')).join('')}
+${(d.attendance_cut_auto || []).map(x => row(`· Trừ chuyên cần: đi trễ ${x.date} (${x.late_min} phút)`, -x.amount, 'sub')).join('')}
+${d.attendanceCutUnapplied ? row('· Phần vượt mức thưởng chuyên cần: không trừ vào lương', d.attendanceCutUnapplied, 'sub') : ''}
 ${row('TỔNG THU NHẬP', d.gross, 'tot')}
 ${sec('B. KHẤU TRỪ')}
 ${row('BHXH (người lao động)', ins.bhxh ?? 0)}${row('BHYT (người lao động)', ins.bhyt ?? 0)}${row('BHTN (người lao động)', ins.bhtn ?? 0)}
 ${row('Thuế TNCN (' + ({ progressive: 'biểu lũy tiến', flat: 'khấu trừ 10%', non_resident: 'không cư trú' }[d.taxMethod] || d.taxMethod) + ')', d.tax)}
-${adjOf('penalty').map(x => row('Phạt: ' + x.reason, x.amount)).join('')}
-${(d.penalty_auto || []).map(x => row(`Phạt đi trễ ${x.date} (${x.late_min} phút)`, x.amount)).join('')}
+${d.penalty ? adjOf('penalty').map(x => row('Phạt (phiếu lương cũ): ' + x.reason, x.amount)).join('') + (d.penalty_auto || []).map(x => row(`Phạt đi trễ ${x.date} (${x.late_min} phút) (phiếu lương cũ)`, x.amount)).join('') : ''}
 ${adjOf('advance').map(x => row('Tạm ứng: ' + x.reason, x.amount)).join('')}
 ${(d.advance_lines || []).map(x => row('Trừ tạm ứng #' + x.advance_id + (x.final ? ' (lương cuối kỳ, thu hết nợ)' : ''), x.amount)).join('')}
 ${(d.components || []).filter(x => x.kind === 'deduction').map(x => row('Khấu trừ: ' + x.name, x.amount)).join('')}
 ${row('THỰC LĨNH', d.net, 'net')}</table>
 <p>Thu nhập chịu thuế sau giảm trừ: ${esc(money(d.taxableIncome))} (giảm trừ gia cảnh ${esc(money(d.familyDeduction))}, miễn thuế ${esc(money(d.taxExempt))}). Phần đơn vị đóng BH: ${esc(money(d.insurance.employer.total))}.</p>
+${d.attendanceCutRequested ? '<p>Vi phạm chỉ làm giảm thưởng chuyên cần theo quy chế thưởng, tối đa bằng mức thưởng; không trừ vào lương, phụ cấp, tiền lương đóng BHXH (Bộ luật Lao động 2019, Điều 127).</p>' : ''}
 ${(d.warnings || []).length ? `<p class="warn noprint">Lưu ý: ${esc(d.warnings.join('; '))}</p>` : ''}
 <div class="sig"><div><b>Người lập</b><br>(Ký, ghi rõ họ tên)</div><div><b>Người nhận</b><br>(Ký, ghi rõ họ tên)</div></div></html>`;
       return q.file(html, 'text/html; charset=utf-8');

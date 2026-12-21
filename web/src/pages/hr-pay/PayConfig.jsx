@@ -7,6 +7,8 @@ import { Async, Button, Card, Field, FormGrid, Muted, Select, Table, confirmBox 
 import { useDo } from './common.jsx';
 
 const RULE_TYPES = { percent: 'Phần trăm', fixed: 'Cố định / dịch vụ', tiered: 'Lũy tiến' };
+// Loại thành phần lương (máy chủ: modules/hr/pay.js COMPONENT_KINDS)
+const KIND_LABEL = { earning: 'Cộng thêm', deduction: 'Khấu trừ (sau thuế)', attendance_bonus: 'Thưởng chuyên cần (giảm khi vi phạm)' };
 
 export default function PayConfig() {
   const comps = useApi('/api/hr/pay-components');
@@ -52,14 +54,14 @@ export default function PayConfig() {
                 empty="Chưa có thành phần"
                 columns={[
                   { key: 'code', label: 'Mã' }, { key: 'name', label: 'Tên' },
-                  { key: 'kind', label: 'Loại', render: (c) => (c.kind === 'earning' ? 'Cộng thêm' : 'Khấu trừ') },
+                  { key: 'kind', label: 'Loại', render: (c) => KIND_LABEL[c.kind] || c.kind },
                   { key: 'taxable', label: 'Chịu thuế', render: (c) => (c.taxable ? 'Có' : 'Không') },
                 ]}
               />
               <form onSubmit={addComp} id="comp-form">
                 <FormGrid>
                   <Field label="Tên"><input name="name" required /></Field>
-                  <Field label="Loại"><Select name="kind" options={[['earning', 'Cộng thêm'], ['deduction', 'Khấu trừ (sau thuế)']]} /></Field>
+                  <Field label="Loại" hint="Thưởng chuyên cần: chỉ khoản này bị giảm khi vi phạm (đi trễ...)"><Select name="kind" options={Object.entries(KIND_LABEL)} /></Field>
                   <Field label="Miễn thuế tối đa (VND)"><input name="tax_exempt_max" type="number" /></Field>
                   <div><Button variant="pri" type="submit" icon="plus" busy={busy}>Thêm thành phần</Button></div>
                 </FormGrid>

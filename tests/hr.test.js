@@ -42,15 +42,36 @@ test('phiếu lương: có người phụ thuộc, phụ cấp miễn thuế, ho
   assert.equal(s.net, 23730000 - 2100000 - 275000);
 });
 
-test('thu nhập thấp dưới ngưỡng không chịu thuế; lương theo ngày công; tạm ứng/phạt', () => {
+test('thu nhập thấp dưới ngưỡng không chịu thuế; lương theo ngày công; tạm ứng; không phạt tiền vào lương', () => {
+  // penalty (tên cũ) = mức trừ chuyên cần; không có thưởng chuyên cần thì không trừ gì vào lương (BLLĐ 2019 Điều 127)
   const s = calcPayslip({ baseSalary: 10e6, workDays: 13, standardDays: 26, advance: 1e6, penalty: 100000, periodDate: '2026-11-30' }, L);
   assert.equal(s.salaryByDays, 5000000);
   assert.equal(s.tax, 0);
   // BH tính trên lương đóng BHXH 10tr (không theo ngày công): 10,5% = 1.050.000
   assert.equal(s.insurance.employee.total, 1050000);
-  assert.equal(s.net, 5000000 - 1050000 - 100000 - 1000000);
+  assert.equal(s.net, 5000000 - 1050000 - 1000000);
+  assert.equal(s.penalty, 0); assert.equal(s.attendanceCut, 0); assert.equal(s.attendanceCutUnapplied, 100000);
   const neg = calcPayslip({ baseSalary: 3e6, workDays: 26, standardDays: 26, advance: 5e6, periodDate: '2026-11-30' }, L);
   assert.equal(neg.negative, true);
+});
+
+test('chuyên cần: vi phạm chỉ trừ vào thưởng chuyên cần, tối đa bằng mức thưởng; lương, phụ cấp, BHXH giữ nguyên', () => {
+  const base = { baseSalary: 12e6, insuranceSalary: 12e6, workDays: 26, standardDays: 26, allowances: [{ name: 'Trách nhiệm', amount: 1e6 }], periodDate: '2026-11-30' };
+  const none = calcPayslip(base, L);
+  const full = calcPayslip({ ...base, attendanceBonus: 500000 }, L);
+  const cut = calcPayslip({ ...base, attendanceBonus: 500000, attendanceCut: 200000 }, L);
+  const over = calcPayslip({ ...base, attendanceBonus: 500000, attendanceCut: 800000 }, L);
+  assert.equal(full.gross, none.gross + 500000);
+  assert.equal(cut.attendancePaid, 300000); assert.equal(cut.attendanceCut, 200000); assert.equal(cut.gross, none.gross + 300000);
+  assert.equal(over.attendancePaid, 0); assert.equal(over.attendanceCut, 500000); assert.equal(over.attendanceCutUnapplied, 300000);
+  for (const s of [full, cut, over]) {
+    assert.equal(s.salaryByDays, none.salaryByDays, 'không trừ lương theo ngày công');
+    assert.deepEqual(s.allowances, none.allowances, 'không trừ phụ cấp');
+    assert.equal(s.insurance.employee.total, none.insurance.employee.total, 'không đổi tiền đóng BHXH');
+    assert.equal(s.penalty, 0);
+  }
+  assert.equal(over.gross, none.gross, 'trừ vượt mức thưởng không ăn vào lương');
+  assert.ok(over.net >= none.net - 1, 'thực lĩnh không thấp hơn khi không có thưởng chuyên cần');
 });
 
 test('thuế khấu trừ 10% cho HĐ dưới 3 tháng khi đạt ngưỡng', () => {
@@ -201,8 +222,15 @@ test('kỳ lương: tính, hoa hồng từ visit_services, khóa, phiếu lươn
   t.db.run(`INSERT INTO visit_services(visit_id, service_id, quantity, unit_price, ordered_by, status, result_at) VALUES (?,?,2,500000,?, 'done','2026-11-03T10:00')`, v, sv, doc.userId);
   t.db.run(`INSERT INTO visit_services(visit_id, service_id, quantity, unit_price, ordered_by, status, result_at) VALUES (?,?,1,500000,?, 'cancelled','2026-11-03T10:00')`, v, sv, doc.userId);
   assert.equal((await acc.post('/api/hr/commission-rules', { category: null, rate: 0.1 })).status, 200);
-  const adjR = await hr.post('/api/hr/adjustments', { employee_id: eOther, month: '2026-11', kind: 'penalty', amount: 100000, reason: 'đi trễ' });
+  // Không có thưởng chuyên cần thì không lập được khoản trừ (không phạt tiền vào lương)
+  const noBonus = await hr.post('/api/hr/adjustments', { employee_id: eOther, month: '2026-11', kind: 'attendance_cut', amount: 100000, reason: 'đi trễ' });
+  assert.equal(noBonus.status, 409); assert.match(noBonus.data.error, /Điều 127/);
+  const cc = await acc.post('/api/hr/pay-components', { code: 'CC_KYLUONG', name: 'Thưởng chuyên cần', kind: 'attendance_bonus' });
+  assert.equal(cc.status, 200, JSON.stringify(cc.data));
+  assert.equal((await acc.post(`/api/hr/employees/${eOther}/components`, { component_id: cc.data.id, amount: 300000, from_date: '2026-01-01' })).status, 200);
+  const adjR = await hr.post('/api/hr/adjustments', { employee_id: eOther, month: '2026-11', kind: 'penalty', amount: 100000, reason: 'đi trễ' });   // tên cũ vẫn nhận, lưu là trừ chuyên cần
   assert.equal(adjR.status, 200); assert.equal(adjR.data.status, 'pending');
+  assert.equal(t.db.get('SELECT kind FROM hr_adjustments WHERE id = ?', adjR.data.id).kind, 'attendance_cut');
   assert.equal((await hr.post(`/api/hr/adjustments/${adjR.data.id}/decide`, {})).status, 403);   // hr không có quyền duyệt
   assert.equal((await acc.post(`/api/hr/adjustments/${adjR.data.id}/decide`, {})).status, 200);
 
@@ -217,8 +245,11 @@ test('kỳ lương: tính, hoa hồng từ visit_services, khóa, phiếu lươn
   const sDoc = slips.find(s => s.employee.id === eDoc), sOther = slips.find(s => s.employee.id === eOther);
   assert.equal(sDoc.commission, 100000);              // 2 x 500.000 x 10% (dòng huỷ không tính)
   assert.equal(sDoc.salaryByDays, 26000000);
-  assert.equal(sOther.penalty, 100000);
-  assert.equal(sOther.net, sOther.gross - sOther.insurance.employee.total - sOther.tax - 100000);
+  assert.equal(sOther.penalty, 0);
+  assert.equal(sOther.attendanceBonus, 300000); assert.equal(sOther.attendanceCut, 100000); assert.equal(sOther.attendancePaid, 200000);
+  assert.equal(sOther.salaryByDays, 26000000, 'không trừ vào lương cứng');
+  assert.equal(sOther.net, sOther.gross - sOther.insurance.employee.total - sOther.tax, 'không có khoản phạt trừ sau thuế');
+  assert.equal(sOther.gross, sDoc.gross - sDoc.commission + 200000, 'chỉ thưởng chuyên cần giảm');
 
   // nhân viên chưa xem được khi chưa chốt
   assert.equal((await doc.get(`/api/hr/payslips/${sDoc.id}`)).status, 403);
@@ -692,16 +723,20 @@ test('NS-14: hoa hồng cố định, lũy tiến, chia nhiều người, trừ 
   assert.equal(commissionDetail([{ id: 1, category: 'x', base: 4e6 }, { id: 2, category: 'x', base: 2e6 }], [{ category: 'x', type: 'tiered', tiers: [{ from: 0, rate: 0.05 }, { from: 3e6, rate: 0.1 }] }]).total, 150000 + 300000);
 });
 
-test('NS-15: thưởng/phạt chờ duyệt, người lập không tự duyệt, thu hồi trước khi chốt, phạt đi trễ tự động', async () => {
+test('NS-15: thưởng/trừ chuyên cần chờ duyệt, người lập không tự duyệt, thu hồi trước khi chốt, đi trễ tự trừ thưởng chuyên cần', async () => {
   const acc = await t.login('accountant'), mgr = await t.login('manager'), u = await t.login('nurse');
   const e = await mkEmp({ user_id: u.userId });
   await mkContract(e, { start_date: '2026-09-01' });
+  const cc = await acc.post('/api/hr/pay-components', { code: 'CC_NS15', name: 'Thưởng chuyên cần NS15', kind: 'attendance_bonus' });
+  assert.equal((await acc.post(`/api/hr/employees/${e}/components`, { component_id: cc.data.id, amount: 100000, from_date: '2026-09-01' })).status, 200);
   const bonus = await acc.post('/api/hr/adjustments', { employee_id: e, month: '2026-09', kind: 'bonus', amount: 500000, reason: 'Hoàn thành tốt' });
   assert.equal(bonus.data.status, 'pending');
   assert.equal((await acc.post(`/api/hr/adjustments/${bonus.data.id}/decide`, {})).status, 403);   // người lập không tự duyệt
-  const rev = await acc.post('/api/hr/adjustments', { employee_id: e, month: '2026-09', kind: 'penalty', amount: 300000, reason: 'Nhầm lẫn' });
-  await acc.post('/api/hr/penalty-rules', { from_min: 6, to_min: 30, amount: 20000 });
-  await acc.post('/api/hr/penalty-rules', { from_min: 31, amount: 50000 });
+  const rev = await acc.post('/api/hr/adjustments', { employee_id: e, month: '2026-09', kind: 'attendance_cut', amount: 300000, reason: 'Nhầm lẫn' });
+  assert.equal(rev.status, 200, JSON.stringify(rev.data));
+  assert.equal((await acc.post('/api/hr/attendance-cut-rules', { from_min: 6, to_min: 30, amount: 20000 })).status, 200);
+  await acc.post('/api/hr/attendance-cut-rules', { from_min: 31, amount: 50000 });
+  assert.equal((await acc.get('/api/hr/penalty-rules')).status, 404, 'không còn API phạt');
   await hrU.post('/api/hr/shifts', { employee_id: e, work_date: '2026-09-07', start_time: '08:00', end_time: '17:00' });
   const dev = (await hrU.post('/api/hr/devices', { name: 'M3' })).data.id, cd = (await hrU.get('/api/hr/employees/' + e)).data.code;
   await hrU.post(`/api/hr/devices/${dev}/sync`, { logs: [{ code: cd, ts: '2026-09-07T08:10:00' }] });   // trễ 10 phút
@@ -711,16 +746,26 @@ test('NS-15: thưởng/phạt chờ duyệt, người lập không tự duyệt,
   await acc.post(`/api/hr/payroll/periods/${per.data.id}/calculate`, {});
   let s = (await acc.get(`/api/hr/payroll/periods/${per.data.id}/slips`)).data.slips.find(x => x.employee.id === e);
   assert.equal(s.bonus, 0);   // chưa duyệt thì chưa vào kỳ lương
-  assert.equal(s.penalty, 70000);   // trễ 10 phút = 20.000; trễ 45 phút = 50.000
+  assert.equal(s.attendanceCut, 70000);   // trễ 10 phút = 20.000; trễ 45 phút = 50.000, trừ vào thưởng chuyên cần 100.000
+  assert.equal(s.attendancePaid, 30000); assert.equal(s.penalty, 0);
+  const salary0 = s.salaryByDays;
   assert.equal((await mgr.post(`/api/hr/adjustments/${bonus.data.id}/decide`, { approve: true })).status, 200);
   assert.equal((await mgr.post(`/api/hr/adjustments/${rev.data.id}/decide`, { approve: false })).status, 400);   // từ chối cần lý do
+  assert.equal((await mgr.post(`/api/hr/adjustments/${rev.data.id}/decide`, { approve: true })).status, 200);
+  await acc.post(`/api/hr/payroll/periods/${per.data.id}/calculate`, {});
+  s = (await acc.get(`/api/hr/payroll/periods/${per.data.id}/slips`)).data.slips.find(x => x.employee.id === e);
+  // 300.000 + 70.000 vượt mức thưởng 100.000: chỉ trừ hết thưởng chuyên cần, phần vượt không trừ vào lương
+  assert.equal(s.attendanceCut, 100000); assert.equal(s.attendanceCutUnapplied, 270000); assert.equal(s.attendancePaid, 0);
+  assert.equal(s.salaryByDays, salary0, 'lương theo ngày công không đổi'); assert.ok(s.warnings.some(w => /không trừ vào lương/.test(w)), s.warnings.join('; '));
   assert.equal((await acc.post(`/api/hr/adjustments/${rev.data.id}/revoke`, { reason: 'Lập nhầm' })).status, 200);
   await acc.post(`/api/hr/payroll/periods/${per.data.id}/calculate`, {});
   s = (await acc.get(`/api/hr/payroll/periods/${per.data.id}/slips`)).data.slips.find(x => x.employee.id === e);
-  assert.equal(s.bonus, 500000); assert.equal(s.penalty, 70000);
+  assert.equal(s.bonus, 500000); assert.equal(s.attendanceCut, 70000); assert.equal(s.attendancePaid, 30000);
   await acc.post(`/api/hr/payroll/periods/${per.data.id}/lock`, {});
   assert.equal((await acc.post(`/api/hr/adjustments/${bonus.data.id}/revoke`, { reason: 'x' })).status, 409);   // đã chốt kỳ
-  const sl = await u.get(`/api/hr/payslips/${s.id}/print`); assert.match(sl.data, /Phạt đi trễ 2026-09-09/); assert.match(sl.data, /Thưởng: Hoàn thành tốt/);
+  const sl = await u.get(`/api/hr/payslips/${s.id}/print`);
+  assert.match(sl.data, /Trừ chuyên cần: đi trễ 2026-09-09/); assert.match(sl.data, /Thưởng: Hoàn thành tốt/); assert.match(sl.data, /Thưởng chuyên cần \(mức/);
+  assert.doesNotMatch(sl.data, /Phạt/); assert.doesNotMatch(sl.data, /onclick=/, 'không có script nội tuyến (CSP)');
 });
 
 test('NS-16: tạm ứng: vượt hạn mức bị từ chối, duyệt rồi chi, trừ đúng số theo kỳ, lương cuối trừ hết nợ', async () => {

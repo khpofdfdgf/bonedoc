@@ -137,9 +137,11 @@ module.exports = {
       add(inc, 'Lương theo ngày công', d.salaryByDays);
       for (const a of d.allowances || []) add(inc, 'Phụ cấp: ' + a.name, a.amount);
       add(inc, 'Làm thêm giờ', d.overtimePay); add(inc, 'Hoa hồng', d.commission); add(inc, 'Thưởng', d.bonus);
+      add(inc, 'Thưởng chuyên cần' + (d.attendanceCut ? ` (đã trừ ${money(d.attendanceCut)} do vi phạm)` : ''), d.attendancePaid);
       add(ded, 'BHXH', ins.bhxh); add(ded, 'BHYT', ins.bhyt); add(ded, 'BHTN', ins.bhtn);
       add(ded, 'Bảo hiểm khác', (ins.total || 0) - (ins.bhxh || 0) - (ins.bhyt || 0) - (ins.bhtn || 0));
-      add(ded, 'Thuế TNCN', d.tax); add(ded, 'Phạt', d.penalty); add(ded, 'Tạm ứng', d.advance); add(ded, 'Khấu trừ khác', d.otherDeductions);
+      // 'Phạt' chỉ còn ở phiếu lương cũ (trước khi bỏ phạt tiền); phiếu mới luôn 0.
+      add(ded, 'Thuế TNCN', d.tax); add(ded, 'Phạt (phiếu cũ)', d.penalty); add(ded, 'Tạm ứng', d.advance); add(ded, 'Khấu trừ khác', d.otherDeductions);
       const income_total = sum(inc, x => x.amount), deduction_total = sum(ded, x => x.amount);
       return { income: inc, deductions: ded, income_total, deduction_total, net: d.net, balanced: income_total - deduction_total === d.net };
     };
@@ -269,14 +271,18 @@ var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u('${b64(iv)}')},key,u('${
         for (const p of ps) for (const row of db.all('SELECT employee_id, data_json FROM hr_payslips WHERE period_id = ?', p.id)) {
           const e = ids.get(row.employee_id); if (!e) continue;
           const d = JSON.parse(row.data_json), key = by === 'employee' ? `${e.code} ${e.full_name}` : by === 'branch' ? `Chi nhánh ${e.branch_id}` : (e[by] || '(chưa gán)');
-          const g = groups.get(key) ?? { group: key, staff: new Set(), slips: 0, gross: 0, insurance_employee: 0, insurance_employer: 0, tax: 0, penalty: 0, advance: 0, net: 0 };
-          g.staff.add(e.id); allStaff.add(e.id); g.slips++; g.gross += d.gross; g.insurance_employee += d.insurance.employee.total; g.insurance_employer += d.insurance.employer.total; g.tax += d.tax; g.penalty += d.penalty; g.advance += d.advance; g.net += d.net;
+          const g = groups.get(key) ?? { group: key, staff: new Set(), slips: 0, gross: 0, insurance_employee: 0, insurance_employer: 0, tax: 0, attendance_cut: 0, penalty: 0, advance: 0, net: 0 };
+          g.staff.add(e.id); allStaff.add(e.id); g.slips++; g.gross += d.gross; g.insurance_employee += d.insurance.employee.total; g.insurance_employer += d.insurance.employer.total; g.tax += d.tax;
+          g.attendance_cut += d.attendanceCut || 0; g.penalty += d.penalty || 0; g.advance += d.advance || 0; g.net += d.net;
           groups.set(key, g);
         }
         const rows = [...groups.values()].map(g => ({ ...g, staff: g.staff.size }));
-        return { columns: [['group', 'Nhóm'], ['staff', 'Số NV'], ['slips', 'Số phiếu'], ['gross', 'Tổng thu nhập'], ['insurance_employee', 'BH người lao động'], ['insurance_employer', 'BH đơn vị'], ['tax', 'Thuế TNCN'], ['penalty', 'Phạt'], ['advance', 'Trừ tạm ứng'], ['net', 'Thực lĩnh']],
+        // Trừ chuyên cần: thưởng chuyên cần giảm do vi phạm (đã nằm trong tổng thu nhập, không phải khoản trừ lương). Cột "Phạt" chỉ hiện khi có phiếu cũ.
+        const oldPenalty = sum(rows, x => x.penalty);
+        return { columns: [['group', 'Nhóm'], ['staff', 'Số NV'], ['slips', 'Số phiếu'], ['gross', 'Tổng thu nhập'], ['insurance_employee', 'BH người lao động'], ['insurance_employer', 'BH đơn vị'], ['tax', 'Thuế TNCN'],
+          ['attendance_cut', 'Trừ thưởng chuyên cần'], ...(oldPenalty ? [['penalty', 'Phạt (phiếu cũ)']] : []), ['advance', 'Trừ tạm ứng'], ['net', 'Thực lĩnh']],
           rows, total: { group: 'Tổng', staff: allStaff.size, slips: sum(rows, x => x.slips), gross: sum(rows, x => x.gross), insurance_employee: sum(rows, x => x.insurance_employee), insurance_employer: sum(rows, x => x.insurance_employer),
-            tax: sum(rows, x => x.tax), penalty: sum(rows, x => x.penalty), advance: sum(rows, x => x.advance), net: sum(rows, x => x.net) }, periods: ps.map(p => ({ month: p.month, status: p.status })) };
+            tax: sum(rows, x => x.tax), attendance_cut: sum(rows, x => x.attendance_cut), penalty: oldPenalty, advance: sum(rows, x => x.advance), net: sum(rows, x => x.net) }, periods: ps.map(p => ({ month: p.month, status: p.status })) };
       },
       cost_ratio(q, emps) {
         const [a, b] = monthsOf(q), ids = new Set(emps.map(e => e.id)), rows = [];
@@ -369,7 +375,8 @@ var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u('${b64(iv)}')},key,u('${
 
     // ================= NS-27 Hạch toán lương, hàng đợi tích hợp, trạng thái nhân viên =================
     // Bút toán theo TT 200/2014 (tài khoản mặc định, kế toán có thể đổi): Nợ 6421 / Có 334 (lương); Nợ 6421 / Có 3383,3384,3386 (BH đơn vị);
-    // Nợ 334 / Có 3383,3384,3386 (BH người lao động), 3335 (thuế TNCN), 141 (tạm ứng), 3388 (phạt, khấu trừ khác); Nợ 334 / Có 112 (chi lương).
+    // Nợ 334 / Có 3383,3384,3386 (BH người lao động), 3335 (thuế TNCN), 141 (tạm ứng), 3388 (khấu trừ khác; phạt chỉ còn ở phiếu cũ); Nợ 334 / Có 112 (chi lương).
+    // Trừ thưởng chuyên cần không phải khoản khấu trừ: thưởng thực trả đã nhỏ hơn, nằm sẵn trong tổng thu nhập (chi phí lương).
     const journalOf = (q, p) => {
       const slips = H.slipsInScope(q, p.id), lines = [], dr = (acct, amount, extra = {}) => amount && lines.push({ account: acct, debit: amount, credit: 0, ...extra }), cr = (acct, amount, extra = {}) => amount && lines.push({ account: acct, debit: 0, credit: amount, ...extra });
       const depts = new Map();
@@ -383,8 +390,9 @@ var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u('${b64(iv)}')},key,u('${
         if (rest) cr('3383', rest, { memo: 'BH khác (' + key + ')' });
       }
       const empIns = sum(slips, d => d.insurance.employee.total);
-      dr('334', empIns + sum(slips, d => d.tax) + sum(slips, d => d.penalty) + sum(slips, d => d.advance) + sum(slips, d => d.otherDeductions), { memo: 'Khấu trừ vào lương' });
-      cr('3335', sum(slips, d => d.tax), { memo: 'Thuế TNCN khấu trừ' }); cr('141', sum(slips, d => d.advance), { memo: 'Trừ tạm ứng' }); cr('3388', sum(slips, d => d.penalty) + sum(slips, d => d.otherDeductions), { memo: 'Phạt, khấu trừ khác' });
+      const oldPen = sum(slips, d => d.penalty || 0), other = sum(slips, d => d.otherDeductions || 0);
+      dr('334', empIns + sum(slips, d => d.tax) + oldPen + sum(slips, d => d.advance || 0) + other, { memo: 'Khấu trừ vào lương' });
+      cr('3335', sum(slips, d => d.tax), { memo: 'Thuế TNCN khấu trừ' }); cr('141', sum(slips, d => d.advance || 0), { memo: 'Trừ tạm ứng' }); cr('3388', oldPen + other, { memo: oldPen ? 'Phạt (phiếu cũ), khấu trừ khác' : 'Khấu trừ khác' });
       // Đơn vị đóng BH: ghi Nợ 6421 ở trên đã gồm; thanh toán lương
       dr('334', sum(slips, d => d.net), { memo: 'Chi lương' }); cr('112', sum(slips, d => d.net), { memo: 'Chuyển khoản lương' });
       const debit = sum(lines, l => l.debit), credit = sum(lines, l => l.credit);
