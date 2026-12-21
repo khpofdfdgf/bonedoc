@@ -1,5 +1,5 @@
 // Gốc giao diện phòng khám: máy trạng thái đăng nhập -> (OTP) -> (đổi mật khẩu bắt buộc) -> (bật 2FA bắt buộc) -> khung.
-// Đăng nhập = mã phòng khám + tên + mật khẩu (+ mã 2FA). Cùng luồng với public/core.js cũ.
+// Đăng nhập = mã phòng khám + tên + mật khẩu (+ mã 2FA).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clinic, onAuthEvent, raw, setClinic } from '../lib/api.js';
 import { AskHost, Loading, Toaster, toast } from '../ui/index.js';

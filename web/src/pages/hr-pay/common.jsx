@@ -63,6 +63,6 @@ export const sumBy = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0),
 export const LEGAL = {
   tax: 'Thuế TNCN tính theo biểu lũy tiến từng phần, sau khi trừ bảo hiểm bắt buộc, giảm trừ bản thân và người phụ thuộc đã đăng ký. Mức giảm trừ và biểu thuế lấy theo ngày hiệu lực cấu hình trên máy chủ.',
   insurance: 'Lương đóng BHXH, BHYT, BHTN không thấp hơn lương tối thiểu vùng và không vượt trần theo quy định tại ngày của kỳ lương. Tỷ lệ đóng của người lao động và đơn vị lấy từ tham số pháp lý của hệ thống.',
-  overtime: 'Làm thêm giờ được trả ít nhất 150% (ngày thường), 200% (ngày nghỉ hằng tuần), 300% (ngày lễ, Tết) đơn giá giờ làm việc, làm đêm trả thêm 20%. Chỉ làm thêm khi người lao động đồng ý và trong giới hạn giờ làm thêm theo luật.',
+  overtime: 'Làm thêm giờ được trả ít nhất 150% (ngày thường), 200% (ngày nghỉ hằng tuần), 300% (ngày lễ, Tết) đơn giá giờ làm việc. Làm việc ban đêm được trả thêm ít nhất 30%; làm thêm giờ vào ban đêm được trả thêm 20% tiền lương làm việc ban ngày (Bộ luật Lao động 2019, Điều 98). Chỉ làm thêm khi người lao động đồng ý và trong giới hạn giờ làm thêm theo luật.',
   minWage: 'Lương cơ bản trên hợp đồng không được thấp hơn lương tối thiểu vùng nơi đơn vị đặt trụ sở. Phiếu lương có cảnh báo khi vi phạm.',
 };

@@ -8,7 +8,7 @@
 //     migrate(db, ctx) {},            // tạo bảng riêng của module (CREATE TABLE IF NOT EXISTS)
 //     routes(r, ctx) {},              // r.get/post/put/del(path, roles, handler, opts?)
 //                                     //   opts: { maxBody: số byte, feature: 'delivery' }
-//     menu: [{ key, label, roles, feature? }],  // tab giao diện; tệp giao diện: public/modules/<key>.js
+//     menu: [{ key, label, roles, feature? }],  // tab giao diện; trang React: web/src/pages/<key>.jsx
 //     permissions: { 'perm.key': { label: 'Mô tả', roles: ['manager'] } }  // (tuỳ chọn) quyền hạn riêng
 //   }
 // QUYỀN HẠN: mỗi tài khoản có NHIỀU vai trò và NHIỀU quyền hạn. Quyền hạn = mặc định theo vai trò (roles)
@@ -67,7 +67,7 @@ const AUTH_PATHS = new Set(['/api/auth/login', '/api/auth/login/otp', '/api/auth
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };   // extra: vd. { field: 'new_password' } để giao diện báo đúng ô
 
-// Bản dựng giao diện React (cd web && npm run build). Chưa dựng thì dùng giao diện cũ trong public/.
+// Bản dựng giao diện React (cd web; npm.cmd run build). public/ (nếu có) chứa tệp tĩnh thêm ngoài bản dựng.
 const WEB_DIST = process.env.WEB_DIST ? path.resolve(process.env.WEB_DIST) : path.join(__dirname, '..', 'web', 'dist');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8' };
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
@@ -321,7 +321,7 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
 
 function safeDecode(s) { try { return decodeURIComponent(s); } catch { return null; } }
 
-// Tệp tĩnh: tìm lần lượt trong các thư mục (bản dựng React web/dist trước, rồi public/).
+// Tệp tĩnh: tìm lần lượt trong các thư mục (bản dựng React web/dist trước, rồi public/ nếu có).
 // Tệp có mã băm trong tên ở /assets/ (Vite tạo) được lưu đệm lâu; còn lại trình duyệt hỏi lại mỗi lần (no-cache + Last-Modified).
 function serveStatic(p, res, dirs, req) {
   const rel = safeDecode(p);
@@ -340,6 +340,14 @@ function serveStatic(p, res, dirs, req) {
     if (!immutable && ims && Math.floor(st.mtimeMs / 1000) * 1000 <= ims) { res.writeHead(304, h); return res.end(); }
     res.writeHead(200, h);
     return fs.createReadStream(file).pipe(res);
+  }
+  // Chưa dựng giao diện (web/dist trống): báo cách dựng thay vì trang 404 trắng.
+  if (p === '/' || p === '/index.html' || p === '/platform.html') {
+    res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC });
+    return res.end('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Chưa dựng giao diện</title>'
+      + '<body style="font-family:system-ui,sans-serif;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">'
+      + '<h2>Chưa dựng giao diện</h2><p>Máy chủ đang chạy nhưng chưa có giao diện React đã dựng (<code>web/dist</code>). Chạy:</p>'
+      + '<pre style="background:#f3f5f7;padding:12px;border-radius:8px">cd web\nnpm.cmd ci\nnpm.cmd run build</pre><p>rồi tải lại trang.</p></body></html>');
   }
   res.writeHead(404, SEC); res.end('404');
 }

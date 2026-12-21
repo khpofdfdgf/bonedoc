@@ -143,7 +143,7 @@ export default function HrAttendance() {
               <Field label="Số giờ"><input name="hours" type="number" step="0.5" min="0" required /></Field>
               <Field label="Loại ngày"><Select name="day_type" options={DTYPE} /></Field>
               <Field label="Hình thức"><Select name="settle" options={[['pay', 'Trả tiền'], ['comp', 'Nghỉ bù (không tính tiền)']]} /></Field>
-              <label><input name="night" type="checkbox" /> Làm đêm (+20%)</label>
+              <label><input name="night" type="checkbox" /> Làm thêm vào ban đêm (+20%)</label>
               <label><input name="consent" type="checkbox" /> Người lao động đồng ý làm thêm giờ</label>
               <div><Button variant="pri" type="submit" icon="plus" busy={busy}>Gửi</Button></div>
             </FormGrid>

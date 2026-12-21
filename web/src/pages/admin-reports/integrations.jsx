@@ -317,7 +317,7 @@ export function Lang() {
               </label>
               <Button variant="pri" type="submit" icon="save" busy={saving}>Lưu thay đổi</Button>
             </div>
-            <p className="muted">Định dạng ngày dd/MM/yyyy, số kiểu Việt Nam (1.234.567,89), tiền VND. Đổi ngôn ngữ giao diện cần hỗ trợ ở khung chính (public/core.js). Hiện chỉ lưu từ điển.</p>
+            <p className="muted">Định dạng ngày dd/MM/yyyy, số kiểu Việt Nam (1.234.567,89), tiền VND. Đổi ngôn ngữ cho toàn bộ giao diện chưa hỗ trợ. Hiện chỉ lưu từ điển.</p>
             <Table rows={rows} rowKey="key" empty={<Empty text="Chưa có mục nào. Nhập CSV (cột key,text)." icon="info" />} columns={[
               { key: 'key', label: 'Khóa', render: (x) => <code>{x.key}</code> },
               { key: 'default', label: 'Mặc định', render: (x) => x.default || '' },

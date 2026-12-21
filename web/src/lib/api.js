@@ -1,4 +1,4 @@
-// Gọi API máy chủ. Cùng quy ước với giao diện cũ (public/core.js):
+// Gọi API máy chủ. Quy ước:
 //   - header X-Requested-With: clinic (máy chủ chặn CSRF nếu thiếu), X-Clinic: mã phòng khám đang dùng
 //   - 401 -> về màn hình đăng nhập; 403 must_change_password / must_setup_2fa -> màn hình tương ứng
 //   - lỗi khác: hiện toast (trừ khi { quiet: true }) và ném ApiError(message, status, data)

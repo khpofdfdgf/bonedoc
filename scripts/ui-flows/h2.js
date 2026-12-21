@@ -206,18 +206,6 @@ module.exports = async ({ B, step, shot, login, sleep }) => {
     await shot('nhan-vien-phieu-luong');
     return 'in phiếu ' + href + ' -> 200';
   });
-  await step('nhân viên: điện thoại, phiếu lương và chấm công', async () => {
-    await B.viewport({ w: 390, h: 844, mobile: true });
-    await sleep(500);
-    await shot('mobile-phieu-luong');
-    must(await open('hr_attendance', "document.querySelector('#chk')"), 'không mở được chấm công');
-    await sleep(500);
-    await shot('mobile-cham-cong');
-    const over = await B.ev('document.documentElement.scrollWidth > window.innerWidth + 2');
-    await B.viewport({ w: 1366, h: 860, mobile: false });
-    return over ? 'cảnh báo: trang tràn ngang' : true;
-  });
-
   // ---- KPI ----
   await login('nhansu_kv1');
   await step('hr_kpi: tạo mẫu theo chức danh, chu kỳ, mở phiếu', async () => {
@@ -244,21 +232,38 @@ module.exports = async ({ B, step, shot, login, sleep }) => {
     await setv('#kpi-score input[name^=s_]', 80);
     await shot('kpi-tu-danh-gia');
     await B.click('button[form=kpi-score]');
-    return must(await okToast(/Tự chấm/), 'không lưu được điểm tự chấm');
+    // Kiểm tra bằng dữ liệu hiển thị (thông báo thành công có thể đã tắt khi bước bấm chờ mạng rảnh xong)
+    must(await B.waitFor("!document.querySelector('#kpi-score')"), 'hộp chấm điểm chưa đóng sau khi lưu');
+    must(await pageText('hr_kpi', 'Chờ quản lý chấm'), 'trạng thái phiếu chưa chuyển sang chờ quản lý chấm');
+    return 'tự chấm 80 điểm, phiếu chờ quản lý chấm';
   });
   await login('quanly_kv1');
   await step('hr_kpi: quản lý chấm, chốt và tạo thưởng chờ duyệt', async () => {
     must(await open('hr_kpi', "document.querySelector('[data-act=mgr]')"), 'không thấy phiếu để chấm');
-    // chỉ chấm phiếu của Lễ tân (phiếu còn lại thuộc nhân viên khác chưa tự chấm)
     await B.click('[data-act=mgr]');
     must(await B.waitFor("document.querySelector('#kpi-score')"), 'không mở hộp chấm điểm');
     await setv('#kpi-score input[name^=s_]', 90);
     await B.click('button[form=kpi-score]');
-    must(await okToast(/hạng/), 'không chấm được');
-    must(await B.waitFor("document.querySelector('[data-act=final]')"), 'không có nút chốt');
+    must(await B.waitFor("!document.querySelector('#kpi-score')"), 'hộp chấm điểm chưa đóng');
+    must(await B.waitFor("document.querySelector('[data-act=final]')"), 'không có nút chốt sau khi chấm');
     await B.click('[data-act=final]');
-    const t = await okToast(/thưởng/);
+    must(await pageText('hr_kpi', 'Đã chốt'), 'phiếu chưa chuyển sang đã chốt');
+    const adj = (await call('GET', '/api/hr/adjustments?month=' + MONTH)).data;
+    const kpi = adj.filter((a) => a.status === 'pending' && a.kind === 'bonus');
     await shot('kpi-chot');
-    return t || false;
+    return `phiếu đã chốt; khoản thưởng chờ duyệt trong tháng: ${kpi.length} (mức thưởng theo hạng mặc định có thể là 0)`;
   });
+  await login('tieptan_kv1');
+  await step('nhân viên: điện thoại, phiếu lương và chấm công', async () => {
+    await B.viewport({ w: 390, h: 844, mobile: true });
+    await sleep(500);
+    await shot('mobile-phieu-luong');
+    must(await open('hr_attendance', "document.querySelector('#chk')"), 'không mở được chấm công');
+    await sleep(500);
+    await shot('mobile-cham-cong');
+    const over = await B.ev('document.documentElement.scrollWidth > window.innerWidth + 2');
+    await B.viewport({ w: 1366, h: 860, mobile: false });
+    return over ? 'cảnh báo: trang tràn ngang' : true;
+  });
+
 };

@@ -4,7 +4,7 @@
 // - data/tenants/<MÃ>/clinic.db: CSDL riêng của từng phòng khám. Phòng khám cũ data/clinic.db thành PK001.
 // - Mỗi phòng khám chạy một ứng dụng core/app.js riêng (module nạp riêng, khóa mã hóa riêng).
 // - Định tuyến: /api/platform/* -> cổng admin hệ thống; /api/* -> phòng khám theo cookie phiên (MÃ.token),
-//   tham số ?clinic=MÃ hoặc header X-Clinic; còn lại -> tệp tĩnh public/.
+//   tham số ?clinic=MÃ hoặc header X-Clinic; còn lại -> tệp tĩnh (giao diện React web/dist, /platform -> platform.html).
 // - Admin hệ thống KHÔNG đọc dữ liệu bệnh nhân: API nền tảng chỉ trả thông tin phòng khám, gói, số lượng tài khoản.
 //
 // MÔ-ĐUN NỀN TẢNG (platform/modules/*.js): { name, migrate(pdb, pctx), routes(pr, pctx) } với pr.get/post/put/del(path, roles, fn, opts)

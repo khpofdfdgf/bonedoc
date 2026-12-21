@@ -1,9 +1,7 @@
-// Nạp trang React của mục menu (web/src/pages/<khóa>.jsx, tách gói riêng, nạp khi mở).
-// Chưa có bản React -> chạy trang cũ (LegacyView). Trang nhận props { params, item }.
+// Nạp trang React của mục menu (web/src/pages/<khóa>.jsx, tách gói riêng, nạp khi mở). Trang nhận props { params, item }.
 import { lazy, Suspense } from 'react';
 import pages from 'virtual:pages';
 import { ErrorBoundary, Loading } from '../ui/index.js';
-import LegacyView from './LegacyView.jsx';
 
 const cache = new Map();
 const lazyOf = (key) => {
@@ -14,7 +12,8 @@ const lazyOf = (key) => {
 export const hasReactPage = (key) => Object.prototype.hasOwnProperty.call(pages, key);
 
 export default function PageHost({ item, params }) {
-  if (!hasReactPage(item.key)) return <LegacyView id={item.key} />;
+  // Máy chủ khai báo mục menu mới nhưng chưa có trang: báo rõ, không làm hỏng khung.
+  if (!hasReactPage(item.key)) return <div className="card">Chưa có giao diện cho mục này ({item.key}).</div>;
   const Page = lazyOf(item.key);
   return (
     <ErrorBoundary>

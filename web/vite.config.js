@@ -1,10 +1,10 @@
 // Cấu hình Vite cho giao diện React.
-//   npm run build            -> web/dist (máy chủ Node phục vụ thư mục này trước public/)
+//   npm run build            -> web/dist (máy chủ Node phục vụ thư mục này)
 //   npm run dev              -> http://127.0.0.1:5173, chuyển /api sang máy chủ ở 127.0.0.1:3000 (đổi bằng API_TARGET)
 // Biến môi trường (dùng khi kiểm tra riêng một nhóm trang, xem scripts/ui-check.js):
 //   WEB_OUT=<thư mục>           thư mục ra (mặc định web/dist)
 //   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, kiosk, track, tv, booking)
-//   WEB_PAGES=k1,k2              chỉ đưa các trang src/pages/<k>.jsx này vào gói (trang khác dùng giao diện cũ)
+//   WEB_PAGES=k1,k2              chỉ đưa các trang src/pages/<k>.jsx này vào gói (trang khác báo "chưa có giao diện")
 //   WEB_PLATFORM_PAGES=k1,k2     như trên cho src/platform/pages
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -65,7 +65,7 @@ function pageRegistry(id, dirRel, envName) {
   };
 }
 
-// Khi chạy dev: /platform -> platform.html; tệp giao diện cũ (public/) lấy từ máy chủ Node.
+// Khi chạy dev: /platform -> platform.html (giống máy chủ Node).
 function devRoutes() {
   return {
     name: 'clinic-dev-routes',
@@ -79,11 +79,6 @@ function devRoutes() {
 }
 
 const API_TARGET = process.env.API_TARGET || 'http://127.0.0.1:3000';
-const existsInWeb = (url) => {
-  const p = decodeURIComponent(String(url).split('?')[0]);
-  return fs.existsSync(path.join(root, p)) || fs.existsSync(path.join(root, 'public', p));
-};
-const legacy = { target: API_TARGET, changeOrigin: false, bypass: (req) => (existsInWeb(req.url) ? req.url : undefined) };
 
 export default defineConfig({
   root,
@@ -107,11 +102,6 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       '/api': { target: API_TARGET, changeOrigin: false },
-      '/modules': legacy,
-      '/platform/': legacy,
-      '/core.js': legacy,
-      '/icons.js': legacy,
-      '/style.css': legacy,
     },
   },
 });

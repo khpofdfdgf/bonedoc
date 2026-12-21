@@ -79,6 +79,24 @@ test('tệp tĩnh: bản dựng React trước, public/ sau; lưu đệm đúng;
   }
 });
 
+test('chưa dựng giao diện: trang chủ báo cách dựng (503), không trắng trang', async () => {
+  const { createApp } = require('../core/app');
+  const dir = fs.mkdtempSync(path.join(process.env.KIROCREW_SCRATCH || os.tmpdir(), 'ui-nobuild-'));
+  const app = createApp({ dbFile: path.join(dir, 't.db'), webDir: path.join(dir, 'khong-co-dist'), publicDir: path.join(dir, 'khong-co-public'), log: () => {} });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  try {
+    const r = await fetch(base + '/');
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.match(r.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.match(await r.text(), /npm\.cmd run build/);
+    assert.equal((await fetch(base + '/assets/x-AbCd1234.js')).status, 404, 'tệp khác vẫn 404');
+  } finally {
+    await new Promise((r) => { app.server.close(r); app.server.closeAllConnections?.(); });
+  }
+});
+
 test('web/: chỉ React là thư viện chạy; máy chủ không có thư viện ngoài', () => {
   const web = JSON.parse(fs.readFileSync(path.join(WEB, 'package.json'), 'utf8'));
   assert.deepEqual(Object.keys(web.dependencies).sort(), ['react', 'react-dom']);

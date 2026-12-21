@@ -1,5 +1,9 @@
 # Chuyển giao diện sang React — hướng dẫn cho từng nhóm
 
+> **Đã xong (21/12/2026):** 84 trang menu, cổng `/platform` và 4 trang công khai đã chạy bản React. Giao diện cũ
+> (`public/`) và lớp chạy trang cũ (`LegacyView`, `web/src/legacy/`) đã bỏ; bản cũ còn trong lịch sử git (commit `51e02bf`).
+> Báo cáo từng nhóm: `docs/react/*.md`. Kiểm tra toàn bộ: `node scripts/test-all.js`. Các mục dưới vẫn dùng làm quy ước khi viết trang mới.
+
 Mục tiêu: mỗi màn hình cũ `public/modules/<khóa>.js` có bản React `web/src/pages/<khóa>.jsx` **đủ chức năng như cũ**
 (cùng API, cùng trường, cùng nút, cùng quyền), giao diện gọn gàng, thống nhất. Máy chủ giữ nguyên, không thư viện ngoài.
 Chỉ `web/` dùng React 19 (`react`, `react-dom`); Vite 8 là công cụ dựng (devDependency). **Không cài thêm gói nào.**
