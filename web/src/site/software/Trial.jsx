@@ -1,20 +1,21 @@
 // Đăng ký dùng thử. Gửi POST /api/platform/public/trial (bẫy bot 'website', đồng ý có phiên bản). Báo lỗi theo từng ô.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Section, Loading, ErrorBox } from '../common/Layout.jsx';
 import { useJSON, postJSON } from '../common/api.js';
 import { softwarePath, GETAPP_PATH } from '../common/route.js';
 import { Frame, SAMPLE_CLINIC } from './frame.jsx';
 
-const EMPTY = { full_name: '', clinic_name: '', phone: '', email: '', province: '', branches: '1', message: '', consent: false, website: '' };
+const EMPTY = { full_name: '', clinic_name: '', phone: '', email: '', province: '', branches: '1', message: '', otp: '', consent: false, website: '' };
 const PHONE = /^(\+84|84|0)(3|5|7|8|9)\d{8}$/;
 const MAIL = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}$/;   // giống EMAIL_RE ở platform/modules/marketing.js
 
-function check(v) {
+function check(v, otpRequired) {
   const e = {};
   if (v.full_name.trim().length < 2) e.full_name = 'Vui lòng nhập họ tên.';
   if (v.clinic_name.trim().length < 2) e.clinic_name = 'Vui lòng nhập tên phòng khám.';
   if (!PHONE.test(v.phone.replace(/[\s.\-()]/g, ''))) e.phone = 'Số điện thoại chưa đúng. Nhập số di động 10 số, ví dụ 0901234567.';
   if (!MAIL.test(v.email.trim())) e.email = 'Email chưa đúng định dạng, ví dụ ten@phongkham.vn.';
+  if (otpRequired && !/^\d{6}$/.test(v.otp.trim())) e.otp = 'Nhập mã 6 số gửi về điện thoại của bạn. Chưa có mã thì bấm Gửi mã.';
   if (v.province.trim().length < 2) e.province = 'Vui lòng nhập tỉnh/thành.';
   const n = Number(v.branches);
   if (!Number.isInteger(n) || n < 1 || n > 500) e.branches = 'Số cơ sở là số nguyên từ 1 trở lên.';
@@ -33,27 +34,48 @@ function Field({ id, label, error, hint, required = true, children }) {
   );
 }
 
-function Form({ cv, org }) {
+function Form({ cv, org, otpRequired }) {
   const [v, setV] = useState(EMPTY);
   const [err, setErr] = useState({});
   const [top, setTop] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const ref = useRef(null);
+  const [sent, setSent] = useState(null);     // { masked, dev } sau khi gửi mã
+  const [wait, setWait] = useState(0);        // giây còn lại trước khi gửi lại được
+  const [sending, setSending] = useState(false);
+  useEffect(() => { if (wait <= 0) return undefined; const t = setTimeout(() => setWait((n) => n - 1), 1000); return () => clearTimeout(t); }, [wait]);
   const set = (k) => (e) => setV((o) => ({ ...o, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const aria = (k) => ({ 'aria-invalid': err[k] ? 'true' : undefined, 'aria-describedby': err[k] ? k + '-e' : undefined });
+
+  async function sendCode() {
+    if (sending || wait > 0) return;
+    setTop('');
+    if (!PHONE.test(v.phone.replace(/[\s.\-()]/g, ''))) { setErr((o) => ({ ...o, phone: check(v, false).phone })); ref.current?.querySelector('#phone')?.focus(); return; }
+    setSending(true);
+    try {
+      const r = await postJSON('/api/platform/public/trial/otp', { phone: v.phone });
+      setErr((o) => ({ ...o, phone: undefined, otp: undefined }));
+      setSent({ masked: r.phone_masked, dev: r.dev_code || null });
+      setWait(r.resend_in || 60);
+      ref.current?.querySelector('#otp')?.focus();
+    } catch (x) {
+      if (x.data?.resend_in) setWait(x.data.resend_in);
+      if (x.data?.field === 'phone') setErr((o) => ({ ...o, phone: x.message })); else setErr((o) => ({ ...o, otp: x.message }));
+    } finally { setSending(false); }
+  }
 
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
     setTop('');
-    const e = check(v);
+    const e = check(v, otpRequired);
     setErr(e);
     const first = Object.keys(e)[0];
     if (first) { ref.current?.querySelector('#' + first)?.focus(); return; }
     setBusy(true);
     try {
-      await postJSON('/api/platform/public/trial', { ...v, branches: Number(v.branches), consent_version: cv });
+      await postJSON('/api/platform/public/trial', { ...v, otp: v.otp.trim(), branches: Number(v.branches), consent_version: cv });
       setDone(true);
     } catch (x) {
       if (x.data?.field && x.data.field in EMPTY) { setErr({ [x.data.field]: x.message }); ref.current?.querySelector('#' + x.data.field)?.focus(); }
@@ -77,6 +99,15 @@ function Form({ cv, org }) {
         <Field id="full_name" label="Họ tên" error={err.full_name}><input id="full_name" name="full_name" autoComplete="name" maxLength={100} value={v.full_name} onChange={set('full_name')} {...aria('full_name')} /></Field>
         <Field id="phone" label="Số điện thoại" error={err.phone}><input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={v.phone} onChange={set('phone')} {...aria('phone')} /></Field>
       </div>
+      {otpRequired && (
+        <Field id="otp" label="Mã xác nhận qua SMS" error={err.otp} hint={sent ? `Đã gửi mã tới ${sent.masked}. Mã có hiệu lực 5 phút.` : 'Bấm Gửi mã, chúng tôi nhắn mã 6 số tới số điện thoại ở trên.'}>
+          <div className="sw-otp" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 số" style={{ maxWidth: 140 }} value={v.otp} onChange={set('otp')} {...aria('otp')} />
+            <button type="button" className="sx-btn" id="otp-send" disabled={sending || wait > 0} onClick={sendCode}>{sending ? 'Đang gửi…' : wait > 0 ? `Gửi lại sau ${wait} giây` : sent ? 'Gửi lại mã' : 'Gửi mã'}</button>
+          </div>
+          {sent?.dev && <span className="sx-hint" data-sw="dev-code">Chế độ thử (chưa gửi SMS thật): mã là {sent.dev}</span>}
+        </Field>
+      )}
       <Field id="email" label="Email" error={err.email}><input id="email" name="email" type="email" autoComplete="email" maxLength={254} value={v.email} onChange={set('email')} {...aria('email')} /></Field>
       <Field id="clinic_name" label="Tên phòng khám" error={err.clinic_name}><input id="clinic_name" name="clinic_name" autoComplete="organization" maxLength={150} value={v.clinic_name} onChange={set('clinic_name')} {...aria('clinic_name')} /></Field>
       <div className="sw-two">
@@ -108,7 +139,7 @@ export default function Trial() {
           <div>
             {loading && <Loading />}
             {error && <ErrorBox error={error} onRetry={reload} />}
-            {data && <Form cv={data.consent_version} org={data.name} />}
+            {data && <Form cv={data.consent_version} org={data.name} otpRequired={!!data.otp_required} />}
           </div>
           <aside className="sx-card" aria-label="Điều cần biết">
             <h3>Điều cần biết</h3>

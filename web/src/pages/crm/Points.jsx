@@ -5,7 +5,7 @@ import { Async, Button, Card, Table, Toolbar, confirmBox } from '../../ui/index.
 
 export default function Points({ isMgr }) {
   const soon = useApi('/api/crm/points/expiring');
-  const [notice, n1] = useAction(() => api('/api/crm/points/expiry-notice', 'POST'), { ok: (r) => `Đã xếp ${r.queued} thông báo` });
+  const [notice, n1] = useAction(() => api('/api/crm/points/expiry-notice', 'POST'), { ok: (r) => `Đã xếp ${r.queued} thông báo; bỏ qua ${r.no_consent} khách chưa đồng ý nhận tiếp thị, đã từ chối hoặc trong danh sách không liên hệ` });
   const [expire, n2] = useAction(() => api('/api/crm/points/expire', 'POST'), { ok: (r) => `Đã trừ ${r.points} điểm của ${r.patients} khách`, after: soon.reload });
   const [review, n3] = useAction(() => api('/api/crm/members/review', 'POST'), { ok: (r) => `Xét ${r.reviewed} thẻ, đổi hạng ${r.changed}` });
   const doExpire = async () => {
@@ -38,6 +38,7 @@ export default function Points({ isMgr }) {
           )}
         </Async>
         <p className="muted">Điểm hết hạn sau 12 tháng kể từ ngày tích; điểm cũ được trừ trước khi đổi (FIFO). Sổ điểm chỉ ghi thêm.</p>
+        <p className="muted">Thông báo điểm sắp hết hạn được coi là tin khuyến mãi: chỉ gửi khách đã đồng ý nhận tiếp thị, chưa từ chối và không nằm trong danh sách không liên hệ; tin có nhãn QC, chỉ gửi trong khung 07:00-22:00.</p>
       </Card>
     </>
   );

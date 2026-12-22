@@ -24,10 +24,9 @@ const DEFAULT_SLA = { first_response_hours: 24, resolve_days: 5 };
 const OPTOUT_HINT = ' Soạn HUY để từ chối nhận tin.';
 const AD_WARNING = 'Nội dung quảng cáo dịch vụ khám chữa bệnh phải phù hợp quy định pháp luật về quảng cáo và khám chữa bệnh (không cam kết kết quả, không so sánh hơn kém, không dùng chứng thực của người bệnh); người có thẩm quyền cần xác nhận nội dung trước khi gửi.';
 
-const pad = (n) => String(n).padStart(2, '0');
-const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const localIso = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+// Giờ trong CRM (khung giờ quảng cáo, khung yên tĩnh, ngày gửi) tính theo giờ Việt Nam, không theo múi giờ máy chủ: xem crm/lib.js.
+const { localDate, localIso, hhmm, addDays, atVn, inWindow, nextWindow, parseQuiet, inQuiet, afterQuiet, noAccent, adTooLong, adTerms, SMS_AD_MAX } = require('./crm/lib');
+const SOURCES = ['phieu_giay', 'truc_tiep', 'app', 'website', 'khac'];   // nguồn ghi nhận đồng ý tiếp thị
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const tierOf = (pts) => [...TIERS].reverse().find(t => pts >= t.min);
 
@@ -112,14 +111,6 @@ module.exports = {
     const marketingCountOn = (pid, day) => db.get(`SELECT COUNT(*) AS n FROM crm_outbox WHERE patient_id = ? AND category = 'marketing' AND status IN ('sent','queued')
       AND substr(CASE WHEN status = 'sent' THEN COALESCE(sent_at, scheduled_at) ELSE scheduled_at END, 1, 10) = ?`, pid, day).n;
     const slaOf = (q) => ({ ...DEFAULT_SLA, ...(q.legal?.complaint_sla || {}) });
-    const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const inWindow = (d, w) => hhmm(d) >= w.from && hhmm(d) < w.to;
-    const nextWindow = (d, w) => {
-      if (inWindow(d, w)) return d;
-      const [h, m] = w.from.split(':').map(Number);
-      const x = hhmm(d) < w.from ? new Date(d) : addDays(d, 1);
-      x.setHours(h, m, 0, 0); return x;
-    };
     const tableExists = (n) => !!db.get('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = ?', n);
     // Có q: kiểm tra phạm vi khu vực (phần 'patients'): khách ở khu vực chưa được liên kết thì 403 (không bắc cầu).
     const getPatient = (id, q) => {
@@ -269,12 +260,19 @@ module.exports = {
       stats: Object.fromEntries(db.all('SELECT status, COUNT(*) AS n FROM crm_outbox WHERE campaign_id = ? GROUP BY status', c.id).map(x => [x.status, x.n])),
       summary: X.campaignSummary(c.id),
     });
-    const validateCampaign = (b, partial) => {
+    const AD_WORDS_MSG = 'Nội dung có dấu hiệu quảng cáo, hãy tạo chiến dịch loại khuyến mãi';
+    // cur: chiến dịch hiện có (khi sửa); quy tắc nội dung xét trên giá trị sau khi sửa.
+    const validateCampaign = (b, partial, cur = {}) => {
       if (!partial || b.kind !== undefined) if (!KINDS.includes(b.kind)) fail(400, 'Loại chiến dịch không hợp lệ');
       if (!partial || b.channel !== undefined) if (!CHANNELS.includes(b.channel)) fail(400, 'Kênh không hợp lệ');
       if (b.fallback_channel && !CHANNELS.includes(b.fallback_channel)) fail(400, 'Kênh dự phòng không hợp lệ');
       if (!partial && !String(b.template || '').trim()) fail(400, 'Thiếu nội dung mẫu');
       if (b.template && String(b.template).length > 600) fail(400, 'Nội dung quá dài');
+      const e = { kind: b.kind ?? cur.kind, channel: b.channel ?? cur.channel, fallback_channel: b.fallback_channel !== undefined ? b.fallback_channel : cur.fallback_channel, template: b.template ?? cur.template };
+      // Nhắc khám lại là tin chăm sóc: SMS dùng mẫu cố định của cổng; kênh khác (Zalo / email) tự soạn nhưng không được có nội dung quảng cáo.
+      if (e.kind === 'recall' && e.channel !== 'sms' && adTerms(e.template).length) fail(400, AD_WORDS_MSG);
+      // Quảng cáo qua SMS: cổng thêm "QC" và dòng từ chối, nên nội dung soạn tối đa SMS_AD_MAX ký tự sau khi bỏ dấu.
+      if (e.kind !== 'recall' && (e.channel === 'sms' || e.fallback_channel === 'sms') && adTooLong(e.template)) fail(400, `Tin quảng cáo SMS tối đa ${SMS_AD_MAX} ký tự sau khi bỏ dấu (còn chỗ cho chữ QC và dòng từ chối do cổng thêm)`);
     };
     r.get('/api/crm/campaigns', CAMPAIGN_ROLES, (q) => db.all('SELECT * FROM crm_campaigns ORDER BY id DESC').map(c => campaignView(c, q)));
     r.post('/api/crm/campaigns', CAMPAIGN_ROLES, (q) => {
@@ -288,7 +286,7 @@ module.exports = {
     });
     r.put('/api/crm/campaigns/:id', CAMPAIGN_ROLES, (q) => {   // đổi nội dung làm mất xác nhận quảng cáo (băm nội dung)
       const id = Number(q.params.id), c = db.get('SELECT * FROM crm_campaigns WHERE id = ?', id) || fail(404, 'Không thấy chiến dịch');
-      validateCampaign(q.body, true);
+      validateCampaign(q.body, true, c);
       for (const k of ['name', 'channel', 'fallback_channel', 'template', 'segment_id', 'status', 'promotion_id', 'voucher_days']) if (q.body[k] !== undefined) db.run(`UPDATE crm_campaigns SET ${k} = ? WHERE id = ?`, q.body[k], id);
       q.audit('update', 'crm_campaign', id, { fields: Object.keys(q.body) });
       return campaignView(db.get('SELECT * FROM crm_campaigns WHERE id = ?', id), q);
@@ -303,13 +301,17 @@ module.exports = {
       q.audit('confirm_ad', 'crm_campaign', c.id, { ref: q.body.ref ?? null }); return { ok: true };
     });
 
-    function enqueue(c, p, body, category, key, ref, when) {
+    function enqueue(c, p, body, category, key, ref, when, tpl = null) {
       const addr = addrOf(p, c.channel);
       if (!addr) return 'no_contact';
-      const res = db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`, c.id, p.id, c.channel, category, addr, body, ref?.type ?? null, ref?.id ?? null, localIso(when), key);
+      const res = db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, c.id, p.id, c.channel, category, addr, body, ref?.type ?? null, ref?.id ?? null, localIso(when), key, tpl);
       return res.changes ? 'queued' : 'duplicate';
     }
+    const setting = (k) => db.get('SELECT value FROM settings WHERE key = ?', k)?.value || '';
+    const clinicName = () => setting('clinic_name') || 'Phòng khám', clinicPhone = () => setting('clinic_phone') || 'phòng khám';
+    // Tin nhắc khám lại qua SMS: chỉ dùng mẫu recall_remind của cổng (nội dung cố định); đây là bản hiển thị có dấu của mẫu đó.
+    const recallSmsText = () => `${clinicName()} nhắc bạn đến khám lại theo hẹn của bác sĩ. Cần đặt lịch vui lòng gọi ${clinicPhone()}.`;
     const render = (tpl, p, extra = {}) => String(tpl).replace(/\{(\w+)\}/g, (_, k) => ({
       ten: p.full_name, ngay_kham: extra.ngay_kham ?? '', ma_uu_dai: extra.ma_uu_dai ?? '', han_dung: extra.han_dung ?? '', chi_nhanh: db.get('SELECT name FROM branches WHERE id = ?', p.branch_id)?.name ?? '' }[k] ?? ''));
     const cancelVisitedRecalls = () => db.run(`UPDATE crm_outbox SET status = 'cancelled', error = 'khách đã khám trước hạn'
@@ -323,6 +325,7 @@ module.exports = {
       const marketing = c.kind !== 'recall';
       if (marketing && !dry && !campaignView(c).ad_confirmed) fail(409, 'Cần quản lý xác nhận nội dung quảng cáo (và xác nhận lại sau khi sửa nội dung) trước khi gửi');
       if (marketing) { const bad = forbiddenIn(q, c.template); if (bad.length) fail(409, `Nội dung quảng cáo chứa từ bị cấm: ${bad.join(', ')}`); }
+      else if (c.channel !== 'sms' && adTerms(c.template).length) fail(400, AD_WORDS_MSG);   // chiến dịch cũ tạo trước khi có bộ lọc
       const w = windowOf(q), now = new Date(), when = marketing ? nextWindow(now, w) : now, whenDay = localDate(when), maxDay = maxPerDay(q);
       const ex = { no_consent: 0, opted_out: 0, dnc: 0, daily_limit: 0, no_contact: 0, duplicate: 0, visited: 0 };
       let queued = 0, seen = 0;
@@ -355,15 +358,20 @@ module.exports = {
             if (optedOut(p.id, c.channel)) { ex.opted_out++; continue; }
             if (isDnc(p)) { ex.dnc++; continue; }
             if (marketingCountOn(p.id, whenDay) >= maxDay) { ex.daily_limit++; continue; }
+          } else {   // tin chăm sóc không cần đồng ý tiếp thị, nhưng khách đã từ chối nhận tin / nằm trong DNC thì không gửi
+            if (optedOut(p.id, c.channel)) { ex.opted_out++; continue; }
+            if (isDnc(p)) { ex.dnc++; continue; }
           }
           if (!addrOf(p, c.channel)) { ex.no_contact++; continue; }
           if (db.get('SELECT 1 FROM crm_outbox WHERE dedupe_key = ?', cand.key)) { ex.duplicate++; continue; }
           seen++;
           if (dry) { queued++; continue; }
           if (c.kind === 'birthday' && c.promotion_id) { const v = X.issueBirthdayVoucher(c, p, today.slice(0, 4)); if (v) cand.extra = { ...cand.extra, ma_uu_dai: v.code, han_dung: v.expires_at }; }
-          const body = render(c.template, p, cand.extra) + (marketing ? OPTOUT_HINT : '');
+          const smsRecall = !marketing && c.channel === 'sms';   // tin chăm sóc SMS: mẫu cố định, không dùng nội dung tự soạn
+          // Qua cổng SMS thì cổng tự thêm dòng từ chối; không có cổng (mô phỏng cũ) thì giữ dòng nhắc "HUY" như trước.
+          const body = smsRecall ? recallSmsText() : render(c.template, p, cand.extra) + (marketing && !(c.channel === 'sms' && smsGw()) ? OPTOUT_HINT : '');
           const bodyFinal = marketing ? `${adPrefix(q)} ${body}` : body;
-          const st = enqueue(c, p, bodyFinal, marketing ? 'marketing' : 'care', cand.key, cand.ref, when);
+          const st = enqueue(c, p, bodyFinal, marketing ? 'marketing' : 'care', cand.key, cand.ref, when, smsRecall ? 'recall_remind' : null);
           if (st === 'queued') queued++; else ex[st]++;
         }
         if (!dry && c.status === 'draft') db.run("UPDATE crm_campaigns SET status = 'active' WHERE id = ?", c.id);
@@ -386,7 +394,7 @@ module.exports = {
       const ph = q.body.phone ? normPhone(q.body.phone) : (pid ? normPhone(db.get('SELECT phone FROM patients WHERE id = ?', pid).phone) : '');
       if (!pid && !ph) fail(400, 'Cần patient_id hoặc phone');
       const { id } = db.run('INSERT INTO crm_dnc(patient_id, phone, reason, source, added_by) VALUES (?,?,?,?,?)', pid, ph || null, String(q.body.reason || '').slice(0, 300) || null, 'staff', q.user.id);
-      const n = pid ? db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'DNC' WHERE patient_id = ? AND category = 'marketing' AND status = 'queued'", pid).changes : 0;
+      const n = pid ? db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'DNC' WHERE patient_id = ? AND status = 'queued'", pid).changes : 0;
       q.audit('dnc_add', 'crm_dnc', id, { patient_id: pid, cancelled: n }); return { id, cancelled: n };
     });
     r.post('/api/crm/dnc/:id/remove', ['manager'], (q) => {
@@ -407,7 +415,7 @@ module.exports = {
           if (!db.get('SELECT 1 FROM crm_dnc WHERE patient_id = ? AND removed_at IS NULL', patientId))
             db.run("INSERT INTO crm_dnc(patient_id, phone, reason, source, added_by) VALUES (?,?,?,?,?)", patientId, normPhone(db.get('SELECT phone FROM patients WHERE id = ?', patientId)?.phone) || null, 'Từ chối nhận tin', source, q.user?.id ?? null);
         }
-        const n = db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'hủy nhận tin' WHERE patient_id = ? AND category = 'marketing' AND status = 'queued' AND (? = 'all' OR channel = ?)", patientId, ch, ch).changes;
+        const n = db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'hủy nhận tin' WHERE patient_id = ? AND status = 'queued' AND (? = 'all' OR channel = ?)", patientId, ch, ch).changes;
         q.audit('optout', 'patient', patientId, { channel: ch, source, cancelled: n });
         return n;
       });
@@ -429,36 +437,81 @@ module.exports = {
     const adapters = {   // CẦN ĐĂNG KÝ với nhà cung cấp SMS (brandname), Zalo OA/ZNS, email; chưa gọi mạng thật.
       mock: { send(m) { return !m.to_addr || /fail/i.test(m.to_addr) ? { ok: false, error: 'địa chỉ nhận không hợp lệ (mock)' } : { ok: true, provider_id: 'mock-' + crypto.randomBytes(4).toString('hex') }; } },
     };
+    // Kênh sms đi qua cổng SMS dùng chung (ctx.platform.services.sms) khi có nền tảng; zalo / email vẫn mô phỏng.
+    // Quảng cáo (và nhắc điểm sắp hết hạn, coi là khuyến mãi): kind 'ads', consent: true (dispatch đã kiểm đồng ý / từ chối / DNC trước khi tới đây).
+    // Chăm sóc (nhắc khám lại, mời khảo sát): CHỈ theo mẫu của cổng (cột tpl, tpl_vars); cổng không nhận tin chăm sóc tự soạn.
+    const smsGw = () => ctx.platform?.services?.sms ?? null;
+    const nextSeven = (now) => atVn(now, 7, 0, hhmm(now) >= '07:00' ? 1 : 0);
+    function sendOut(m, now) {
+      const gw = smsGw();
+      if (m.channel !== 'sms' || !gw) return adapters.mock.send(m);
+      const ads = m.category === 'marketing';
+      let msg;
+      if (ads) msg = { to: m.to_addr, kind: 'ads', text: m.body, consent: true };
+      else {
+        if (!m.tpl) return { ok: false, error: 'Tin chăm sóc qua SMS chỉ gửi theo mẫu tin của cổng, không gửi nội dung tự soạn' };
+        let extra = {}; try { extra = JSON.parse(m.tpl_vars || '{}'); } catch { /* bỏ qua */ }
+        msg = { to: m.to_addr, template: m.tpl, vars: { clinic: clinicName(), phone: setting('clinic_phone') || 'phong kham', ...extra } };
+      }
+      try {
+        const res = gw.send(msg, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `crm:${m.id}` });
+        return { ok: true, provider_id: String(res.id) };
+      } catch (e) {
+        if (e.status === 409) return { defer: nextSeven(now), error: e.message };   // quảng cáo ngoài 7:00-22:00: dời sang 7:00
+        if (e.status === 429) return { defer: ads ? nextSeven(now) : new Date(now.getTime() + 30 * 60e3), error: e.message };
+        if (e.status === 503) return { ok: false, error: 'Chưa cấu hình SMS: ' + e.message };
+        return { ok: false, error: e.message };
+      }
+    }
+    const quietWin = () => parseQuiet(db.get("SELECT value FROM settings WHERE key = 'reception.quiet_hours'")?.value ?? '21:00-07:00');   // cùng khung yên tĩnh với nhắc lịch
     r.post('/api/crm/outbox/dispatch', ['manager'], (q) => {
-      const now = new Date(), w = windowOf(q);
+      const now = new Date(), w = windowOf(q), quiet = quietWin();
       const rows = db.all("SELECT * FROM crm_outbox WHERE status = 'queued' AND scheduled_at <= ? ORDER BY id LIMIT 500", localIso(now))
         .filter(m => q.scope.has(db.get('SELECT branch_id FROM patients WHERE id = ?', m.patient_id)?.branch_id, 'patients'));   // chỉ gửi tin của khách trong phạm vi khu vực của người chạy
       const out = { sent: 0, failed: 0, cancelled: 0, deferred: 0 };
+      const cancel = (m, why) => { db.run("UPDATE crm_outbox SET status = 'cancelled', error = ? WHERE id = ?", why, m.id); out.cancelled++; };
       for (const m of rows) {
+        const pp = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id);
         if (m.category === 'marketing') {
-          const p = db.get('SELECT marketing_consent FROM patients WHERE id = ?', m.patient_id);
-          if (!p || p.marketing_consent !== 1 || optedOut(m.patient_id, m.channel)) { db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'không còn đồng ý' WHERE id = ?", m.id); out.cancelled++; continue; }
-          const pp = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id);
-          if (isDnc(pp)) { db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'danh sách không liên hệ (DNC)' WHERE id = ?", m.id); out.cancelled++; continue; }
-          if (forbiddenIn(q, m.body).length) { db.run("UPDATE crm_outbox SET status = 'cancelled', error = 'chứa từ cấm quảng cáo' WHERE id = ?", m.id); out.cancelled++; continue; }
+          if (!pp || pp.marketing_consent !== 1 || optedOut(m.patient_id, m.channel)) { cancel(m, 'không còn đồng ý'); continue; }
+          if (isDnc(pp)) { cancel(m, 'danh sách không liên hệ (DNC)'); continue; }
+          if (forbiddenIn(q, m.body).length) { cancel(m, 'chứa từ cấm quảng cáo'); continue; }
           if (!inWindow(now, w)) { db.run('UPDATE crm_outbox SET scheduled_at = ? WHERE id = ?', localIso(nextWindow(now, w)), m.id); out.deferred++; continue; }
           const sentToday = db.get("SELECT COUNT(*) AS n FROM crm_outbox WHERE patient_id = ? AND category = 'marketing' AND status = 'sent' AND substr(sent_at,1,10) = ?", m.patient_id, localDate(now)).n;
-          if (sentToday >= maxPerDay(q)) { const nx = addDays(now, 1); nx.setHours(Number(w.from.slice(0, 2)), Number(w.from.slice(3, 5)), 0, 0); db.run('UPDATE crm_outbox SET scheduled_at = ? WHERE id = ?', localIso(nx), m.id); out.deferred++; continue; }
+          if (sentToday >= maxPerDay(q)) { const nx = atVn(now, Number(w.from.slice(0, 2)), Number(w.from.slice(3, 5)), 1); db.run('UPDATE crm_outbox SET scheduled_at = ? WHERE id = ?', localIso(nx), m.id); out.deferred++; continue; }
+        } else {   // tin chăm sóc: tôn trọng từ chối nhận / DNC ở mọi kênh, và tránh khung yên tĩnh (giờ Việt Nam)
+          if (optedOut(m.patient_id, m.channel)) { cancel(m, 'hủy nhận tin'); continue; }
+          if (pp && isDnc(pp)) { cancel(m, 'danh sách không liên hệ (DNC)'); continue; }
+          if (inQuiet(now, quiet)) { db.run('UPDATE crm_outbox SET scheduled_at = ? WHERE id = ?', localIso(afterQuiet(now, quiet)), m.id); out.deferred++; continue; }
         }
         const tok = m.channel === 'zalo' ? X.zaloEnsure() : { ok: true };
-        const res = tok.ok ? adapters.mock.send(m) : { ok: false, error: tok.error };
-        if (res.ok) { db.run("UPDATE crm_outbox SET status = 'sent', sent_at = ?, provider_id = ?, cost_vnd = ? WHERE id = ?", localIso(now), res.provider_id, X.costOf(m.channel), m.id); out.sent++; }
+        const res = tok.ok ? sendOut(m, now) : { ok: false, error: tok.error };
+        if (res.defer) { db.run('UPDATE crm_outbox SET scheduled_at = ?, error = ? WHERE id = ?', localIso(res.defer), String(res.error).slice(0, 200), m.id); out.deferred++; continue; }   // cổng SMS: 409 ngoài giờ / 429 quá giới hạn
+        if (res.ok) { db.run("UPDATE crm_outbox SET status = 'sent', sent_at = ?, provider_id = ?, cost_vnd = ?, error = NULL WHERE id = ?", localIso(now), res.provider_id, X.costOf(m.channel), m.id); out.sent++; }
         else {
-          db.run("UPDATE crm_outbox SET status = 'failed', error = ? WHERE id = ?", res.error, m.id); out.failed++;
+          db.run("UPDATE crm_outbox SET status = 'failed', error = ? WHERE id = ?", String(res.error).slice(0, 200), m.id); out.failed++;
           const fb = m.campaign_id && db.get('SELECT fallback_channel FROM crm_campaigns WHERE id = ?', m.campaign_id)?.fallback_channel;
-          if (fb && fb !== m.channel && !(m.category === 'marketing' && optedOut(m.patient_id, fb))) {
+          if (fb && fb !== m.channel && !optedOut(m.patient_id, fb)) {
             const p = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id), addr = addrOf(p, fb);
-            if (addr) db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key)
-              VALUES (?,?,?,?,?,?,?,?,?,?)`, m.campaign_id, m.patient_id, fb, m.category, addr, m.body, m.ref_type, m.ref_id, localIso(now), `${m.dedupe_key}:fb:${fb}`);
+            const tpl = fb === 'sms' ? (m.tpl ?? (m.ref_type === 'rx' ? 'recall_remind' : null)) : null;   // dự phòng qua SMS: tin chăm sóc vẫn phải theo mẫu
+            if (addr) db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl, tpl_vars)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, m.campaign_id, m.patient_id, fb, m.category, addr, m.body, m.ref_type, m.ref_id, localIso(now), `${m.dedupe_key}:fb:${fb}`, tpl, tpl ? m.tpl_vars : null);
           }
         }
       }
-      q.audit('dispatch', 'crm_outbox', null, out); return { ...out, adapter: 'mock' };
+      q.audit('dispatch', 'crm_outbox', null, out); return { ...out, adapter: smsGw()?.live() ? 'sms' : 'mock' };
+    });    // Ô "Tin SMS tháng này" cho chủ / quản lý: số tin, số đoạn, đã nhận của riêng phòng khám này (từ cổng SMS). Không có nền tảng: trả rỗng.
+    r.get('/api/crm/sms-usage', ['manager', 'owner'], (q) => {
+      const gw = smsGw(), month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(q.query.month || '')) ? q.query.month : undefined;
+      if (!gw) return { available: false, live: false, messages: 0, segments: 0, delivered: 0, failed: 0, mock: 0, billable_segments: 0 };
+      return { available: true, live: gw.live(), ...gw.usage({ tenant: ctx.tenant?.code ?? ctx.platform?.code, month }) };
+    });
+    // Cho màn xem trước chiến dịch SMS: dòng từ chối nhận quảng cáo mà cổng sẽ thêm vào cuối tin (biến SMS_ADS_OPTOUT); chưa đặt thì gửi thật sẽ bị chặn.
+    r.get('/api/crm/sms-info', CAMPAIGN_ROLES, () => {
+      const gw = smsGw();
+      if (!gw) return { gateway: false, live: false, ads_optout: null, ads_blocked: false, ad_max_chars: SMS_AD_MAX };
+      const st = gw.status();
+      return { gateway: true, live: gw.live(), ads_optout: st.ads_optout ?? null, ads_blocked: !!st.ads_blocked, ad_max_chars: SMS_AD_MAX };
     });
     r.get('/api/crm/outbox', CAMPAIGN_ROLES, (q) => {
       const sc = q.scope.sql('p.branch_id', 'patients');
@@ -476,7 +529,7 @@ module.exports = {
       const allow = !!(q.body.allow_open_complaint && q.user.roles.includes('manager'));
       const channel = CHANNELS.includes(q.body.channel) ? q.body.channel : 'sms';
       const res = X.queueSurvey(v, p, channel, { allowOpenComplaint: allow });
-      if (!res.ok) fail(res.reason === 'no_contact' ? 400 : 409, { complaint_open: 'Khách đang có khiếu nại chưa xử lý xong; cần quản lý cho phép', no_contact: 'Khách không có thông tin liên lạc cho kênh này', duplicate: 'Đã gửi khảo sát cho lượt khám này' }[res.reason]);
+      if (!res.ok) fail(res.reason === 'no_contact' ? 400 : 409, { complaint_open: 'Khách đang có khiếu nại chưa xử lý xong; cần quản lý cho phép', no_contact: 'Khách không có thông tin liên lạc cho kênh này', duplicate: 'Đã gửi khảo sát cho lượt khám này', no_link: 'Chưa có địa chỉ công khai hợp lệ (cài đặt reception.public_url hoặc biến PUBLIC_URL) nên không gửi được SMS khảo sát. Hãy chọn kênh khác hoặc cấu hình địa chỉ' }[res.reason]);
       q.audit('survey_send', 'visit', v.id); return { ok: true };
     });
     const intIn = (v, lo, hi, what) => { if (!Number.isInteger(v) || v < lo || v > hi) fail(400, `${what} phải là số nguyên ${lo}-${hi}`); return v; };
@@ -553,6 +606,6 @@ module.exports = {
       };
     });
 
-    X = ext.routes(r, ctx, { STAFF, CAMPAIGN_ROLES, localDate, localIso, addDays, getPatient, balance, tableExists, CHANNELS, normPhone, optedOut, optOut, queryCustomers, maskPhone });
+    X = ext.routes(r, ctx, { STAFF, CAMPAIGN_ROLES, localDate, localIso, addDays, getPatient, balance, tableExists, CHANNELS, normPhone, optedOut, optOut, queryCustomers, maskPhone, isDnc, windowOf, adPrefix, nextWindow, smsGw, setting, clinicName, SOURCES, OPTOUT_HINT });
   },
 };

@@ -149,7 +149,7 @@ function DetailBody({ r, id, onClose, reload, openProof }) {
       )}
       <Toolbar style={{ marginTop: 10 }}>
         {canAssign && <Button variant="pri" icon="user-check" disabled={busy} onClick={assign}>{st === 'failed' ? 'Cho giao lại' : st === 'assigned' ? 'Đổi người giao' : 'Gán giao'}</Button>}
-        {st === 'in_transit' && <Button icon="refresh" disabled={busy} onClick={() => run(`/api/delivery/${id}/otp`, {}, 'Đã gửi mã mới')}>Gửi mã nhận hàng mới / mở khóa</Button>}
+        {st === 'in_transit' && <Button icon="refresh" disabled={busy} title="Chờ tối thiểu 60 giây giữa hai lần gửi, tối đa 10 lần mỗi đơn; nhập sai tối đa 10 lần mỗi lượt giao" onClick={() => run(`/api/delivery/${id}/otp`, {}, 'Đã gửi mã mới')}>Gửi mã nhận hàng mới / mở khóa</Button>}
         {st === 'failed' && <Button variant="danger" icon="package" disabled={busy} onClick={askRun('Lý do hoàn về kho', 'return', 'Đã hoàn về kho')}>Hoàn về kho</Button>}
         {['packed', 'assigned'].includes(st) && (
           <>

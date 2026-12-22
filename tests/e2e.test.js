@@ -110,7 +110,7 @@ test('e2e: luồng khám tự chi trả từ đặt lịch tới hoa hồng', as
     assert.ok(dash.visits_today >= 1);
 
     // --- CRM: nhắc tái khám
-    const camp = ok(await rec.post('/api/crm/campaigns', { name: 'Tái khám E2E', kind: 'recall', channel: 'sms', template: 'Chào {ten}, hẹn tái khám {ngay_kham} tại {chi_nhanh}', lead_days: [3] }), 'chiến dịch');
+    const camp = ok(await rec.post('/api/crm/campaigns', { name: 'Tái khám E2E', kind: 'recall', channel: 'zalo', template: 'Chào {ten}, hẹn tái khám {ngay_kham} tại {chi_nhanh}', lead_days: [3] }), 'chiến dịch');
     const run = ok(await rec.post(`/api/crm/campaigns/${camp.id}/run`, {}), 'chạy chiến dịch');
     assert.ok(run.queued >= 1, 'nhắc tái khám được xếp hàng: ' + JSON.stringify(run));
     const outbox = ok(await rec.get('/api/crm/outbox'), 'outbox');

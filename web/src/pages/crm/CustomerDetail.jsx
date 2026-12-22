@@ -4,14 +4,15 @@ import { api } from '../../lib/api.js';
 import { formData } from '../../lib/form.js';
 import { useAction, useApi } from '../../lib/hooks.js';
 import { date } from '../../lib/format.js';
-import { Async, Button, Field, FormGrid, Modal, Select, Stat, Stats, Table, Tag, Toolbar, confirmBox, promptBox, toast } from '../../ui/index.js';
-import { ConsentTag, LegalNote, TIER, TYPE } from './common.jsx';
+import { Async, Button, Field, FormGrid, Modal, Select, Stat, Stats, Table, Tag, Toolbar, confirmBox, toast } from '../../ui/index.js';
+import { CONSENT_SOURCE, ConsentTag, LegalNote, TIER, TYPE } from './common.jsx';
 
 export default function CustomerDetail({ id, onClose, canHistory, canEarn }) {
   const [type, setType] = useState('');
   const d = useApi(`/api/crm/customers/${id}`);
   const tl = useApi(`/api/crm/customers/${id}/timeline${type ? '?type=' + encodeURIComponent(type) : ''}`);
   const [history, setHistory] = useState(null);
+  const [granting, setGranting] = useState(false);
   const after = () => { d.reload(); tl.reload(); };
   const [act, busy] = useAction((fn) => fn(), { after });
   const pid = d.data?.patient.id;
@@ -21,10 +22,14 @@ export default function CustomerDetail({ id, onClose, canHistory, canEarn }) {
     if (!(await confirmBox('Ghi nhận khách rút đồng ý nhận tin tiếp thị?', { danger: true, okText: 'Rút đồng ý' }))) return;
     act(async () => { await api('/api/crm/consent', 'POST', { patient_id: pid, action: 'withdraw' }); toast('Đã ghi nhận'); });
   };
-  const grant = async () => {
-    const note = await promptBox('Ghi chú (ví dụ: ký phiếu đồng ý):');
-    if (note === null) return;
-    act(async () => { await api('/api/crm/consent', 'POST', { patient_id: pid, action: 'grant', note: note || undefined }); toast('Đã ghi nhận đồng ý'); });
+  // Ghi nhận đồng ý bắt buộc có nguồn và bằng chứng (số phiếu...); máy chủ lưu kèm thời điểm và người ghi.
+  const grant = (e) => {
+    e.preventDefault();
+    const o = formData(e.currentTarget);
+    act(async () => {
+      await api('/api/crm/consent', 'POST', { patient_id: pid, action: 'grant', source: o.source, evidence: o.evidence, note: o.note || undefined });
+      toast('Đã ghi nhận đồng ý'); setGranting(false);
+    });
   };
   const showHistory = async () => setHistory(await api(`/api/crm/consent/${pid}/history`));
   const earn = (e) => {
@@ -72,13 +77,23 @@ export default function CustomerDetail({ id, onClose, canHistory, canEarn }) {
               {!c.member && <Button variant="pri" icon="id-card" onClick={card} disabled={busy}>Cấp thẻ thành viên</Button>}
               {c.patient.marketing_consent
                 ? <Button variant="danger" icon="x" onClick={withdraw} disabled={busy}>Rút đồng ý tiếp thị</Button>
-                : <Button variant="ghost" icon="check" onClick={grant} disabled={busy}>Ghi nhận đồng ý tiếp thị</Button>}
+                : <Button variant="ghost" icon="check" onClick={() => setGranting(!granting)} disabled={busy}>Ghi nhận đồng ý tiếp thị</Button>}
               {canHistory && <Button variant="ghost" icon="clock" onClick={showHistory}>Lịch sử đồng ý</Button>}
             </Toolbar>
+            {granting && !c.patient.marketing_consent && (
+              <form onSubmit={grant} data-testid="crm-consent-form">
+                <FormGrid>
+                  <Field label="Nguồn đồng ý"><Select name="source" options={CONSENT_SOURCE} required /></Field>
+                  <Field label="Bằng chứng (số phiếu...), tối đa 200 ký tự"><input name="evidence" maxLength={200} required placeholder="Ví dụ: phiếu số 0456" /></Field>
+                  <Field label="Ghi chú"><input name="note" maxLength={300} /></Field>
+                  <div style={{ alignSelf: 'end' }}><Button variant="pri" type="submit" icon="check" disabled={busy}>Lưu đồng ý</Button></div>
+                </FormGrid>
+              </form>
+            )}
             {history && (
               <p className="muted">
                 {history.length
-                  ? history.map((x) => `${date(x.at)} ${x.action === 'grant' ? 'đồng ý' : 'rút đồng ý'}`).join('; ')
+                  ? history.map((x) => `${date(x.at)} ${x.action === 'grant' ? 'đồng ý' : 'rút đồng ý'}${x.evidence ? ` (${CONSENT_SOURCE[x.source] ?? x.source}: ${x.evidence})` : ''}`).join('; ')
                   : 'Chưa có lịch sử đồng ý được ghi'}
               </p>
             )}

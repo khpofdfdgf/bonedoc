@@ -45,6 +45,9 @@ function migrate(db) {
     key TEXT PRIMARY KEY, value TEXT, updated_by INTEGER, updated_at TEXT);
   `);
   // Ghi chú ngắn dành cho người giao (đơn thuốc): thay cho ghi chú tự do deliveries.note, vốn không tới người giao.
+  // Mã nhận hàng: wrong_total = số lần nhập sai cả lượt giao (gửi lại mã không xóa, chỉ nhận hàng mới / giao lại mới xóa); last_send_at = lần gửi mã thành công gần nhất.
+  if (!db.hasColumn('delivery_otp', 'wrong_total')) db.exec('ALTER TABLE delivery_otp ADD COLUMN wrong_total INTEGER NOT NULL DEFAULT 0');
+  if (!db.hasColumn('delivery_otp', 'last_send_at')) db.exec('ALTER TABLE delivery_otp ADD COLUMN last_send_at TEXT');
   if (!db.hasColumn('deliveries', 'courier_note')) db.exec('ALTER TABLE deliveries ADD COLUMN courier_note TEXT');
 }
 module.exports = { migrate };

@@ -73,7 +73,9 @@ module.exports = async ({ B, base, login, step, shot, sleep }) => {
 
   await step('ghi nhận đồng ý tiếp thị (hộp nhập ghi chú) + lịch sử đồng ý', async () => {
     await clickText('[data-testid=crm-detail]', 'Ghi nhận đồng ý tiếp thị');
-    await askOk('Ký phiếu đồng ý tại quầy');
+    if (!(await B.waitFor("document.querySelector('[data-testid=crm-consent-form]')"))) throw new Error('Không thấy form nguồn + bằng chứng đồng ý');
+    await B.type('[data-testid=crm-consent-form] input[name=evidence]', 'Phiếu số 0456');   // nguồn mặc định: phiếu giấy
+    await submit('[data-testid=crm-consent-form] input[name=evidence]');
     const ok = await B.waitFor("document.querySelector('[data-testid=crm-detail]').textContent.includes('Rút đồng ý tiếp thị')");
     await clickText('[data-testid=crm-detail]', 'Lịch sử đồng ý');
     const h = await B.waitFor("[...document.querySelectorAll('[data-testid=crm-detail] p.muted')].some(p => /\\d{2}:\\d{2} đồng ý/.test(p.textContent))");
@@ -157,6 +159,7 @@ module.exports = async ({ B, base, login, step, shot, sleep }) => {
     await B.type('input[name=name]', 'Nhắc tái khám ' + stamp);
     await B.select('select[name=kind]', 'recall');
     await B.type('input[name=template]', 'Chào {ten}, mời bạn tái khám tại {chi_nhanh}');
+    if (!(await B.waitFor("document.querySelector('[data-testid=sms-care-note]')"))) throw new Error('Không thấy ghi chú SMS dùng mẫu cố định cho tin chăm sóc');
     await submit('input[name=template]');
     if (!(await has('b', 'Nhắc tái khám ' + stamp))) return false;
     await clickText('[data-page="crm_campaigns"]', 'Xem trước người nhận');

@@ -139,6 +139,8 @@ module.exports = async ({ B, base, step, shot, login }) => {
     if (!/1 tệp bỏ qua/.test(sum1)) throw new Error('tệp .txt phải bị bỏ qua: ' + sum1);
     await setFiles('input[data-cd="photo-input"]', [put('anh-chup.png', png())]);
     await B.waitFor(`/Đã xử lý: 3\\/3/.test(document.querySelector('[data-cd="up-summary"]')?.textContent || '')`, 20000);
+    // danh sách tệp tải lại từ máy chủ sau khi tải xong: chờ đủ 3 dòng (máy bận thì chậm hơn tiến độ)
+    await B.waitFor(`document.querySelectorAll('[data-cd="files"] .cd-file-name').length >= 3`, 10000);
     const names = await B.ev(`[...document.querySelectorAll('[data-cd="files"] .cd-file-name')].map((e) => e.textContent)`);
     if (names.length !== 3) throw new Error('danh sách tệp: ' + JSON.stringify(names));
     await B.waitFor(`document.querySelector('[data-cd="files"]') && document.querySelector('[data-cd="files"]').textContent.includes('anh-chup.png')`, 10000);

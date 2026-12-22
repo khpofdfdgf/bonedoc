@@ -85,6 +85,8 @@ test('mã nhận hàng sai: đếm lần sai, khóa, điều phối mở khóa b
   assert.equal(r.status, 423);
   assert.equal(status(id), 'in_transit');
   assert.equal((await ship1.post(`/api/delivery/${id}/otp`, {})).status, 403);   // người giao không tự mở khóa
+  assert.equal((await manager.post(`/api/delivery/${id}/otp`, {})).status, 429, 'vừa gửi mã: chờ 60 giây');
+  t.db.run("UPDATE delivery_otp SET last_send_at = '2000-01-01T00:00:00' WHERE delivery_id = ?", id);
   assert.equal((await manager.post(`/api/delivery/${id}/otp`, {})).status, 200);
   const fresh = lastCode(id);
   assert.equal((await ship1.post(`/api/delivery/${id}/deliver`, deliverBody(fresh))).status, 200);

@@ -66,11 +66,14 @@ function migrate(db) {
   addCol('crm_outbox', 'cost_vnd', 'INTEGER DEFAULT 0');
   addCol('crm_outbox', 'delivery_status', 'TEXT');          // delivered | read | failed (theo callback nhà cung cấp)
   addCol('crm_outbox', 'delivery_at', 'TEXT');
+  addCol('crm_outbox', 'tpl', 'TEXT');                       // mẫu tin của cổng SMS cho tin chăm sóc (recall_remind | survey_invite)
+  addCol('crm_outbox', 'tpl_vars', 'TEXT');                  // giá trị điền mẫu (JSON), ngoài clinic / phone do cổng lấy từ cài đặt
+  addCol('crm_consent_log', 'evidence', 'TEXT');             // bằng chứng đồng ý tiếp thị (số phiếu, ...)
 }
 
 function routes(r, ctx, H) {
   const { db, fail } = ctx;
-  const { STAFF, CAMPAIGN_ROLES, localDate, localIso, addDays, getPatient, balance, tableExists, CHANNELS, normPhone, optedOut } = H;
+  const { STAFF, CAMPAIGN_ROLES, localDate, localIso, addDays, getPatient, balance, tableExists, CHANNELS, normPhone, optedOut, isDnc, windowOf, adPrefix, nextWindow, smsGw, setting, clinicName, SOURCES, OPTOUT_HINT } = H;
   const MGR = ['manager'];
   const nowIso = () => new Date().toISOString();
 
@@ -396,36 +399,45 @@ function routes(r, ctx, H) {
     });
     q.audit('points_expire', 'crm_member', null, { patients, points }); return { patients, points, ref };
   });
-  r.post('/api/crm/points/expiry-notice', MGR, (q) => {   // thông báo trước 30 ngày (tin chăm sóc, không phải quảng cáo)
+  // Nhắc điểm sắp hết hạn (trước 30 ngày) coi là khuyến mãi: chỉ gửi người đã đồng ý nhận tiếp thị, chưa từ chối, không nằm trong DNC;
+  // đi theo đường quảng cáo (nhãn QC, khung 7:00-22:00, tối đa 3 tin/ngày, cổng kind 'ads').
+  r.post('/api/crm/points/expiry-notice', MGR, (q) => {
     const c0 = cutoffAt(expireMonths(q)), c1 = cutoffAt(expireMonths(q), POINT_NOTICE_DAYS), month = localDate().slice(0, 7);
-    let queued = 0, skipped = 0;
+    const when = nextWindow(new Date(), windowOf(q));
+    let queued = 0, skipped = 0, no_consent = 0;
     for (const pid of patientsWithPoints()) {
       const n = expirable(pid, c1) - expirable(pid, c0);
       if (n <= 0) continue;
       const p = db.get('SELECT * FROM patients WHERE id = ?', pid);
       if (!p?.phone || p.deleted_at) { skipped++; continue; }
+      if (p.marketing_consent !== 1 || optedOut(pid, 'sms') || isDnc(p)) { no_consent++; continue; }
+      const body = `${adPrefix(q)} ${p.full_name} có ${n} điểm thành viên sẽ hết hạn trong ${POINT_NOTICE_DAYS} ngày tới. Vui lòng sử dụng trước hạn.${smsGw() ? '' : OPTOUT_HINT}`;
       const res = db.run(`INSERT OR IGNORE INTO crm_outbox(patient_id, channel, category, to_addr, body, ref_type, scheduled_at, dedupe_key) VALUES (?,?,?,?,?,?,?,?)`,
-        pid, 'sms', 'care', p.phone, `${p.full_name} có ${n} điểm thành viên sẽ hết hạn trong ${POINT_NOTICE_DAYS} ngày tới. Vui lòng sử dụng trước hạn.`, 'points_expiry', localIso(), `pexp:${pid}:${month}`);
+        pid, 'sms', 'marketing', p.phone, body, 'points_expiry', localIso(when), `pexp:${pid}:${month}`);
       if (res.changes) queued++; else skipped++;
     }
-    q.audit('points_expiry_notice', 'crm_member', null, { queued }); return { queued, skipped };
+    q.audit('points_expiry_notice', 'crm_member', null, { queued, no_consent }); return { queued, skipped, no_consent };
   });
-
   // ================= Đồng ý tiếp thị (QL-11) =================
   r.post('/api/crm/consent', STAFF, (q) => {
     const p = getPatient(q.body.patient_id, q), action = q.body.action;
     if (!['grant', 'withdraw'].includes(action)) fail(400, 'action phải là grant hoặc withdraw');
     if (action === 'withdraw') { H.optOut(q, p.id, q.body.channel || 'all', 'staff', q.body.note); return { ok: true, marketing_consent: 0 }; }
+    // Ghi nhận đồng ý phải có nguồn (danh sách cố định) và bằng chứng (vd. số phiếu giấy); lưu kèm thời điểm và người ghi (cột at, created_by).
+    const source = String(q.body.source ?? '').trim(), evidence = String(q.body.evidence ?? '').trim();
+    if (!SOURCES.includes(source)) fail(400, `Cần chọn nguồn đồng ý: ${SOURCES.join(', ')}`, { field: 'source' });
+    if (!evidence) fail(400, 'Cần ghi bằng chứng đồng ý (ví dụ số phiếu)', { field: 'evidence' });
+    if (evidence.length > 200) fail(400, 'Bằng chứng tối đa 200 ký tự', { field: 'evidence' });
     db.tx(() => {
       db.run('UPDATE patients SET marketing_consent = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', p.id);
-      db.run("INSERT INTO crm_consent_log(patient_id, action, channel, source, note, created_by) VALUES (?, 'grant', 'all', 'staff', ?, ?)", p.id, q.body.note ?? null, q.user.id);
+      db.run("INSERT INTO crm_consent_log(patient_id, action, channel, source, evidence, note, created_by) VALUES (?, 'grant', 'all', ?, ?, ?, ?)", p.id, source, evidence, q.body.note ? String(q.body.note).slice(0, 300) : null, q.user.id);
     });
-    q.audit('consent_grant', 'patient', p.id); return { ok: true, marketing_consent: 1 };
+    q.audit('consent_grant', 'patient', p.id, { source, evidence }); return { ok: true, marketing_consent: 1 };
   });
   r.get('/api/crm/consent/:patientId/history', CAMPAIGN_ROLES, (q) => {
     const p = getPatient(q.params.patientId, q);
     q.audit('read', 'patient', p.id, { module: 'crm', view: 'consent' });
-    return db.all('SELECT id, action, channel, source, note, created_by, at FROM crm_consent_log WHERE patient_id = ? ORDER BY id DESC', p.id);
+    return db.all('SELECT id, action, channel, source, evidence, note, created_by, at FROM crm_consent_log WHERE patient_id = ? ORDER BY id DESC', p.id);
   });
   r.get('/api/crm/consent/report', CAMPAIGN_ROLES, (q) => {
     const st = q.query.status, sc = q.scope.sql('p.branch_id', 'patients');
@@ -494,9 +506,18 @@ function routes(r, ctx, H) {
     if (!addr) return { ok: false, reason: 'no_contact' };
     if (db.get('SELECT 1 FROM crm_outbox WHERE dedupe_key = ?', `survey:${v.id}`)) return { ok: false, reason: 'duplicate' };
     const token = crypto.randomBytes(18).toString('hex'), form = activeForm();
+    // Liên kết khảo sát: địa chỉ công khai (cài đặt reception.public_url hoặc PUBLIC_URL) + /khao-sat/<mã>. Qua cổng SMS thì phải là liên kết http(s) hợp lệ
+    // (mẫu survey_invite, không tên người, không nói đã khám); không dựng được thì không gửi SMS, các kênh khác vẫn gửi.
+    const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
+    const origin = [setting('reception.public_url'), process.env.PUBLIC_URL].map(x => String(x || '').trim().replace(/\/+$/, '')).find(x => ORIGIN.test(x)) ?? '';
+    const code = ctx.tenant?.code ?? ctx.platform?.code;
+    const link = `${origin}/khao-sat/${token}${code ? '?clinic=' + encodeURIComponent(code) : ''}`;
+    const viaGate = channel === 'sms' && !!smsGw();
+    if (viaGate && (!origin || link.length > 120)) return { ok: false, reason: 'no_link' };
     db.run('INSERT INTO crm_survey_tokens(token_hash, visit_id, patient_id, form_id, expires_at) VALUES (?,?,?,?,?)', hashTok(token), v.id, p.id, form.id, new Date(Date.now() + SURVEY_TOKEN_DAYS * 86400e3).toISOString());
-    db.run(`INSERT INTO crm_outbox(patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key) VALUES (?,?,?,?,?,?,?,?,?)`,
-      p.id, channel, 'care', addr, `Cảm ơn ${p.full_name} đã khám. Mời bạn đánh giá mức hài lòng (0-10): /khao-sat/${token}`, 'visit', v.id, localIso(), `survey:${v.id}`);
+    const body = channel === 'sms' ? `${clinicName()} mời bạn đánh giá chất lượng dịch vụ tại: ${link}` : `Cảm ơn ${p.full_name} đã khám. Mời bạn đánh giá mức hài lòng (0-10): ${link}`;
+    db.run(`INSERT INTO crm_outbox(patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl, tpl_vars) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      p.id, channel, 'care', addr, body, 'visit', v.id, localIso(), `survey:${v.id}`, viaGate ? 'survey_invite' : null, viaGate ? JSON.stringify({ link }) : null);
     return { ok: true, token };
   }
   // Quét lượt khám đã kết thúc và chưa có khảo sát: gửi sau SURVEY_DELAY_MIN phút (gọi bằng lịch hoặc bằng tay). Đánh dấu within_sla nếu gửi trong 2 giờ sau khi kết thúc.
@@ -507,7 +528,7 @@ function routes(r, ctx, H) {
     const rows = db.all(`SELECT v.* FROM visits v WHERE v.status = 'done' AND COALESCE(v.finished_at, v.registered_at) <= ? AND COALESCE(v.finished_at, v.registered_at) >= ? AND ${sc.sql}
       AND NOT EXISTS (SELECT 1 FROM crm_feedback f WHERE f.kind = 'survey' AND f.visit_id = v.id) ORDER BY v.id LIMIT 500`,
       localIso(new Date(now.getTime() - delay * 60e3)), localIso(addDays(now, -2)), ...sc.params);
-    const out = { queued: 0, skipped: { complaint_open: 0, no_contact: 0, duplicate: 0 }, within_sla: 0, late: 0 };
+    const out = { queued: 0, skipped: { complaint_open: 0, no_contact: 0, duplicate: 0, no_link: 0 }, within_sla: 0, late: 0 };
     for (const v of rows) {
       const p = db.get('SELECT * FROM patients WHERE id = ? AND deleted_at IS NULL', v.patient_id);
       if (!p) continue;

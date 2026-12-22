@@ -251,6 +251,7 @@ test('GH: mất mạng: giao/nhận/không thành công lần 2 đều 409; mã 
   const exp = await ship1.post(`/api/delivery/${id}/deliver`, deliverBody(code));
   assert.equal(exp.status, 409); assert.equal(exp.data.expired, true);
   assert.equal(status(id), 'in_transit');
+  t.db.run("UPDATE delivery_otp SET last_send_at = '2000-01-01T00:00:00' WHERE delivery_id = ?", id);   // quá 60 giây từ lần gửi trước
   assert.equal((await ship1.post(`/api/delivery/${id}/otp`, {})).status, 200);
   const ok = await ship1.post(`/api/delivery/${id}/deliver`, deliverBody(lastCode(id)));
   assert.equal(ok.status, 200, JSON.stringify(ok.data));

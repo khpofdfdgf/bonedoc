@@ -90,7 +90,7 @@ function routes(pr, pctx) {
   const phoneHash = (p) => PC.phoneHash(normPhone(p));
   const maskPhone = (p) => { const s = normPhone(p); return s.length >= 7 ? s.slice(0, 3) + '****' + s.slice(-3) : '***'; };
   const termsVersion = () => String(LG('terms_version', '1.0'));
-  const ipRl = rateLimiter({ windowMs: 3600e3 });
+  const ipRl = rateLimiter({ windowMs: 3600e3 }), ipDayRl = rateLimiter({ windowMs: 864e5 });
   const dec = (v) => { try { return v ? PC.decrypt(v) : null; } catch { return null; } };
   const enc = (v) => (v == null || v === '' ? null : PC.encrypt(String(v)));
 
@@ -101,7 +101,14 @@ function routes(pr, pctx) {
   // ---------- OTP ----------
   // Nhà cung cấp gửi mã: providers[tên].send({ phone, code, purpose, text }) -> { ok, channel?, error? }. Chọn bằng pa_config.otp_provider.
   // 'mock' (mặc định): không gửi thật; khi chưa chạy thật, trả dev_code để thử. Chạy thật với mock bị chặn (trừ PATIENT_OTP_MOCK=1).
-  const providers = { mock: { label: 'Mô phỏng (không gửi thật)', send: () => ({ ok: true, channel: 'mock' }) } };
+  // 'sms': qua cổng SMS dùng chung (pctx.services.sms), mẫu otp_login (đăng nhập) / otp_elevate (xác nhận lại và mục đích khác). Lỗi cổng (400/429/503) ném nguyên ra cho người dùng.
+  // Mặc định (chưa đặt pa_config.otp_provider): 'sms' khi cổng đang chạy thật, không thì 'mock'.
+  const providers = { mock: { label: 'Mô phỏng (không gửi thật)', send: () => ({ ok: true, channel: 'mock' }) },
+    sms: { label: 'SMS (cổng dùng chung)', send: ({ phone, code, purpose }) => {
+      const g = pctx.services.sms; if (!g) fail(503, 'Chưa có cổng SMS. Liên hệ quản trị hệ thống.');
+      g.send({ to: phone, template: purpose === 'login' ? 'otp_login' : 'otp_elevate', vars: { code, minutes: OTP_TTL / 60 } }, { ref: 'otp:patient' });
+      return { ok: true, channel: 'sms' };
+    } } };
   const cfg = (k, d) => pdb.get('SELECT value FROM pa_config WHERE key = ?', k)?.value ?? d;
   const otpHash = (ph, purpose, code) => PC.blindHash(`otp:${ph}:${purpose}:${code}`);
   function otpSend({ phone, purpose = 'login', ip = null, ref = null } = {}) {
@@ -114,17 +121,25 @@ function routes(pr, pctx) {
     const last = pdb.get('SELECT created_at FROM pa_otps WHERE phone_hash = ? AND purpose = ? ORDER BY id DESC LIMIT 1', ph, purpose);
     const wait = last ? OTP_RESEND - Math.floor((Date.now() - Date.parse(last.created_at)) / 1000) : 0;
     if (wait > 0) fail(429, `Vui lòng chờ ${wait} giây rồi gửi lại mã`, { resend_in: wait });
-    if (ip) { if (ipRl.count('otp:' + ip) >= 20) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.'); ipRl.note('otp:' + ip); }
-    const name = cfg('otp_provider', 'mock'), prov = providers[name] || providers.mock, mock = !providers[name] || name === 'mock';
+    // theo IP: 20 mã mỗi giờ và 50 mã mỗi ngày (chống bơm tin tốn tiền qua API công khai; trần chung của cổng SMS chặn thêm)
+    if (ip) {
+      if (ipRl.count('otp:' + ip) >= 20 || ipDayRl.count('otp:' + ip) >= 50) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
+      ipRl.note('otp:' + ip); ipDayRl.note('otp:' + ip);
+    }
+    const name = cfg('otp_provider', null) || (pctx.services.sms?.live() ? 'sms' : 'mock'), prov = providers[name] || providers.mock, mock = !providers[name] || name === 'mock';
     if (mock && PROD && process.env.PATIENT_OTP_MOCK !== '1') fail(503, 'Chưa cấu hình nhà cung cấp gửi mã OTP (SMS hoặc Zalo). Liên hệ quản trị hệ thống.');
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
-    pdb.run('UPDATE pa_otps SET used_at = ? WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL', 'superseded', ph, purpose);
-    pdb.run('INSERT INTO pa_otps(phone_hash, purpose, code_hash, expires_at, channel, ip, ref, created_at) VALUES (?,?,?,?,?,?,?,?)', ph, purpose, otpHash(ph, purpose, code), later(OTP_TTL * 1000), name, ip, ref, now());
+    // Gửi trước, lưu mã sau: gửi lỗi thì mã cũ (nếu còn hạn) vẫn dùng được. Lỗi rõ từ cổng SMS (400 / 429 / 503) báo nguyên văn cho người dùng.
     let r;
     try { r = prov.send({ phone: p, code, purpose, text: `Ma xac thuc cua ban la ${code}. Khong chia se ma nay cho bat ky ai. Het han sau ${OTP_TTL / 60} phut.` }) || {}; }
-    catch (e) { r = { ok: false, error: e.message }; }
+    catch (e) {
+      if (e.status) throw e;
+      r = { ok: false, error: e.message };
+    }
     if (!r.ok) fail(502, 'Không gửi được mã xác thực, thử lại sau');
-    return { ok: true, channel: r.channel || name, expires_in: OTP_TTL, resend_in: OTP_RESEND, phone_masked: maskPhone(p), ...(mock && !PROD ? { dev_code: code } : {}) };
+    pdb.run('UPDATE pa_otps SET used_at = ? WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL', 'superseded', ph, purpose);
+    pdb.run('INSERT INTO pa_otps(phone_hash, purpose, code_hash, expires_at, channel, ip, ref, created_at) VALUES (?,?,?,?,?,?,?,?)', ph, purpose, otpHash(ph, purpose, code), later(OTP_TTL * 1000), name, ip, ref, now());
+    return { ok: true, channel: r.channel || name, expires_in: OTP_TTL, resend_in: OTP_RESEND, phone_masked: maskPhone(p), ...(mock && !PROD && process.env.DEV_OTP === '1' ? { dev_code: code } : {}) };
   }
   // Kiểm tra mã. Sai thì ném lỗi 400 (còn lượt) hoặc 429 (hết lượt). Đúng thì trả true và mã hết dùng được.
   function otpVerify({ phone, purpose = 'login', code } = {}) {

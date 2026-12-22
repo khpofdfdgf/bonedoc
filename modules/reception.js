@@ -209,6 +209,9 @@ function migrate(db) {
   if (!db.hasColumn('reminders', 'send_after')) db.exec('ALTER TABLE reminders ADD COLUMN send_after TEXT');   // TD-19: giờ được phép gửi (đã dời khỏi khung 21:00-07:00)
   if (!db.hasColumn('reminders', 'attempts')) db.exec('ALTER TABLE reminders ADD COLUMN attempts INTEGER DEFAULT 0');
   if (!db.hasColumn('reminders', 'reply')) db.exec('ALTER TABLE reminders ADD COLUMN reply TEXT');
+  if (!db.hasColumn('reminders', 'slot_at')) db.exec('ALTER TABLE reminders ADD COLUMN slot_at TEXT');       // giờ khám của khung trống (tin waitlist): lấy từ lịch bị huỷ, không dò trong nội dung tin
+  if (!db.hasColumn('reminders', 'planned_at')) db.exec('ALTER TABLE reminders ADD COLUMN planned_at TEXT');   // giờ gửi dự kiến ban đầu (giữ nguyên khi dời lại) để bỏ tin dời quá 24 giờ
+  if (!db.hasColumn('reminders', 'error')) db.exec('ALTER TABLE reminders ADD COLUMN error TEXT');   // lý do lỗi / dời lại khi gửi qua cổng SMS
   if (!db.hasColumn('appointments', 'consent_version')) db.exec('ALTER TABLE appointments ADD COLUMN consent_version TEXT');
   if (!db.hasColumn('appointments', 'consent_at')) db.exec('ALTER TABLE appointments ADD COLUMN consent_at TEXT');
   if (!db.hasColumn('patient_merges', 'reason')) db.exec('ALTER TABLE patient_merges ADD COLUMN reason TEXT');
@@ -255,6 +258,39 @@ function routes(r, ctx) {
   const msgBooking = (code, start) => `${clinicName()}: đã đặt lịch khám mã ${code} lúc ${start.replace('T', ' ')}.`;
   const msgAppt = (code, start) => `${clinicName()}: nhắc lịch khám mã ${code} lúc ${start.replace('T', ' ')}. Vui lòng chuẩn bị theo hướng dẫn của phòng khám.`;
   const msgFollowup = (due) => `${clinicName()}: nhắc lịch tái khám ngày ${due}. Vui lòng liên hệ phòng khám để biết thêm.`;
+
+  // ---- Gửi tin qua cổng SMS dùng chung (ctx.platform.services.sms). Không có nền tảng: giữ adapter mô phỏng cũ.
+  // Chỉ kênh 'sms' đi qua cổng; kênh 'zalo' vẫn mô phỏng. Tin dùng mẫu của cổng (không dấu, không lý do khám).
+  const smsGw = () => ctx.platform?.services?.sms ?? null;
+  const notifierMode = () => (smsGw() ? (smsGw().live() ? 'sms' : 'mock') : adapters.notifier.mode);
+  const notifierNote = () => (smsGw() ? (smsGw().live() ? 'Kênh SMS gửi qua cổng SMS dùng chung; kênh Zalo vẫn mô phỏng' : 'Cổng SMS đang mô phỏng (chưa cấu hình nhà cung cấp); kênh Zalo vẫn mô phỏng') : adapters.notifier.note);
+  const smsClinicPhone = () => db.get("SELECT value FROM settings WHERE key = 'clinic_phone'")?.value || 'phong kham';
+  const viDate = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  // Nội dung mẫu cho một tin nhắc. Ngày giờ lấy từ CỘT của bản ghi gốc (appointments.start_at, followups.due_date, reminders.slot_at), không dò trong nội dung tin.
+  function smsPayload(m) {
+    const clinic = clinicName(), phone = smsClinicPhone();
+    const appt = ['appointment', 'appointment_2h', 'booking_confirm'].includes(m.kind) ? db.get('SELECT start_at FROM appointments WHERE id = ?', m.ref_id) : null;
+    const at = (s) => (isLocal(s) ? { time: s.slice(11, 16), date: viDate(s.slice(0, 10)) } : null);
+    if (appt) { const t = at(appt.start_at); return t && { template: m.kind === 'booking_confirm' ? 'booking_confirm' : 'appt_remind', vars: { clinic, ...t, phone } }; }
+    if (m.kind === 'waitlist') { const t = at(m.slot_at); return t && { template: 'waitlist_open', vars: { clinic, ...t, phone } }; }
+    if (m.kind === 'followup') { const f = db.get('SELECT due_date FROM followups WHERE id = ?', m.ref_id); return f && isDate(String(f.due_date).slice(0, 10)) ? { template: 'followup_remind', vars: { clinic, date: viDate(String(f.due_date).slice(0, 10)), phone } } : null; }
+    return null;
+  }  // Trả { ok, mode } | { ok: false, defer, error } (429 / 409: dời lại) | { ok: false, fatal, error } (400 / 503: đánh dấu lỗi) | { ok: false, error } (lỗi khác: thử lại).
+  function notifyRem(m, payload) {
+    const gw = smsGw();
+    if (m.channel !== 'sms' || !gw) return adapters.notifier.send(m);
+    payload = payload ?? smsPayload(m);
+    if (!payload) return { ok: false, fatal: true, error: 'Không dựng được nội dung tin SMS' };
+    try {
+      const res = gw.send({ to: m.phone, ...payload }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: m.id ? `reminder:${m.id}` : `queue:${m.ref_id ?? ''}` });
+      return { ok: true, mode: res.mock ? 'mock' : 'sms' };
+    } catch (e) {
+      if (e.status === 429 || e.status === 409) return { ok: false, defer: true, error: e.message };
+      if (e.status === 503) return { ok: false, fatal: true, error: 'Chưa cấu hình SMS: ' + e.message };
+      if (e.status === 400) return { ok: false, fatal: true, error: e.message };
+      return { ok: false, error: e.message };
+    }
+  }
 
   // ---------- bệnh nhân: truy vấn & trình bày
   const getPatient = (id) => db.get('SELECT * FROM patients WHERE id = ? AND deleted_at IS NULL', id);
@@ -373,8 +409,9 @@ function routes(r, ctx) {
       setExt(id, eff);
       if (b.consent) db.run('INSERT INTO patient_consents(patient_id, kind, granted, version, given_by, recorded_by) VALUES (?,?,?,?,?,?)',
         id, 'data_processing', 1, consentVersion(q), b.consent_given_by || (age != null && age < minorAge(q) ? eff.guardian_name : eff.full_name), q.user.id ?? null);
-      if (b.marketing_consent) db.run('INSERT INTO patient_consents(patient_id, kind, granted, version, given_by, recorded_by) VALUES (?,?,?,?,?,?)',
-        id, 'marketing', 1, consentVersion(q), eff.full_name, q.user.id ?? null);
+      // đồng ý nhận tin tiếp thị lúc đăng ký: lưu phiên bản nội dung, người đồng ý, người ghi, thời điểm và nguồn làm bằng chứng
+      if (b.marketing_consent) db.run('INSERT INTO patient_consents(patient_id, kind, granted, version, given_by, note, recorded_by) VALUES (?,?,?,?,?,?,?)',
+        id, 'marketing', 1, consentVersion(q), eff.full_name, 'nguồn: ' + (opt.source && opt.source !== 'counter' ? String(opt.source).slice(0, 30) : 'quầy tiếp đón'), q.user.id ?? null);
       return id;
     });
     q.audit('create', 'patient', id, opt.source && opt.source !== 'counter' ? { source: opt.source } : undefined);
@@ -630,6 +667,12 @@ function routes(r, ctx) {
     const p = ownPatient(q, q.params.id); if (!p) fail(404, 'Không thấy bệnh nhân');
     const kind = q.body.kind, granted = q.body.granted ? 1 : 0;
     if (!['data_processing', 'marketing'].includes(kind)) fail(400, 'kind: data_processing | marketing');
+    // Ghi đồng ý nhận tin tiếp thị phải chứng minh được (Luật Bảo vệ dữ liệu cá nhân): người đồng ý + bằng chứng (số phiếu, kênh...)
+    if (kind === 'marketing' && granted) {
+      const ev = String(q.body.note ?? '').trim();
+      if (!String(q.body.given_by ?? '').trim() || ev.length < 2 || ev.length > 200)
+        fail(400, 'Ghi đồng ý nhận tin tiếp thị cần tên người đồng ý (given_by) và bằng chứng (note, vd. số phiếu đồng ý), tối đa 200 ký tự', { field: 'note' });
+    }
     const v = consentVersion(q);
     db.tx(() => {
       db.run('INSERT INTO patient_consents(patient_id, kind, granted, version, given_by, note, recorded_by) VALUES (?,?,?,?,?,?,?)', p.id, kind, granted, v, q.body.given_by ?? null, q.body.note ?? null, q.user.id);
@@ -873,7 +916,7 @@ function routes(r, ctx) {
     if (w) {
       const wp = getPatient(w.patient_id);
       db.run('UPDATE waitlist SET status = ?, notified_at = ? WHERE id = ?', 'notified', nowLocal(), w.id);
-      db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message) VALUES ('waitlist', ?, ?, ?, 'zalo', ?)", w.id, w.patient_id, wp?.phone ?? null, `${clinicName()}: có khung giờ trống ${a.start_at.replace('T', ' ')}. Vui lòng liên hệ phòng khám để đặt.`);
+      db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message, slot_at) VALUES ('waitlist', ?, ?, ?, 'zalo', ?, ?)", w.id, w.patient_id, wp?.phone ?? null, `${clinicName()}: có khung giờ trống ${a.start_at.replace('T', ' ')}. Vui lòng liên hệ phòng khám để đặt.`, a.start_at);
       notified = w.id;
     }
     return { late_cancel: !!late, waitlist_notified: notified };
@@ -1312,24 +1355,48 @@ function routes(r, ctx) {
         msgFollowup(f.due_date), afterQuiet(nowLocal())).changes;
     return { queued: n };
   });
+  const SOURCE_KINDS = ['appointment', 'appointment_2h', 'booking_confirm'];
+  const REMIND_MAX_DELAY_MIN = 24 * 60;   // tin bị cổng dời (429 / 409) quá 24 giờ so với giờ gửi dự kiến thì bỏ
+  // Trước khi gửi: null (gửi được) | { skip: lý do } (bỏ, ghi lý do) | { hold: lý do } (giữ trong hàng đợi, chưa gửi).
+  function remGuard(m, now) {
+    if (SOURCE_KINDS.includes(m.kind)) {
+      const a = db.get('SELECT status, source, start_at FROM appointments WHERE id = ?', m.ref_id);
+      if (!a || !['pending', 'confirmed'].includes(a.status)) return { skip: 'Lịch hẹn đã huỷ hoặc không còn hiệu lực' };
+      if (m.kind === 'booking_confirm') {
+        if (a.start_at < now) return { skip: 'Đã quá giờ hẹn, không cần xác nhận đặt lịch' };
+        // Lịch người ngoài tự đặt (online / app / Zalo) chưa được nhân viên xác nhận: không gửi tin tới số do người ngoài nhập.
+        if (SELF_SOURCES.has(a.source) && a.status !== 'confirmed') return { hold: 'Lịch đặt online chờ nhân viên xác nhận, chưa gửi tin tới số do người đặt nhập' };
+      }
+    } else if (m.kind === 'followup') {
+      if (!['pending', 'booked'].includes(db.get('SELECT status FROM followups WHERE id = ?', m.ref_id)?.status)) return { skip: 'Lịch tái khám đã huỷ hoặc đã hoàn tất' };
+    } else if (m.kind === 'waitlist') {
+      if (db.get('SELECT status FROM waitlist WHERE id = ?', m.ref_id)?.status !== 'notified') return { skip: 'Người chờ đã huỷ hoặc đã được xếp lịch' };
+    }
+    if (m.planned_at && addMinutes(m.planned_at, REMIND_MAX_DELAY_MIN) < now) return { skip: 'Bị dời quá 24 giờ so với giờ gửi dự kiến (gửi bị giới hạn), không gửi nữa' };
+    return null;
+  }
   r.post('/api/reception/reminders/dispatch', ['manager'], (q) => {
     let sent = 0, skipped = 0, deferred = 0, failed = 0;
     const now = nowLocal();
-    if (inQuiet(now.slice(11, 16), quietWin())) return { sent, skipped, deferred: db.get("SELECT COUNT(*) n FROM reminders WHERE status = 'queued'").n, failed, quiet_hours: true, mode: adapters.notifier.mode, note: adapters.notifier.note };
+    if (inQuiet(now.slice(11, 16), quietWin())) return { sent, skipped, deferred: db.get("SELECT COUNT(*) n FROM reminders WHERE status = 'queued'").n, failed, quiet_hours: true, mode: notifierMode(), note: notifierNote() };
     for (const m of db.all("SELECT * FROM reminders WHERE status = 'queued'")) {
       if (!inScope(q, remBranch(m))) continue;
-      if (m.kind.startsWith('appointment') && !db.get("SELECT 1 x FROM appointments WHERE id = ? AND status IN ('pending','confirmed')", m.ref_id)) { db.run("UPDATE reminders SET status = 'skipped' WHERE id = ?", m.id); skipped++; continue; }   // lịch đã huỷ/đã đến
+      const g = remGuard(m, now);   // kiểm lại bản ghi gốc của tin trước khi gửi (mọi loại tin gắn với lịch hẹn)
+      if (g?.skip) { db.run("UPDATE reminders SET status = 'skipped', error = ? WHERE id = ?", g.skip, m.id); skipped++; continue; }
+      if (g?.hold) { db.run('UPDATE reminders SET error = ? WHERE id = ?', g.hold, m.id); deferred++; continue; }
       if (m.send_after && m.send_after > now) { deferred++; continue; }
       if (!m.phone) { db.run("UPDATE reminders SET status = 'skipped' WHERE id = ?", m.id); skipped++; continue; }
-      const res = adapters.notifier.send(m);
-      if (res.ok) { db.run("UPDATE reminders SET status = 'sent', mode = ?, sent_at = ?, attempts = attempts + 1 WHERE id = ?", res.mode, now, m.id); sent++; continue; }
+      const res = notifyRem(m);
+      if (res.ok) { db.run("UPDATE reminders SET status = 'sent', mode = ?, sent_at = ?, attempts = attempts + 1, error = NULL WHERE id = ?", res.mode, now, m.id); sent++; continue; }
+      if (res.defer) { db.run('UPDATE reminders SET send_after = ?, error = ?, planned_at = COALESCE(planned_at, ?) WHERE id = ?', addMinutes(now, 30), String(res.error).slice(0, 200), m.send_after || now, m.id); deferred++; continue; }   // 429 / 409 của cổng SMS: dời lại, không tính lần thử
+      if (res.fatal) { db.run("UPDATE reminders SET status = 'failed', attempts = attempts + 1, error = ? WHERE id = ?", String(res.error).slice(0, 200), m.id); failed++; continue; }   // 400 / 503: lỗi rõ, không thử lại
       // lỗi: đổi Zalo sang SMS, thử lại tối đa 3 lần rồi mới đánh dấu failed
       const tries = (m.attempts ?? 0) + 1;
       db.run('UPDATE reminders SET attempts = ?, channel = ?, status = ? WHERE id = ?', tries, m.channel === 'zalo' ? 'sms' : m.channel, tries >= 3 ? 'failed' : 'queued', m.id);
       if (tries >= 3) failed++; else deferred++;
     }
-    q.audit('dispatch_reminders', 'reminder', null, { sent, skipped, deferred, failed, mode: adapters.notifier.mode });
-    return { sent, skipped, deferred, failed, mode: adapters.notifier.mode, note: adapters.notifier.note };
+    q.audit('dispatch_reminders', 'reminder', null, { sent, skipped, deferred, failed, mode: notifierMode() });
+    return { sent, skipped, deferred, failed, mode: notifierMode(), note: notifierNote() };
   });
   // Bệnh nhân trả lời tin nhắc: 1 = xác nhận, 2 = huỷ lịch. Mock: lễ tân nhập thay; khi có nhà cung cấp thật thì webhook của họ gọi vào đây (cần đăng ký).
   r.post('/api/reception/reminders/:id/reply', RW, (q) => {
@@ -1347,7 +1414,7 @@ function routes(r, ctx) {
     return { ok: true, status: ans === '1' ? 'confirmed' : 'cancelled' };
   });
   r.get('/api/reception/reminders', ['manager', 'receptionist'], (q) => db.all('SELECT * FROM reminders ORDER BY id DESC LIMIT 400').filter(m => inScope(q, remBranch(m))).slice(0, 200));
-  r.get('/api/reception/integrations', ['manager'], () => ({ bhyt_gateway: { mode: adapters.bhytGateway.mode, note: adapters.bhytGateway.note }, notifier: { mode: adapters.notifier.mode, note: adapters.notifier.note } }));
+  r.get('/api/reception/integrations', ['manager'], () => ({ bhyt_gateway: { mode: adapters.bhytGateway.mode, note: adapters.bhytGateway.note }, notifier: { mode: notifierMode(), note: notifierNote() } }));
 
   // ---------- ĐẶT LỊCH ONLINE (PUBLIC): giới hạn tần suất, không lộ dữ liệu bệnh nhân khác
   const publicGuard = (q, max = 30) => { if (!rate('pub:' + clientIp(q), max)) fail(429, 'Bạn thao tác quá nhanh, vui lòng thử lại sau'); };
@@ -1434,9 +1501,10 @@ function routes(r, ctx) {
         if (!it || it.display_state !== 'waiting' || it.position - 1 > ahead) continue;
         const p = getPatient(it.patient_id), ch = db.get("SELECT value FROM settings WHERE key = 'reception.reminder_channel'")?.value ?? 'zalo';
         const msg = `${clinicName()}: còn ${Math.max(0, it.position - 1)} người trước số ${it.display_no}, mời bạn có mặt tại phòng ${it.room}.`;   // không đưa lý do khám vào tin
-        const res = p?.phone ? adapters.notifier.send({ phone: p.phone, message: msg }) : null;
-        db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message, status, mode, sent_at) VALUES ('queue_ahead', ?, ?, ?, ?, ?, ?, ?, ?)",
-          t.visit_id, it.patient_id, p?.phone ?? null, ch, msg, res?.ok ? 'sent' : 'skipped', res?.mode ?? adapters.notifier.mode, res?.ok ? nowLocal() : null);
+        const res = p?.phone ? notifyRem({ kind: 'queue_ahead', ref_id: t.visit_id, channel: ch, phone: p.phone, message: msg }, { template: 'queue_near', vars: { clinic: clinicName(), no: it.display_no } }) : null;
+        if (res?.defer) continue;   // cổng SMS báo quá giới hạn (429 / 409): để lần quét sau, chưa đánh dấu đã báo
+        db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message, status, mode, sent_at, error) VALUES ('queue_ahead', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          t.visit_id, it.patient_id, p?.phone ?? null, ch, msg, res?.ok ? 'sent' : res?.fatal ? 'failed' : 'skipped', res?.mode ?? notifierMode(), res?.ok ? nowLocal() : null, res?.ok || !res ? null : String(res.error).slice(0, 200));
         db.run('UPDATE reception_track SET notified_at = ? WHERE visit_id = ? AND notified_at IS NULL', nowLocal(), t.visit_id);
         n++;
       }

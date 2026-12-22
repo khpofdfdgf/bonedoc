@@ -1,5 +1,6 @@
 // Kịch bản trang web phần mềm /phan-mem + trang admin hệ thống "Đăng ký dùng thử" (Đợt 6, nhóm PM).
 //   Remove-Item Env:WEB_OUT,Env:WEB_ENTRIES,Env:DATA_DIR,Env:WEB_DIST,Env:WEB_STAFF_SCREENS,Env:WEB_PATIENT_SCREENS,Env:WEB_PATIENT_CARDS,Env:WEB_PAGES -ErrorAction SilentlyContinue
+//   Chạy thêm với $env:TRIAL_REQUIRE_OTP = '1' để thử bước xác minh SĐT bằng mã SMS (mô phỏng trả dev_code); bỏ biến sau khi chạy.
 //   node scripts/ui-check.js --build --entries site,index,platform --users none --flow scripts/ui-flows/sitepm.js --out "$env:KIROCREW_SCRATCH\sitepm"
 const PAGES = [['', /Phần mềm quản lý phòng khám nhiều cơ sở/], ['bang-gia', /Bảng giá/], ['dung-thu', /Đăng ký dùng thử/], ['bao-mat', /Bản nháp, chờ luật sư duyệt/], ['dieu-khoan', /Bản nháp, chờ luật sư duyệt/]];
 const VIEWS = [['390', { w: 390, h: 844, mobile: true }], ['1280', { w: 1280, h: 860, mobile: false }]];
@@ -8,6 +9,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
   const stamp = String(Date.now()).slice(-6);
   const clinic = 'PK Thử Nghiệm ' + stamp;
   const phone = '09' + stamp + '12';
+  let otpMode = false;   // true khi máy chủ bắt buộc mã SMS (ô #otp có trên biểu mẫu)
   const noOverflow = async () => {
     const o = await B.ev('document.documentElement.scrollWidth - document.documentElement.clientWidth');
     if (o > 1) throw new Error('trang tràn ngang ' + o + 'px');
@@ -62,6 +64,16 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     await B.type('#branches', '3');
     await B.type('#message', 'Muốn xem phần đặt lịch và nhà thuốc.');
     await B.click('#consent');
+    otpMode = await B.exists('#otp');
+    if (otpMode) {
+      await B.click('form button[type=submit]');   // chưa có mã: báo lỗi ở ô mã, chưa lưu
+      if (!(await B.waitFor("document.querySelector('#otp-e')"))) throw new Error('thiếu mã mà không báo lỗi ở ô mã');
+      await B.click('#otp-send');
+      const dev = await B.waitFor("(document.querySelector('[data-sw=dev-code]')||{}).textContent");
+      if (!dev) throw new Error('không thấy mã thử (dev_code)');
+      if (!(await B.waitFor("document.querySelector('#otp-send').disabled"))) throw new Error('nút gửi lại không đếm ngược');
+      await B.type('#otp', /(\d{6})/.exec(dev)[1]);
+    }
     await shot('dung-thu-dien-390');
     await B.click('form button[type=submit]');
     if (!(await B.waitFor("document.querySelector('[data-state=done]')"))) throw new Error('không thấy thông báo thành công: ' + (await B.text('form')).slice(0, 200));
@@ -73,6 +85,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
   await step('gửi lại cùng SĐT trong 24 giờ: vẫn báo đã nhận, không lộ trùng', async () => {
     await B.goto(base + '/phan-mem/dung-thu');
     await B.waitFor("document.querySelector('form[data-state=form] #full_name')");
+    if (await B.exists('#otp')) return 'bỏ qua: bắt buộc mã SMS, gửi lại mã phải chờ 60 giây';
     await B.type('#full_name', 'Trần Thị Bình'); await B.type('#phone', phone); await B.type('#email', `binh${stamp}@example.com`);
     await B.type('#clinic_name', clinic + ' (lần 2)'); await B.type('#province', 'Hà Nội');
     await B.click('#consent');
@@ -93,6 +106,8 @@ module.exports = async ({ B, base, pw, step, shot }) => {
       if (!t.includes(phone)) throw new Error('admin không thấy SĐT đã giải mã');
       if (t.includes('(lần 2)')) throw new Error('đăng ký trùng không được lưu');
       if (!(await B.exists('#nav button[data-k="trials"]'))) throw new Error('thiếu mục menu');
+      if (otpMode && !t.includes('SĐT đã xác minh')) throw new Error('admin không thấy nhãn SĐT đã xác minh');
+      if (!otpMode && !t.includes('SĐT chưa xác minh')) throw new Error('admin không thấy nhãn SĐT chưa xác minh');
       await shot(`admin-${vn}`);
       return 'ok';
     });

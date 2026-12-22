@@ -457,6 +457,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/crm/segments/:id/members` |  |  | [x] |  |  |  | [x] |  | [x] |  |  |  |  |  |
 | PUT | `/api/crm/segments/:id/members` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
 | POST | `/api/crm/segments/refresh` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/crm/sms-info` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
+| GET | `/api/crm/sms-usage` | [x] |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/crm/survey-forms` |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
 | PUT | `/api/crm/survey-forms` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/crm/survey/:token` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |

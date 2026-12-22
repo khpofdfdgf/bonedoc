@@ -31,6 +31,8 @@ function migrate(pdb) {
   CREATE INDEX IF NOT EXISTS mk_trials_phone ON mk_trials(phone_hash, created_at);
   CREATE INDEX IF NOT EXISTS mk_trials_status ON mk_trials(status, created_at);
   `);
+  // Cột thêm sau: 1 = SĐT đã xác minh bằng mã SMS lúc đăng ký (ALTER an toàn khi chạy lại)
+  if (!pdb.all('PRAGMA table_info(mk_trials)').some((c) => c.name === 'phone_verified')) pdb.exec('ALTER TABLE mk_trials ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0');
 }
 
 function routes(pr, pctx) {
@@ -41,6 +43,9 @@ function routes(pr, pctx) {
   const dedupeHours = () => { const n = Number(LG('trial_dedupe_hours', 24)); return Number.isFinite(n) && n > 0 ? n : 24; };
   const ipMax = () => { const n = Number(LG('trial_ip_max_per_hour', 8)); return Number.isInteger(n) && n >= 1 ? n : 8; };
   const dailyMax = () => { const n = Number(LG('trial_daily_max', 200)); return Number.isInteger(n) && n >= 1 ? n : 200; };
+  // Bắt buộc mã SMS khi cổng SMS chạy thật, hoặc TRIAL_REQUIRE_OTP=1 (để thử với mô phỏng). Cổng đọc lúc dùng vì mô-đun sms có thể nạp sau.
+  const smsGate = () => pctx.services.sms;
+  const otpRequired = () => !!(smsGate()?.live() || process.env.TRIAL_REQUIRE_OTP === '1');
   const enc = (v) => (v == null || v === '' ? null : PC.encrypt(String(v)));
   const dec = (v) => { try { return v ? PC.decrypt(v) : ''; } catch { return ''; } };
   const normPhone = (s) => { let p = String(s ?? '').replace(/[\s.\-()]/g, ''); if (p.startsWith('+84')) p = '0' + p.slice(3); else if (p.startsWith('84') && p.length === 11) p = '0' + p.slice(2); return p; };
@@ -85,11 +90,23 @@ function routes(pr, pctx) {
   pr.get('/api/platform/public/company', pr.PUBLIC, () => {
     const g = (k) => { const v = String(LG('company_' + k, '') ?? '').trim(); return v || null; };
     const f = { name: g('name'), tax_code: g('tax_code'), address: g('address'), phone: g('phone'), email: g('email'), ecommerce_notice: g('ecommerce_notice') };
-    return { ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v || UPDATING])), complete: Object.values(f).every(Boolean), consent_version: consentVersion(), retention_days: retentionDays() };
+    return { ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v || UPDATING])), complete: Object.values(f).every(Boolean), consent_version: consentVersion(), retention_days: retentionDays(), otp_required: otpRequired() };
   });
 
   // Đăng ký dùng thử. Thứ tự: bẫy bot -> giới hạn IP (đếm lần hợp lệ) -> dữ liệu -> đồng ý -> trùng SĐT 24 giờ.
   const ipRl = rateLimiter({ windowMs: 3600e3 });
+  // Gửi mã xác nhận SMS tới SĐT đăng ký (mẫu otp_trial). Giới hạn theo IP ở đây; giới hạn theo số và theo ngày do cổng SMS lo.
+  const otpIpRl = rateLimiter({ windowMs: 3600e3 });
+  pr.post('/api/platform/public/trial/otp', pr.PUBLIC, (q) => {
+    const phone = normPhone(q.body.phone);
+    if (!PHONE_RE.test(phone)) fail(400, 'Số điện thoại không đúng. Nhập số di động 10 số, ví dụ 0901234567.', { field: 'phone' });
+    const sms = smsGate();
+    if (!sms) fail(503, 'Chưa có cổng SMS. Vui lòng liên hệ trực tiếp với chúng tôi.');
+    const rk = 'trialotp:' + (q.ip || '?');
+    if (otpIpRl.count(rk) >= 10) fail(429, 'Bạn yêu cầu mã quá nhiều lần. Vui lòng thử lại sau một giờ.');
+    otpIpRl.note(rk);
+    return sms.otp.send({ phone, purpose: 'trial', ip: q.ip, template: 'otp_trial' });
+  }, { csrf: true });
   pr.post('/api/platform/public/trial', pr.PUBLIC, (q) => {
     const b = q.body;
     if (b.website != null && String(b.website) !== '') fail(400, 'Yêu cầu không hợp lệ');
@@ -108,22 +125,28 @@ function routes(pr, pctx) {
     if (b.consent !== true) fail(400, 'Bạn cần đồng ý cho chúng tôi xử lý thông tin để liên hệ.', { field: 'consent' });
     if (String(b.consent_version ?? '') !== consentVersion()) fail(400, 'Nội dung chính sách đã thay đổi. Vui lòng tải lại trang và đọc lại trước khi đồng ý.', { field: 'consent' });
 
+    // Trần chung cho cả hệ thống (nhiều IP / IPv6 đổi liên tục không làm đầy bảng): mặc định 200 đăng ký mỗi 24 giờ.
+    // Kiểm TRƯỚC khi dùng mã SMS để hết trần thì mã không bị dùng mất. (Trùng SĐT vẫn kiểm SAU mã: không thành chỗ dò số đã đăng ký.)
+    if (pdb.get('SELECT COUNT(*) n FROM mk_trials WHERE created_at >= ?', new Date(Date.now() - 864e5).toISOString()).n >= dailyMax())
+      fail(429, 'Hôm nay chúng tôi nhận quá nhiều đăng ký. Vui lòng thử lại sau hoặc liên hệ trực tiếp với chúng tôi.');
+    // Mã SMS: kiểm sau khi dữ liệu hợp lệ (nhập sai ô khác không làm cháy mã), trước khi lưu. Có gửi mã thì kiểm cả khi không bắt buộc.
+    let verified = 0;
+    const otp = String(b.otp ?? '').trim();
+    if (otpRequired() && !otp) fail(400, 'Vui lòng nhập mã xác nhận gửi về điện thoại của bạn.', { field: 'otp' });
+    if (otp) { smsGate()?.otp.verify({ phone, purpose: 'trial', code: otp }) ?? fail(503, 'Chưa có cổng SMS.'); verified = 1; }
     ipRl.note(rk);   // chỉ tính lần gửi hợp lệ: nhập sai không làm mất lượt
     const ph = PC.phoneHash(phone), since = new Date(Date.now() - dedupeHours() * 3600e3).toISOString();
     // Trùng SĐT trong 24 giờ: không tạo thêm bản ghi, trả cùng kết quả như thành công (không lộ SĐT đã đăng ký).
     if (pdb.get('SELECT 1 FROM mk_trials WHERE phone_hash = ? AND created_at >= ?', ph, since)) return { ok: true };
-    // Trần chung cho cả hệ thống (nhiều IP / IPv6 đổi liên tục không làm đầy bảng): mặc định 200 đăng ký mỗi 24 giờ
-    if (pdb.get('SELECT COUNT(*) n FROM mk_trials WHERE created_at >= ?', new Date(Date.now() - 864e5).toISOString()).n >= dailyMax())
-      fail(429, 'Hôm nay chúng tôi nhận quá nhiều đăng ký. Vui lòng thử lại sau hoặc liên hệ trực tiếp với chúng tôi.');
     const t = iso();
-    const id = pdb.run(`INSERT INTO mk_trials(status, full_name_enc, clinic_name, phone_enc, phone_hash, email_enc, province, branches, message_enc, consent_version, consent_at, ip_hash, created_at, updated_at)
-      VALUES ('new',?,?,?,?,?,?,?,?,?,?,?,?,?)`, enc(full_name), clinic_name, enc(phone), ph, enc(email), province, branches, enc(message), consentVersion(), t, PC.blindHash('ip:' + (q.ip || '')), t, t).id;
+    const id = pdb.run(`INSERT INTO mk_trials(status, full_name_enc, clinic_name, phone_enc, phone_hash, email_enc, province, branches, message_enc, consent_version, consent_at, ip_hash, phone_verified, created_at, updated_at)
+      VALUES ('new',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, enc(full_name), clinic_name, enc(phone), ph, enc(email), province, branches, enc(message), consentVersion(), t, PC.blindHash('ip:' + (q.ip || '')), verified, t, t).id;
     audit(null, q.ip, 'trial_submit', null, { id });
     return { ok: true };
   }, { csrf: true });   // chỉ nhận từ trang của mình (header X-Requested-With), không nhận biểu mẫu gửi chéo từ trang khác
 
   // ---------- API admin hệ thống ----------
-  const out = (r) => ({ id: r.id, status: r.status, status_label: STATUSES[r.status] || r.status, full_name: dec(r.full_name_enc), clinic_name: r.clinic_name, phone: dec(r.phone_enc), email: dec(r.email_enc),
+  const out = (r) => ({ id: r.id, status: r.status, status_label: STATUSES[r.status] || r.status, full_name: dec(r.full_name_enc), clinic_name: r.clinic_name, phone: dec(r.phone_enc), phone_verified: !!r.phone_verified, email: dec(r.email_enc),
     province: r.province, branches: r.branches, message: dec(r.message_enc), consent_version: r.consent_version, consent_at: r.consent_at, note: r.note, tenant_code: r.tenant_code,
     handled_by: r.handled_by, handled_at: r.handled_at, created_at: r.created_at, expires_at: r.status === 'created' ? null : new Date(Date.parse(r.created_at) + retentionDays() * 864e5).toISOString() });
   const rowOf = (id) => pdb.get('SELECT * FROM mk_trials WHERE id = ?', Number(id)) || fail(404, 'Không thấy đăng ký');

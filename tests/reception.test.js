@@ -137,6 +137,8 @@ test('reception: hồ sơ bệnh nhân, CCCD, đồng ý, người giám hộ', 
     assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.created, true);
     // rút đồng ý được ghi lại có phiên bản
     r = await rec.post(`/api/reception/patients/${id}/consents`, { kind: 'marketing', granted: true });
+    assert.equal(r.status, 400, 'đồng ý tiếp thị cần người đồng ý + bằng chứng');
+    r = await rec.post(`/api/reception/patients/${id}/consents`, { kind: 'marketing', granted: true, given_by: 'Nguyễn Văn A', note: 'Phiếu đồng ý số 12' });
     assert.equal(r.status, 200);
     assert.equal(t.db.get('SELECT marketing_consent m FROM patients WHERE id = ?', id).m, 1);
     assert.equal(t.db.get("SELECT COUNT(*) n FROM patient_consents WHERE patient_id = ? AND kind = 'marketing'", id).n, 1);

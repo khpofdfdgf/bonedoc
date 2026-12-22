@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { start } = require('./helper');
+const { start: baseStart } = require('./helper');
 
-const ymd = (n = 0) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+// CRM tính ngày / giờ theo giờ Việt Nam (UTC+7), nên test cũng vậy; tắt khung yên tĩnh của tin chăm sóc để kết quả không phụ thuộc giờ chạy.
+const ymd = (n = 0) => new Date(Date.now() + 7 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
+async function start() { const t = await baseStart(); t.db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('reception.quiet_hours', '')"); return t; }
 let seq = 0;
 function seedPatient(t, over = {}) {
   const n = ++seq;
@@ -107,8 +109,8 @@ test('crm: nhắc tái khám (tin chăm sóc, không cần marketing consent, kh
     const run = (await rec.post(`/api/crm/campaigns/${c.id}/run`, {})).data;
     assert.equal(run.queued, 2); assert.equal(run.excluded.no_contact, 1);
     const rows = outbox(t);
-    assert.ok(rows.every(r => r.category === 'care' && !/HUY/.test(r.body)));
-    assert.match(rows[0].body, new RegExp(ymd(3))); assert.match(rows[0].body, /Phòng khám chính/);
+    assert.ok(rows.every(r => r.category === 'care' && !/HUY/.test(r.body) && r.tpl === 'recall_remind'), 'SMS chăm sóc dùng mẫu cố định recall_remind');
+    assert.match(rows[0].body, /nhắc bạn đến khám lại/); assert.ok(!/Chào|tại Phòng khám chính/.test(rows[0].body), 'không dùng nội dung tự soạn');
     // không gửi trùng
     const again = (await rec.post(`/api/crm/campaigns/${c.id}/run`, {})).data;
     assert.equal(again.queued, 0); assert.equal(again.excluded.duplicate, 2);
@@ -490,7 +492,8 @@ test('crm QL-07: điểm hết hạn đúng hạn (FIFO), thông báo trước 3
   const t = await start();
   try {
     const mgr = await t.login('manager'), rec = await t.login('receptionist');
-    const p = seedPatient(t, { name: 'Em' });
+    const p = seedPatient(t, { name: 'Em', mk: 1 }), p0 = seedPatient(t, { name: 'KhongDongY', mk: 0 });
+    for (const [pid, d, k, at] of [[p0, 100, 'earn', null]]) t.db.run('INSERT INTO crm_points_ledger(patient_id, delta, kind, ref, created_at) VALUES (?,?,?,?,?)', pid, d, k, null, new Date(Date.now() - 340 * 86400e3).toISOString().replace('T', ' ').slice(0, 19));
     const ago = (days) => new Date(Date.now() - days * 86400e3).toISOString().replace('T', ' ').slice(0, 19);
     const led = (d, kind, at) => t.db.run('INSERT INTO crm_points_ledger(patient_id, delta, kind, ref, created_at) VALUES (?,?,?,?,?)', p, d, kind, null, at);
     led(100, 'earn', ago(400)); led(50, 'earn', ago(340)); led(70, 'earn', ago(10)); led(-30, 'redeem', ago(5));   // 190 điểm; 30 điểm đổi trừ vào lô cũ nhất
@@ -504,9 +507,11 @@ test('crm QL-07: điểm hết hạn đúng hạn (FIFO), thông báo trước 3
     assert.equal(bal, 120);
     assert.equal((await rec.get(`/api/crm/customers/${p}`)).data.points, 120);
     const n = (await mgr.post('/api/crm/points/expiry-notice')).data;
-    assert.equal(n.queued, 1);
+    assert.equal(n.queued, 1); assert.equal(n.no_consent, 1, 'nhắc điểm là khuyến mãi: người chưa đồng ý nhận tiếp thị không được gửi');
     assert.equal((await mgr.post('/api/crm/points/expiry-notice')).data.queued, 0, 'không báo trùng trong tháng');
-    assert.match(outbox(t, "ref_type = 'points_expiry'")[0].body, /50 điểm/);
+    const ob = outbox(t, "ref_type = 'points_expiry'");
+    assert.equal(ob.length, 1); assert.equal(ob[0].patient_id, p); assert.equal(ob[0].category, 'marketing');
+    assert.match(ob[0].body, /50 điểm/); assert.match(ob[0].body, /^\[QC\]/);
   } finally { await t.stop(); }
 });
 
@@ -516,7 +521,7 @@ test('crm QL-11: lịch sử đồng ý/rút đồng ý bất biến và báo c�
     const rec = await t.login('receptionist'), cash = await t.login('cashier');
     const p = seedPatient(t, { name: 'Giang' });
     assert.equal((await rec.post('/api/crm/consent', { patient_id: p, action: 'x' })).status, 400);
-    await rec.post('/api/crm/consent', { patient_id: p, action: 'grant', note: 'ký phiếu' });
+    await rec.post('/api/crm/consent', { patient_id: p, action: 'grant', source: 'phieu_giay', evidence: 'Phiếu 0123', note: 'ký phiếu' });
     assert.equal(t.db.get('SELECT marketing_consent AS m FROM patients WHERE id = ?', p).m, 1);
     await rec.post('/api/crm/consent', { patient_id: p, action: 'withdraw' });
     assert.equal(t.db.get('SELECT marketing_consent AS m FROM patients WHERE id = ?', p).m, 0);

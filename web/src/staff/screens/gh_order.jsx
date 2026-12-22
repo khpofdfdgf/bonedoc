@@ -99,7 +99,7 @@ function Pickup({ o, onDone }) {
     if (!needNet('Nhận hàng')) return undefined;
     if (!(await ask(`Nhận gói ${o.code} giao cho ${o.recipient || 'người nhận'}? Mã nhận hàng sẽ được gửi tới người nhận.`, { title: 'Xác nhận nhận hàng', ok: 'Đã nhận hàng' }))) return undefined;
     return netCall(() => api(`/api/delivery/${o.id}/pickup`, 'POST', { seal_code: seal, cold_ack: cold }), 'Nhận hàng');
-  }, { after: (r) => { if (r) { toast('Đã nhận hàng. Mã nhận hàng đã gửi cho người nhận'); onDone(); } } });
+  }, { after: (r) => { if (r) { if (r.otp_sent === false) toast(`Đã nhận hàng nhưng chưa gửi được mã cho người nhận: ${r.otp_error} Báo điều phối.`, true); else toast('Đã nhận hàng. Mã nhận hàng đã gửi cho người nhận'); onDone(); } } });
   return (
     <Section title="Nhận hàng từ quầy dược">
       <div className="gh-card" data-gh="pickup">

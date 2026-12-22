@@ -21,3 +21,10 @@ Khóa đọc qua `q.legal.delivery?.*`, thiếu thì dùng mặc định trong `
 
 ## Giới hạn
 Gửi mã nhận hàng chỉ ở chế độ mock (cần đăng ký SMS/Zalo); khoảng cách nhập tay (không gọi bản đồ); "ca" thu hộ tính theo khoảng ngày; chưa ghi nhiệt độ thuốc lạnh; chưa kiểm tra "đơn đã ký".
+
+## Mã nhận hàng qua cổng SMS (FX-T)
+- Mã gửi bằng mẫu `delivery_otp` của cổng SMS dùng chung. `delivery_otp.sends` chỉ tăng khi cổng nhận gửi (không tăng khi 429 / 503); `last_send_at` = lần gửi thành công gần nhất.
+- Nhận hàng (`/pickup`): số người nhận không phải số di động Việt Nam hợp lệ (khi có cổng SMS) thì 409 trước khi đổi trạng thái, cần điều phối sửa số. Cổng 429 / 503 lúc nhận hàng: vẫn nhận hàng, `otp_sent: false`, không lộ mã.
+- Gửi lại mã (`POST :id/otp`): chờ tối thiểu 60 giây giữa hai lần gửi cho một đơn (cả người giao và điều phối), trần cứng 10 lần mỗi đơn, người giao còn trần `otp_max_sends` (5). 429 kèm lời rõ.
+- Nhập sai: gửi lại mã không đặt lại số lần sai. `wrong` (khóa ở `otp_max_wrong`, 5) chỉ được điều phối mở khóa xóa; `wrong_total` đếm cả lượt giao (trần 10), chỉ xóa khi nhận hàng lượt giao mới. Hết trần: 423 khi giao, điều phối không mở khóa được (phải hủy lượt giao và giao lại).
+- `GET /api/delivery/mock-outbox` tắt theo cờ `PROD` của core/app.js (`NODE_ENV=production` hoặc `HTTPS`).

@@ -85,6 +85,14 @@ Thiết kế và hợp đồng giữa các phần: `docs/WAVE3_BRIEF.md`, báo c
 | App người bệnh trên máy tính | `/app` | Màn hình từ 1024 px có điều hướng bên trái |
 
 - Máy chủ trả sẵn tiêu đề, mô tả, canonical, JSON-LD cho máy tìm kiếm (`core/site-html.js`), có `/robots.txt` và `/sitemap.xml`.
+
+## Gửi SMS
+
+Một cổng SMS dùng chung (`platform/modules/sms.js`, tài liệu `docs/modules/sms.md`): mã đăng nhập app người bệnh, mã xác nhận đăng ký dùng thử,
+mã nhận hàng giao thuốc, nhắc lịch / xác nhận đặt lịch / sắp đến lượt, chiến dịch CRM. Admin hệ thống xem trạng thái, mẫu tin, nhật ký, gửi thử
+ở `/platform` mục "SMS"; hóa đơn dịch vụ SMS lập hằng tháng ở mục "Thuê bao & hóa đơn".
+Chưa cấu hình nhà cung cấp thì mô phỏng (không gửi thật). Muốn gửi thật: đăng ký brandname và 12 mẫu tin với nhà cung cấp, đặt các biến `SMS_*` ở trên.
+Rà soát bảo mật: `docs/wave7/REVIEW.md`.
 - Thiết kế: `docs/WAVE6_BRIEF.md`; mô-đun: `docs/modules/site.md`, `docs/modules/marketing.md`, `docs/modules/getapp.md`; rà soát bảo mật `docs/wave6/REVIEW.md`.
 
 ## Giao diện React (`web/`)
@@ -171,7 +179,7 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `PLATFORM_ADMIN_PASSWORD` | Mật khẩu `sysadmin` lần đầu (không đặt thì tạo ngẫu nhiên, ghi vào `data/sysadmin-initial-password.txt`) |
 | `PLATFORM_REQUIRE_2FA=1` | Bắt buộc 2FA cho cổng nền tảng cả khi không chạy production |
 | `PLATFORM_IDLE_MINUTES`, `SESSION_IDLE_MINUTES` | Hết phiên khi không dùng (mặc định 30 phút) |
-| `TRUST_PROXY=1` | Chỉ bật khi chạy sau reverse proxy tin cậy |
+| `TRUST_PROXY=1` | Chỉ bật khi chạy sau MỘT lớp reverse proxy tin cậy (lấy IP cuối của `X-Forwarded-For`). Nhiều lớp (CDN + nginx): cấu hình proxy chuyển đúng IP người dùng, nếu không mọi giới hạn theo IP dùng chung |
 | `HTTPS=1` | Báo đang chạy sau HTTPS (giống production về cookie, HSTS) |
 | `MAX_BODY_BYTES` | Giới hạn thân yêu cầu (mặc định 2 MB) |
 | `FINANCE_PAYGATE_SECRET`, `FINANCE_PAYGATE_MODE=live` | Khóa ký cổng thanh toán; `live` tắt chế độ giả lập |
@@ -184,7 +192,11 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `PUSH_SUBJECT` | Liên hệ trong khóa VAPID của thông báo đẩy, dạng `mailto:email-that@...` hoặc URL https. Chạy thật phải đặt (Apple/Mozilla có thể từ chối địa chỉ mẫu) |
 | `PUSH_VAPID_PRIVATE` | (Tùy chọn) khóa riêng VAPID, base64url 32 byte. Không đặt thì suy ra cố định từ khóa chủ (đổi khóa chủ thì máy phải bật lại thông báo) |
 | `PUSH_ALLOW_LOCAL=1` | CHỈ cho kiểm thử: nhận máy chủ đẩy giả `http://127.0.0.1`. Không bao giờ đặt khi chạy thật (luôn bị bỏ qua khi `NODE_ENV=production`) |
-| `PUBLIC_URL` | Địa chỉ gốc công khai, vd. `https://bonedoc.vn` (canonical, sitemap, mã QR tải app). Chạy thật phải đặt: không có thì trang công khai bỏ canonical và `/sitemap.xml` trả 404 |
+| `PUBLIC_URL` | Địa chỉ gốc công khai, vd. `https://bonedoc.vn` (canonical, sitemap, mã QR tải app, địa chỉ nhận trạng thái SMS). Chạy thật phải đặt: không có thì trang công khai bỏ canonical và `/sitemap.xml` trả 404 |
+| `SMS_PROVIDER` + `SMS_BRANDNAME`, `SMS_ESMS_API_KEY`, `SMS_ESMS_SECRET_KEY`, `SMS_SPEEDSMS_TOKEN`, `SMS_HTTP_URL`, `SMS_HTTP_SECRET` | Nhà cung cấp SMS (`esms`, `speedsms`, `http`; mặc định `mock` không gửi thật). Chi tiết, giới hạn, mẫu tin cần đăng ký: `docs/modules/sms.md` |
+| `SMS_ADS_OPTOUT` | Dòng từ chối nhận quảng cáo do nhà cung cấp cấp (vd. `Tu choi QC: soan TC gui 8079`). Gửi quảng cáo thật bắt buộc có |
+| `DEV_OTP=1` | CHỈ máy thử / demo: trả mã OTP mô phỏng trong phản hồi để đăng nhập thử. Luôn bị bỏ qua khi chạy thật |
+| `TRIAL_REQUIRE_OTP=1` | Bắt buộc mã SMS khi đăng ký dùng thử cả khi SMS đang mô phỏng (mặc định chỉ bắt buộc khi có nhà cung cấp thật) |
 
 Bắt buộc đặt máy chủ sau HTTPS (nginx, Caddy, IIS...). Không mở cổng Node trực tiếp ra Internet.
 

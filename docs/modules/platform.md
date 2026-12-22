@@ -15,5 +15,13 @@ Bảng (platform.db): `subscriptions`, `bill_invoices`, `bill_payments`, `bill_r
 `/api/platform/subscriptions[/:code[/quote|change|renew]]`, `/invoices[/:id[/pay|void]]`, `/tenants/:code/invoice`, `/billing/{config,requests,reminders,run,report,export,bank-notify}`, `/tenants/:code/{support,support/view,termination[/cancel|execute],dpa}`, `/dpa`, `/terminations`.
 Chủ phòng khám: `/api/sub/{overview,invoices/:id,requests,support,dpa,dpa/accept,export,export/data,termination,termination/confirm}`.
 
+## Hóa đơn dịch vụ SMS
+- Lập theo tháng cho từng phòng khám từ cổng SMS dùng chung (`docs/modules/sms.md`): `sms.usage({ tenant, month }).billable_segments` (đoạn đã gửi / đã nhận, không tính mô phỏng và tin lỗi) x `sms_segment_price` (Cấu hình; mặc định 500 ₫/đoạn là đề xuất, **cần chủ phần mềm quyết định giá**).
+- Một dòng `taxable` (thuế 8% đến `vat_reduction_end_date`, sau đó `vat_rate_after`, theo ngày lập), mô tả ví dụ "Dịch vụ SMS tháng 12/2026: 1.234 đoạn tin", `kind = 'sms'`, kỳ = cả tháng. Phòng khám thấy như hóa đơn khác ở trang thuê bao.
+- Chỉ lập cho tháng đã kết thúc (giờ VN). Mỗi phòng khám + tháng đúng một lần (bảng `bill_sms_invoices`, khóa chính phòng khám + tháng; hủy hóa đơn không cho lập lại, cần lập tay bằng `/tenants/:code/invoice`). 0 đoạn, giá = 0, hoặc không có cổng SMS thì bỏ qua.
+- API (sysadmin): `GET /api/platform/billing/sms?month=` xem trước (số đoạn, thành tiền, đã lập chưa); `POST /api/platform/billing/sms/invoice { month?, tenant? }` lập cho một phòng khám hoặc mọi phòng khám (mặc định tháng trước), có audit `sms_invoice_issue`.
+- Tự động: tác vụ hằng ngày (`runDaily`) lập hóa đơn SMS của tháng trước cho mọi phòng khám chưa có (audit `sms_invoice_auto`). Giao diện: tab "Hóa đơn SMS" ở trang Thuê bao & hóa đơn.
+- Hóa đơn cần thanh toán như hóa đơn khác; phí SMS không đổi gói / hạn thuê bao.
+
 ## Chưa làm / cần bên ngoài
 VietQR, ngân hàng, email/SMS nhắc, hóa đơn điện tử: mock. Xuất dữ liệu mới có JSON (PDF/A, XML BHYT, tệp đính kèm nguyên bản cần module tương ứng). CSV trả qua JSON `{filename, csv}` vì router nền tảng chỉ trả JSON.

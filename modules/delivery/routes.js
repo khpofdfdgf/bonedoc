@@ -8,6 +8,8 @@ const SHIP_COLS = 'd.id, d.code, d.branch_id, d.status, d.source_type, d.source_
 module.exports = function routes(r, ctx) {
   const { services } = ctx;   // db theo yêu cầu lấy từ q.db; ctx.db chỉ dùng cho timer
   const messenger = L.makeMessenger();
+  const smsGw = () => ctx.platform?.services?.sms ?? null;   // cổng SMS dùng chung (không có nền tảng: undefined, giữ cách mô phỏng cũ)
+  const clinicName = (q) => q.db.get("SELECT value FROM settings WHERE key = 'clinic_name'")?.value || ctx.tenant?.name || 'Phong kham';
   const isLogistics = (u) => u.kind === 'partner' && u.partner_type === 'logistics' && u.partner_id != null;
   const cfgOf = (q) => L.config(q.db, q.legal);
 
@@ -64,7 +66,7 @@ module.exports = function routes(r, ctx) {
   const GENERIC_BLOCK = { code: 'not_deliverable', message: 'Đơn không giao được, liên hệ điều phối' };
   const blocksFor = (w, blocks) => (w.dispatch || !blocks.length ? blocks : [GENERIC_BLOCK]);
   // Sự kiện người giao được thấy kèm chi tiết; còn lại (lý do hủy, hoàn, phí, giữ ảnh...) là lời tự do của điều phối nên ẩn chi tiết.
-  const ACTOR_EVENTS = new Set(['assign', 'reassign', 'redeliver', 'pickup', 'delivered', 'failed', 'otp_resend', 'otp_reset', 'otp_wrong', 'otp_locked', 'cod_submitted']);
+  const ACTOR_EVENTS = new Set(['assign', 'reassign', 'redeliver', 'pickup', 'delivered', 'failed', 'otp_resend', 'otp_reset', 'otp_wrong', 'otp_locked', 'otp_failed', 'cod_submitted']);
   const move = (q, d, from, to, sets = {}) => {
     const cols = Object.keys(sets);
     const res = q.db.run(`UPDATE deliveries SET status = ?, updated_at = ?${cols.map(c => `, ${c} = ?`).join('')} WHERE id = ? AND status IN (${from.map(() => '?').join(',')})`,
@@ -84,17 +86,38 @@ module.exports = function routes(r, ctx) {
   });
 
   // ---- Mã nhận hàng
-  function issueOtp(q, d, cfg) {
-    const phone = d.recipient_phone || (d.patient_id ? q.db.get('SELECT phone FROM patients WHERE id = ?', d.patient_id)?.phone : null);
+  const recipientPhone = (q, d) => d.recipient_phone || (d.patient_id ? q.db.get('SELECT phone FROM patients WHERE id = ?', d.patient_id)?.phone : null);
+  // mode: 'fresh' (nhận hàng, lượt giao mới: xóa cả hai bộ đếm nhập sai), 'unlock' (điều phối mở khóa: xóa số sai của mã, giữ tổng cả lượt), 'keep' (người giao gửi lại: không xóa gì).
+  // Số lần gửi (sends) chỉ tăng khi cổng nhận gửi thành công (trong hàm trả về), không tăng khi gửi lỗi.
+  function issueOtp(q, d, cfg, mode = 'keep') {
+    const phone = recipientPhone(q, d);
     if (!phone) q.fail(409, 'Đơn chưa có số điện thoại người nhận để gửi mã nhận hàng', { field: 'recipient_phone' });
     const code = L.newCode(), now = new Date();
     q.db.run('UPDATE deliveries SET otp_hash = ? WHERE id = ?', L.otpHash(q.crypto, d.id, code), d.id);
-    q.db.run(`INSERT INTO delivery_otp(delivery_id, wrong, sends, channel, to_masked, issued_at, expires_at) VALUES (?,0,1,?,?,?,?)
-      ON CONFLICT(delivery_id) DO UPDATE SET wrong = 0, sends = sends + 1, channel = excluded.channel, to_masked = excluded.to_masked, issued_at = excluded.issued_at, expires_at = excluded.expires_at`,
+    q.db.run(`INSERT INTO delivery_otp(delivery_id, wrong, wrong_total, sends, channel, to_masked, issued_at, expires_at) VALUES (?,0,0,0,?,?,?,?)
+      ON CONFLICT(delivery_id) DO UPDATE SET channel = excluded.channel, to_masked = excluded.to_masked, issued_at = excluded.issued_at, expires_at = excluded.expires_at`,
       d.id, 'sms', L.maskPhone(phone), L.localIso(now), L.localIso(new Date(now.getTime() + cfg.otp_ttl_minutes * 60e3)));
-    // Gửi sau khi ghi: chế độ mock chỉ giữ trong bộ nhớ. Thật: cần đăng ký SMS brandname / Zalo ZNS.
-    return () => messenger.send({ channel: 'sms', to: phone, delivery_id: d.id,
-      text: `Ma nhan thuoc ${code} cho don ${d.code}. Chi doc ma nay cho nhan vien giao khi ban da nhan du hang.` });
+    if (mode === 'fresh') q.db.run('UPDATE delivery_otp SET wrong = 0, wrong_total = 0 WHERE delivery_id = ?', d.id);
+    else if (mode === 'unlock') q.db.run('UPDATE delivery_otp SET wrong = 0 WHERE delivery_id = ?', d.id);
+    const counted = (res) => { if (res.ok) q.db.run('UPDATE delivery_otp SET sends = sends + 1, last_send_at = ? WHERE delivery_id = ?', L.localIso(), d.id); return res; };
+    // Gửi sau khi ghi. Có nền tảng: qua cổng SMS dùng chung (mẫu delivery_otp, không có tên thuốc). Không có nền tảng: bộ gửi mô phỏng, chỉ giữ trong bộ nhớ.
+    // Trả { ok, mode } hoặc { ok: false, status, error } (400 / 429 / 503 của cổng; lời báo không chứa mã).
+    return () => {
+      const gw = smsGw();
+      if (!gw) return counted(messenger.send({ channel: 'sms', to: phone, delivery_id: d.id,
+        text: `Ma nhan thuoc ${code} cho don ${d.code}. Chi doc ma nay cho nhan vien giao khi ban da nhan du hang.` }));
+      try {
+        const res = gw.send({ to: phone, template: 'delivery_otp', vars: { clinic: clinicName(q), code } }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `delivery:${d.id}` });
+        // Cổng mô phỏng: giữ nội dung tin ở hộp thư thử của giao hàng để lấy mã khi kiểm thử (cổng chạy thật thì không giữ mã).
+        const sent = res.mock && gw.mockOutbox().find((x) => x.id === res.id);
+        if (sent) messenger.send({ channel: 'sms', to: phone, delivery_id: d.id, text: sent.text });
+        return counted({ ok: true, mode: res.mock ? 'mock' : 'sms' });
+      } catch (e) {
+        if (e.status === 503) return { ok: false, status: 503, error: 'Chưa cấu hình SMS nên không gửi được mã nhận hàng. Báo điều phối hoặc quản trị hệ thống.' };
+        if (e.status === 429 || e.status === 400) return { ok: false, status: e.status, error: e.message };
+        return { ok: false, status: 503, error: 'Chưa gửi được mã nhận hàng. Thử gửi lại sau.' };
+      }
+    };
   }
 
   const courierNote = (q, v) => { const s = String(v ?? '').trim(); if (s.length > 200) q.fail(400, 'Ghi chú cho người giao tối đa 200 ký tự', { field: 'courier_note' }); return s || null; };
@@ -142,7 +165,7 @@ module.exports = function routes(r, ctx) {
   r.get('/api/delivery/config', ['perm:delivery.dispatch', 'perm:delivery.config'], (q) => {
     const c = cfgOf(q);
     return { config: c, records_retention_years: c.records_retention_years, legal: L.legalOf(q.legal), fees: q.db.all('SELECT f.*, rg.name AS region_name FROM delivery_fees f LEFT JOIN regions rg ON rg.id = f.region_id ORDER BY f.active DESC, f.kind, f.region_id, f.km_from'),
-      regions: q.db.all('SELECT id, code, name FROM regions WHERE active = 1 ORDER BY id'), mock: !process.env.OTP_PROVIDER };
+      regions: q.db.all('SELECT id, code, name FROM regions WHERE active = 1 ORDER BY id'), mock: smsGw() ? !smsGw().live() : !process.env.OTP_PROVIDER, sms_gateway: !!smsGw() };
   });
   r.put('/api/delivery/config', ['perm:delivery.config'], (q) => {
     const saved = {};
@@ -334,9 +357,9 @@ module.exports = function routes(r, ctx) {
     return { ok: true, handovers: out, amount: out.reduce((s, x) => s + x.amount, 0) };
   });
 
-  // Chế độ mock: xem tin nhắn mã nhận hàng gần nhất (chỉ để thử, tắt khi NODE_ENV=production).
+  // Chế độ mock: xem tin nhắn mã nhận hàng gần nhất (chỉ để thử, tắt khi chạy thật: NODE_ENV=production hoặc có HTTPS).
   r.get('/api/delivery/mock-outbox', ['perm:delivery.config'], (q) => {
-    if (process.env.NODE_ENV === 'production') q.fail(404, 'Không có API này');
+    if (require('../../core/app').PROD) q.fail(404, 'Không có API này');   // cùng cờ chạy thật với core/app.js (NODE_ENV=production hoặc HTTPS)
     return messenger.outbox.slice().reverse();
   });
 
@@ -386,8 +409,8 @@ module.exports = function routes(r, ctx) {
     };
     if (w.dispatch) {
       out.items = chk.items.map(i => ({ name: i.name, quantity: i.quantity, unit: i.unit, control_class: i.control_class }));
-      out.otp = q.db.get('SELECT wrong, sends, channel, to_masked, issued_at, expires_at FROM delivery_otp WHERE delivery_id = ?', d.id) || null;
-      if (out.otp) out.otp.locked = out.otp.wrong >= cfg.otp_max_wrong;
+      out.otp = q.db.get('SELECT wrong, wrong_total, sends, channel, to_masked, issued_at, expires_at FROM delivery_otp WHERE delivery_id = ?', d.id) || null;
+      if (out.otp) out.otp.locked = out.otp.wrong >= cfg.otp_max_wrong || out.otp.wrong_total >= cfg.otp_max_wrong_total;
       out.shipper_name = d.assigned_to ? q.db.get('SELECT full_name FROM users WHERE id = ?', d.assigned_to)?.full_name : null;
     }
     return out;
@@ -433,10 +456,17 @@ module.exports = function routes(r, ctx) {
       if (o && o.wrong >= cfg.otp_max_wrong) q.fail(403, 'Mã bị khóa do nhập sai nhiều lần. Liên hệ điều phối để mở khóa', { locked: true });
       if (o && o.sends >= cfg.otp_max_sends) q.fail(429, 'Đã gửi lại quá số lần cho phép. Liên hệ điều phối');
     }
+    if (o) {   // áp cho cả điều phối: chờ giữa hai lần gửi, trần cứng mỗi đơn, trần nhập sai cả lượt giao
+      if (o.sends >= cfg.otp_hard_max_sends) q.fail(429, `Đơn này đã gửi mã ${o.sends} lần, không gửi thêm được. Nếu người nhận vẫn chưa có mã, hủy lượt giao và giao lại`, { limit: true });
+      const wait = o.last_send_at ? Math.ceil(cfg.otp_min_gap_seconds - (Date.now() - new Date(o.last_send_at).getTime()) / 1000) : 0;
+      if (wait > 0) q.fail(429, `Vừa gửi mã xong, vui lòng chờ ${wait} giây rồi gửi lại`, { retry_after: wait });
+      if (w.dispatch && o.wrong_total >= cfg.otp_max_wrong_total) q.fail(403, 'Mã đã bị nhập sai quá nhiều lần trong lượt giao này, không mở khóa được. Hủy lượt giao và giao lại', { locked: true });
+    }
     let send;
-    q.db.tx(() => { send = issueOtp(q, d, cfg); ev(q, d, w.dispatch ? 'otp_reset' : 'otp_resend', { detail: { by: w.dispatch ? 'dispatch' : 'actor' } }); });
-    send();
-    q.audit('delivery.otp_send', 'delivery', d.id, { by: w.dispatch ? 'dispatch' : 'actor' });
+    q.db.tx(() => { send = issueOtp(q, d, cfg, w.dispatch ? 'unlock' : 'keep'); ev(q, d, w.dispatch ? 'otp_reset' : 'otp_resend', { detail: { by: w.dispatch ? 'dispatch' : 'actor' } }); });
+    const sent = send();
+    q.audit('delivery.otp_send', 'delivery', d.id, { by: w.dispatch ? 'dispatch' : 'actor', ok: sent.ok !== false, ...(sent.ok === false ? { status: sent.status } : {}) });
+    if (sent.ok === false) q.fail(sent.status, sent.error);   // không kèm mã
     return { ok: true, expires_at: q.db.get('SELECT expires_at FROM delivery_otp WHERE delivery_id = ?', d.id).expires_at };
   });
   r.post('/api/delivery/:id/pickup', ACTORS, (q) => {
@@ -448,15 +478,19 @@ module.exports = function routes(r, ctx) {
     if (chk.blocks.length) q.fail(409, GENERIC_BLOCK.message, { blocks: [GENERIC_BLOCK] });
     if (d.seal_code && String(q.body.seal_code || '').trim().toUpperCase() !== String(d.seal_code).toUpperCase()) q.fail(400, 'Mã niêm phong trên gói không khớp', { field: 'seal_code' });
     if (d.requires_cold && !q.body.cold_ack) q.fail(400, 'Xác nhận đã có thùng giữ lạnh cho đơn này', { field: 'cold_ack' });
+    // Số người nhận không hợp lệ: báo trước khi đổi trạng thái (nhận hàng xong mà mã không gửi được thì người nhận không có mã).
+    if (smsGw() && recipientPhone(q, d) && !L.validMobile(recipientPhone(q, d))) q.fail(409, 'Số điện thoại người nhận không hợp lệ nên không gửi được mã nhận hàng. Cần điều phối sửa số điện thoại người nhận trước khi nhận hàng', { field: 'recipient_phone' });
     let send;
     q.db.tx(() => {
       move(q, d, ['assigned'], 'in_transit', { picked_at: L.localIso(), attempts: (d.attempts || 0) + 1 });
-      send = issueOtp(q, d, cfg);
+      send = issueOtp(q, d, cfg, 'fresh');
       ev(q, d, 'pickup', { from: 'assigned', to: 'in_transit', detail: { attempt: (d.attempts || 0) + 1, cold: !!d.requires_cold } });
     });
-    send();
+    const sent = send();
     q.audit('delivery.pickup', 'delivery', d.id, { attempt: (d.attempts || 0) + 1 });
-    return { ok: true, status: 'in_transit', attempt: (d.attempts || 0) + 1, warnings: chk.warnings };
+    // Nhận hàng đã ghi; mã gửi lỗi (cổng SMS chưa cấu hình / quá giới hạn) thì báo rõ để gọi lại mã, không lộ mã.
+    if (sent.ok === false) ev(q, d, 'otp_failed', { detail: { status: sent.status } });
+    return { ok: true, status: 'in_transit', attempt: (d.attempts || 0) + 1, warnings: chk.warnings, ...(sent.ok === false ? { otp_sent: false, otp_error: sent.error } : {}) };
   });
 
   // Tọa độ chỉ nhận khi delivery.capture_gps bật, một lần lúc xác nhận; tắt thì bỏ qua dù máy khách có gửi.
@@ -479,11 +513,11 @@ module.exports = function routes(r, ctx) {
     if (!/^\d{6}$/.test(String(b.otp || '').trim())) q.fail(400, 'Nhập mã nhận hàng 6 số', { field: 'otp' });
     const o = q.db.get('SELECT * FROM delivery_otp WHERE delivery_id = ?', d.id);
     if (!o || !d.otp_hash) q.fail(409, 'Chưa có mã nhận hàng, hãy gửi lại mã', { field: 'otp' });
-    if (o.wrong >= cfg.otp_max_wrong) q.fail(423, 'Mã nhận hàng bị khóa do nhập sai nhiều lần. Liên hệ điều phối để gửi mã mới', { field: 'otp', locked: true });
+    if (o.wrong >= cfg.otp_max_wrong || o.wrong_total >= cfg.otp_max_wrong_total) q.fail(423, 'Mã nhận hàng bị khóa do nhập sai nhiều lần. Liên hệ điều phối để gửi mã mới', { field: 'otp', locked: true });
     if (o.expires_at < L.localIso()) q.fail(409, 'Mã nhận hàng đã hết hạn, hãy gửi lại mã', { field: 'otp', expired: true });
     if (!L.sameHash(d.otp_hash, L.otpHash(q.crypto, d.id, b.otp))) {
-      q.db.run('UPDATE delivery_otp SET wrong = wrong + 1 WHERE delivery_id = ?', d.id);
-      const left = Math.max(0, cfg.otp_max_wrong - o.wrong - 1);
+      q.db.run('UPDATE delivery_otp SET wrong = wrong + 1, wrong_total = wrong_total + 1 WHERE delivery_id = ?', d.id);
+      const left = Math.max(0, Math.min(cfg.otp_max_wrong - o.wrong, cfg.otp_max_wrong_total - o.wrong_total) - 1);
       ev(q, d, left ? 'otp_wrong' : 'otp_locked', { detail: { remaining: left }, lat: c.lat, lng: c.lng });
       q.audit('delivery.otp_wrong', 'delivery', d.id, { remaining: left });
       q.fail(400, left ? `Mã nhận hàng không đúng. Còn ${left} lần thử` : 'Mã không đúng và đã bị khóa. Liên hệ điều phối', { field: 'otp', remaining: left, locked: !left });

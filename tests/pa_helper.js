@@ -11,6 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 process.env.CLINIC_KEY = process.env.CLINIC_KEY || 'a'.repeat(64);
+process.env.DEV_OTP = '1';   // mã OTP thử (dev_code) chỉ trả khi bật rõ DEV_OTP=1 và không chạy thật
 process.env.PLATFORM_ADMIN_PASSWORD = process.env.PLATFORM_ADMIN_PASSWORD || 'SysAdmin2026x';
 const C = require('../core/crypto');
 const { createPlatform } = require('../core/platform');

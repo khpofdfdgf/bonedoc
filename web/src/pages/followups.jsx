@@ -24,7 +24,7 @@ export default function Followups() {
     try { await api(`/api/reception/followups/${f.id}/cancel`, 'POST', { reason }); st.reload(); } catch { /* đã có toast */ }
   };
   const [gen] = useAction(async () => api('/api/reception/reminders/generate', 'POST'), { ok: (r) => 'Đã xếp hàng ' + r.queued + ' nhắc' });
-  const [dsp] = useAction(async () => api('/api/reception/reminders/dispatch', 'POST'), { ok: (r) => `Đã gửi ${r.sent} (${r.mode})` });
+  const [dsp] = useAction(async () => api('/api/reception/reminders/dispatch', 'POST'), { ok: (r) => `Đã gửi ${r.sent}, bỏ ${r.skipped} (lịch đã huỷ hoặc dời quá 24 giờ), chờ ${r.deferred} (khung yên tĩnh, giới hạn gửi, hoặc lịch online chờ nhân viên xác nhận), lỗi ${r.failed} (${r.mode})` });
 
   const columns = [
     { key: 'due_date', label: 'Hạn' },

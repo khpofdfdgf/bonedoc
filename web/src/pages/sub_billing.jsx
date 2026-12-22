@@ -13,7 +13,7 @@ const NOTE = {
   restricted: 'Quá hạn: tạm khóa báo cáo và phần tạo mới của CRM, đối tác, API. Tiếp đón, khám, kê đơn, phát thuốc, thu tiền vẫn dùng được.',
   read_only: 'Quá hạn lâu: phòng khám chỉ xem và xuất dữ liệu được. Dữ liệu y tế không bị xóa.',
 };
-const KIND = { new: 'Kỳ đầu', renewal: 'Gia hạn', upgrade: 'Nâng gói/mua thêm' };
+const KIND = { new: 'Kỳ đầu', renewal: 'Gia hạn', upgrade: 'Nâng gói/mua thêm', service: 'Dịch vụ', sms: 'Dịch vụ SMS' };
 const TERM = { requested: 'Nền tảng đã bắt đầu chấm dứt hợp đồng: hãy xuất dữ liệu', export_ready: 'Đã xuất dữ liệu: xác nhận đã nhận để hoàn tất', confirmed: 'Bạn đã xác nhận nhận dữ liệu' };
 
 const invTag = (i) => (i.status === 'paid' ? <Tag tone="ok">Đã thanh toán</Tag> : i.status === 'void' ? <Tag>Đã hủy</Tag> : i.overdue ? <Tag tone="bad">Quá hạn</Tag> : <Tag tone="warn">Chờ thanh toán</Tag>);

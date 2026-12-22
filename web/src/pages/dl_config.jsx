@@ -51,7 +51,9 @@ function Body({ r, reload }) {
             <Button variant="pri" type="submit" icon="save" busy={saving}>Lưu cấu hình</Button>
             <span className="muted">
               Phiếu giao (không kèm ảnh) được giữ {r.records_retention_years} năm. Ảnh có cờ giữ do khiếu nại không tự xóa.
-              Tin nhắn mã nhận hàng đang ở chế độ thử (mock). Gửi thật cần đăng ký SMS brandname hoặc Zalo ZNS với nhà cung cấp.
+              {r.mock
+                ? 'Tin nhắn mã nhận hàng đang ở chế độ thử (mô phỏng): chưa gửi thật. Gửi thật cần quản trị hệ thống cấu hình cổng SMS.'
+                : 'Mã nhận hàng được gửi thật qua cổng SMS dùng chung của hệ thống.'}
             </span>
           </div>
         </form>

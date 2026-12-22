@@ -17,6 +17,9 @@ const DEFAULTS = {
   otp_max_wrong: 5,           // số lần nhập sai mã nhận hàng trước khi khóa
   otp_ttl_minutes: 1440,      // hạn dùng của mã
   otp_max_sends: 5,           // số lần người giao được yêu cầu gửi lại mã
+  otp_hard_max_sends: 10,     // trần cứng số lần gửi mã cho một đơn, tính cả điều phối
+  otp_min_gap_seconds: 60,    // chờ tối thiểu giữa hai lần gửi mã cho một đơn
+  otp_max_wrong_total: 10,    // trần nhập sai mã cho cả lượt giao (gửi lại mã không đặt lại)
   overdue_hours: 24,          // quá hạn: chưa giao sau số giờ này kể từ lúc tạo (hoặc quá giờ hẹn)
   free_over: 0,               // miễn phí giao khi giá trị đơn >= ngưỡng (0 = không miễn)
   default_fee: 0,             // phí khi không có dòng nào khớp
@@ -81,6 +84,9 @@ const coord = (fail, v, lo, hi, field) => {
   if (!Number.isFinite(n) || n < lo || n > hi) fail(400, 'Tọa độ không hợp lệ', { field });
   return n;
 };
+
+// Số di động Việt Nam hợp lệ (cùng quy tắc với cổng SMS): 0 + (3|5|7|8|9) + 8 số; chấp nhận +84 / 84.
+const validMobile = (s) => { let p = String(s ?? '').replace(/[\s.\-()]/g, ''); if (p.startsWith('+84')) p = '0' + p.slice(3); else if (/^84\d{9}$/.test(p)) p = '0' + p.slice(2); return /^0(3|5|7|8|9)\d{8}$/.test(p); };
 
 // ---- Mã nhận hàng (6 số). Chỉ lưu băm có khóa; mã gửi qua nhà cung cấp tin nhắn.
 const newCode = () => String(crypto.randomInt(0, 1e6)).padStart(6, '0');
@@ -149,4 +155,4 @@ function legalCheck(q, ctx, d, cfg) {
 }
 
 module.exports = { ACTIVE, FAIL_REASONS, RELATIONS, PHOTO_MAX, SIGNATURE_MAX, DEFAULTS, NUMERIC, legalOf, config, localIso, addDays, utcToDate, maskPhone,
-  overdueOf, checkImage, coord, newCode, otpHash, sameHash, makeMessenger, quoteFee, legalCheck };
+  overdueOf, checkImage, coord, newCode, validMobile, otpHash, sameHash, makeMessenger, quoteFee, legalCheck };

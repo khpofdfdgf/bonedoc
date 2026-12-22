@@ -17,13 +17,15 @@ const DEFAULT_CFG = {
   vat_note: 'CẦN KẾ TOÁN/THUẾ XÁC NHẬN: phí thuê bao có thuộc dịch vụ phần mềm không chịu thuế GTGT không, và thuế suất các dòng dịch vụ chịu thuế (8% đến 31/12/2026, 10% từ 01/01/2027 nếu không có văn bản gia hạn).',
   addon_region_month: '390000', addon_users_pack_month: '190000', addon_users_pack_size: '10',
   addon_partners_pack_month: '90000', addon_partners_pack_size: '5',
+  // Đơn giá một đoạn SMS (₫, chưa thuế): CẦN CHỦ PHẦN MỀM QUYẾT ĐỊNH GIÁ (mặc định 500 chỉ là đề xuất).
+  sms_segment_price: '500',
   grace_days: '15', readonly_days: '60', suspension_notice_days: '30', invoice_lead_days: '10', due_days: '7',
   export_window_days: '90', export_window_days_min: '60',
   bank_mode: 'mock', bank_bin: '970436', bank_account: '0123456789', bank_account_name: 'CONG TY MAU (CHE DO THU)',
 };
 // Ưu tiên: cấu hình admin nhập (bill_config) > khóa pháp lý > mặc định.
 const LEGAL_CFG = { vat_software_status: 'vat_software_status', vat_other_rate: 'vat_rate_other_services_percent', vat_reduction_end_date: 'vat_reduction_end_date',
-  grace_days: 'overdue_grace_days', readonly_days: 'overdue_readonly_after_days', suspension_notice_days: 'suspension_notice_days', export_window_days: 'export_window_days', export_window_days_min: 'export_window_days_min' };const INT_KEYS = ['suspension_notice_days', 'export_window_days', 'export_window_days_min', 'addon_region_month', 'addon_users_pack_month', 'addon_users_pack_size', 'addon_partners_pack_month', 'addon_partners_pack_size', 'grace_days', 'readonly_days', 'invoice_lead_days', 'due_days'];
+  grace_days: 'overdue_grace_days', readonly_days: 'overdue_readonly_after_days', suspension_notice_days: 'suspension_notice_days', export_window_days: 'export_window_days', export_window_days_min: 'export_window_days_min' };const INT_KEYS = ['suspension_notice_days', 'export_window_days', 'export_window_days_min', 'addon_region_month', 'addon_users_pack_month', 'addon_users_pack_size', 'addon_partners_pack_month', 'addon_partners_pack_size', 'sms_segment_price', 'grace_days', 'readonly_days', 'invoice_lead_days', 'due_days'];
 const MANAGED = ['trial', 'active', 'grace', 'restricted', 'read_only'];   // trạng thái do tác vụ hằng ngày quản; suspended/closed là việc của admin
 const REMIND = [1, 3, 7];
 const SECRET_KEY = /secret|password|passwd|token|key|credential|private|hmac/i;
@@ -56,6 +58,10 @@ function migrate(pdb) {
   CREATE TABLE IF NOT EXISTS bill_requests(
     id INTEGER PRIMARY KEY, tenant_code TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, note TEXT, requested_by TEXT,
     status TEXT NOT NULL DEFAULT 'open', handled_by TEXT, handled_note TEXT, invoice_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, handled_at TEXT);
+  -- Hóa đơn dịch vụ SMS: mỗi phòng khám + tháng (YYYY-MM, giờ VN) chỉ lập một lần. invoice_id NULL = đang lập.
+  CREATE TABLE IF NOT EXISTS bill_sms_invoices(
+    tenant_code TEXT NOT NULL, month TEXT NOT NULL, invoice_id INTEGER, segments INTEGER NOT NULL, unit_price INTEGER NOT NULL, amount INTEGER NOT NULL,
+    created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(tenant_code, month));
   CREATE TABLE IF NOT EXISTS bill_reminders(
     id INTEGER PRIMARY KEY, tenant_code TEXT NOT NULL, ref TEXT NOT NULL, days_before INTEGER NOT NULL, due_date TEXT NOT NULL, on_date TEXT,
     channel TEXT NOT NULL DEFAULT 'mock', recipient TEXT, message TEXT, sent_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_code, ref, days_before));
@@ -176,6 +182,56 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
     return f;
   }
 
+  // ---------- Hóa đơn dịch vụ SMS theo tháng ----------
+  // Số đoạn tin đã gửi / đã nhận (billable_segments của cổng SMS, không tính mô phỏng / lỗi) x đơn giá sms_segment_price, một dòng taxable.
+  // Chỉ lập cho tháng đã kết thúc (giờ VN), mỗi phòng khám + tháng một lần (khóa chính bill_sms_invoices), 0 đoạn thì không lập.
+  const vnMonth = (t0) => t0.slice(0, 7);
+  const prevMonth = (t0) => L.addMonths(vnMonth(t0) + '-01', -1).slice(0, 7);
+  const grp = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const smsMonthOk = (month, t0) => { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''))) fail(400, 'Tháng phải dạng YYYY-MM', { field: 'month' }); if (month >= vnMonth(t0)) fail(400, 'Chỉ lập hóa đơn SMS cho tháng đã kết thúc', { field: 'month' }); };
+  const vnToday = () => require('./sms/lib').vnParts().day;
+  function smsPlan(code, month) {
+    const svc = pctx.services?.sms, price = Number(cfg().sms_segment_price) || 0;
+    const done = pdb.get('SELECT invoice_id FROM bill_sms_invoices WHERE tenant_code = ? AND month = ?', code, month);
+    const segments = svc ? Number(svc.usage({ tenant: code, month }).billable_segments) || 0 : 0;
+    const reason = !svc ? 'no_sms' : done ? 'already' : !segments ? 'zero' : !price ? 'no_price' : null;
+    return { tenant_code: code, segments, unit_price: price, amount: segments * price, invoice_id: done?.invoice_id ?? null, reason };
+  }
+  function issueSms(code, month, by, t0) {
+    const pl = smsPlan(code, month); if (pl.reason) return { tenant_code: code, skipped: pl.reason };
+    const [y, m] = month.split('-'), start = `${month}-01`, end = L.addDays(L.addMonths(start, 1), -1);
+    pdb.run('INSERT INTO bill_sms_invoices(tenant_code, month, segments, unit_price, amount, created_by) VALUES (?,?,?,?,?,?)', code, month, pl.segments, pl.unit_price, pl.amount, by);
+    try {
+      const id = issueInvoice(code, { kind: 'sms', lines: [{ desc: `Dịch vụ SMS tháng ${m}/${y}: ${grp(pl.segments)} đoạn tin`, amount: pl.amount, taxable: true }], period_start: start, period_end: end, by });
+      pdb.run('UPDATE bill_sms_invoices SET invoice_id = ? WHERE tenant_code = ? AND month = ?', id, code, month);
+      return { tenant_code: code, invoice_id: id, number: invOrFail(id).number, segments: pl.segments, amount: pl.amount };
+    } catch (e) { pdb.run('DELETE FROM bill_sms_invoices WHERE tenant_code = ? AND month = ? AND invoice_id IS NULL', code, month); throw e; }
+  }
+  function issueSmsAll(month, { code, by, t0 }) {
+    smsMonthOk(month, t0);
+    const list = code ? [rowOf(String(code).toUpperCase())] : tenants.list().filter(t => t.status !== 'closed'), out = { month, issued: [], skipped: [] };
+    for (const t of list) {
+      // một phòng khám lỗi không làm dừng cả vòng: ghi lại lý do, lập tiếp phòng khám khác
+      let r;
+      try { r = issueSms(t.code, month, by, t0); }
+      catch (e) { if (code) throw e; pctx.log?.('[billing] lập hóa đơn SMS lỗi', t.code, month, e.message); r = { code: t.code, skipped: true, reason: 'error', error: String(e.message).slice(0, 200) }; }
+      (r.skipped ? out.skipped : out.issued).push(r);
+    }
+    return out;
+  }
+  pr.get('/api/platform/billing/sms', 'sysadmin', (q) => {
+    const t0 = vnToday(), month = q.query.month || prevMonth(t0);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, 'Tháng phải dạng YYYY-MM', { field: 'month' });
+    const items = tenants.list().filter(t => t.status !== 'closed').map(t => ({ name: t.name, ...smsPlan(t.code, month) }));
+    return { month, ended: month < vnMonth(t0), enabled: !!pctx.services?.sms, unit_price: Number(cfg().sms_segment_price) || 0, items,
+      total_segments: items.reduce((a, x) => a + x.segments, 0), total_amount: items.filter(x => !x.reason || x.reason === 'already').reduce((a, x) => a + x.amount, 0) };
+  });
+  pr.post('/api/platform/billing/sms/invoice', 'sysadmin', (q) => {
+    const t0 = vnToday(), month = q.body.month || prevMonth(t0);
+    const out = issueSmsAll(month, { code: q.body.tenant || null, by: q.admin.username, t0 });
+    audit(q.admin, q.ip, 'sms_invoice_issue', q.body.tenant ? String(q.body.tenant).toUpperCase() : null, { month, issued: out.issued.map(x => x.number), skipped: out.skipped.length });
+    return out;
+  });
   // ---------- Tác vụ hằng ngày ----------
   function statusFor(t, t0, c) {
     const due = dueOf(t); if (!due) return null;
@@ -217,6 +273,9 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
       const t = tenants.rowOf(inv.tenant_code); if (!t || t.status === 'closed') continue;
       remind(t, inv.number, inv.due_date, `Hóa đơn thuê bao ${inv.number} (${inv.total.toLocaleString('vi-VN')} ₫) đến hạn ngày ${inv.due_date}.`, t0, out);
     }
+    // Đầu tháng: tự lập hóa đơn SMS tháng trước (làm lại mỗi ngày vẫn an toàn: mỗi phòng khám + tháng chỉ một lần).
+    try { const sm = issueSmsAll(prevMonth(t0), { by: 'system', t0 }); out.sms_invoices = sm.issued.map(x => x.invoice_id); if (sm.issued.length) audit(null, null, 'sms_invoice_auto', null, { month: sm.month, invoices: sm.issued.map(x => x.number) }); }
+    catch (e) { out.sms_invoices = []; pctx.log?.('[billing] tự lập hóa đơn SMS lỗi', e.message); }
     for (const tm of pdb.all("SELECT * FROM bill_terminations WHERE status = 'confirmed'")) { const r = executeTermination(tm, t0, 'system'); if (r.deleted) out.terminations.push(tm.tenant_code); }
     pdb.run("INSERT INTO bill_config(key, value) VALUES ('last_run', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify({ at: new Date().toISOString(), date: t0 }));
     return out;

@@ -24,10 +24,10 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const t = await B.waitFor("(document.querySelector('#lf_err')||{}).textContent");
     return t ? 'báo: ' + t : false;
   });
-  await step('đăng nhập sysadmin: vào khung, 7 mục menu (Đợt 6 thêm Đăng ký dùng thử)', async () => {
+  await step('đăng nhập sysadmin: vào khung, 8 mục menu (Đợt 6 thêm Đăng ký dùng thử, nhóm P thêm SMS)', async () => {
     await B.type('#lf_p', pw);
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 7 && document.querySelector('[data-page=\"tenants\"]')");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 8 && document.querySelector('[data-page=\"tenants\"]')");
     await shot('dang-nhap');
     return n ? 'tiêu đề: ' + await B.text('#pagehead h2') : false;
   });
@@ -107,12 +107,13 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     return (await toast()) || false;
   });
   await step('thuê bao: yêu cầu, nhắc, cấu hình + tác vụ hằng ngày', async () => {
-    const tab = (n) => B.click(`.tabs button:nth-child(${n})`);
-    await tab(2);
+    // chọn thẻ theo chữ (nhóm B đã thêm thẻ "Hóa đơn SMS" nên số thứ tự đổi)
+    const tab = async (name) => { await B.ev(`[...document.querySelectorAll('.tabs button')].find((b) => b.textContent.includes(${JSON.stringify(name)}))?.click()`); };
+    await tab('Yêu cầu');
     const a = await B.waitFor("document.querySelector('#tb .card')");
-    await tab(3);
+    await tab('Nhắc');
     const b = await B.waitFor("document.querySelector('#tb .card')");
-    await tab(4);
+    await tab('Cấu hình');
     const c = await B.waitFor("document.querySelector('#cf [name=vat_rate]')");
     await B.click('#cf button[type=submit]');
     const t = await toast();
@@ -164,7 +165,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const me = await B.ev("fetch('/api/platform/me', { headers: { 'X-Requested-With': 'clinic' } }).then(r => r.status)");
     await fill({ '#lf_u': 'sysadmin', '#lf_p': newPw });
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 7");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 8");
     await B.click('#lo');
     return n && me === 401 && (await B.waitFor("document.querySelector('#lf')")) ? 'thoát -> /me 401; đăng nhập lại bằng mật khẩu mới' : false;
   });

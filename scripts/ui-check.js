@@ -100,7 +100,7 @@ async function main() {
       fs.rmSync(dataDir, { recursive: true, force: true });
       fs.mkdirSync(dataDir, { recursive: true });
       // PUSH_ALLOW_LOCAL: máy chủ tạm nhận đăng ký đẩy giả http://127.0.0.1 (kịch bản mwp); máy chủ thật không bao giờ bật.
-      const env = { ...process.env, DATA_DIR: dataDir, CLINIC_KEY: crypto.randomBytes(32).toString('hex'), NODE_ENV: 'development', WEB_DIST: dist, DEMO_PASSWORD: PW, PUSH_ALLOW_LOCAL: '1' };
+      const env = { ...process.env, DATA_DIR: dataDir, CLINIC_KEY: crypto.randomBytes(32).toString('hex'), NODE_ENV: 'development', DEV_OTP: '1', WEB_DIST: dist, DEMO_PASSWORD: PW, PUSH_ALLOW_LOCAL: '1' };
       delete env.HTTPS;
       const s = spawnSync(process.execPath, ['--no-warnings', path.join(ROOT, 'scripts', 'seed-platform-demo.js')], { cwd: ROOT, env, encoding: 'utf8' });
       if (s.status !== 0) { console.error('LỖI TẠO DỮ LIỆU MẪU\n' + s.stdout + s.stderr); process.exitCode = 2; return; }

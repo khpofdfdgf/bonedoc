@@ -38,7 +38,7 @@ export default function Trials() {
   const cols = [
     { key: 'created_at', label: 'Ngày gửi', render: (t) => date(t.created_at) },
     { key: 'clinic_name', label: 'Phòng khám', render: (t) => <><b>{t.clinic_name}</b><br /><span className="muted">{t.province} · {t.branches} cơ sở</span></> },
-    { key: 'contact', label: 'Người liên hệ', render: (t) => <>{t.full_name}<br /><a href={'tel:' + t.phone}>{t.phone}</a><br /><a href={'mailto:' + t.email}>{t.email}</a></> },
+    { key: 'contact', label: 'Người liên hệ', render: (t) => <>{t.full_name}<br /><a href={'tel:' + t.phone}>{t.phone}</a><br />{t.phone && <><Tag tone={t.phone_verified ? 'ok' : undefined}>{t.phone_verified ? 'SĐT đã xác minh' : 'SĐT chưa xác minh'}</Tag><br /></>}<a href={'mailto:' + t.email}>{t.email}</a></> },
     { key: 'message', label: 'Lời nhắn', className: 'pre', render: (t) => t.message || '' },
     { key: 'status', label: 'Trạng thái', render: (t) => <><Tag tone={TONE[t.status]}>{t.status_label}</Tag>{t.tenant_code && <> <a href={'#tenant/' + t.tenant_code} onClick={(e) => { e.preventDefault(); go('tenant', t.tenant_code); }}>{t.tenant_code}</a></>}
       {t.expires_at && <><br /><span className="muted">Tự xóa {t.expires_at.slice(0, 10)}</span></>}</> },

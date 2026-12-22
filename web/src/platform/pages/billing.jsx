@@ -6,11 +6,13 @@ import { formData } from '../../lib/form.js';
 import { date, money, qs } from '../../lib/format.js';
 import { useAction, useApi } from '../../lib/hooks.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Icon, Muted, promptBox, Select, Table, Tabs, Tag, Toolbar, toast } from '../../ui/index.js';
-import { INVOICE_KIND, InvoiceTag, upperCode } from '../common.jsx';
+import { INVOICE_KIND as KIND0, InvoiceTag, upperCode } from '../common.jsx';
+
+const INVOICE_KIND = { ...KIND0, service: 'Dịch vụ', sms: 'Dịch vụ SMS' };
 
 const TABS = [
   { key: 'invoices', label: 'Hóa đơn', icon: 'receipt' }, { key: 'requests', label: 'Yêu cầu của chủ', icon: 'message' },
-  { key: 'reminders', label: 'Nhắc thanh toán', icon: 'bell' }, { key: 'config', label: 'Cấu hình', icon: 'settings' },
+  { key: 'sms', label: 'Hóa đơn SMS', icon: 'message' }, { key: 'reminders', label: 'Nhắc thanh toán', icon: 'bell' }, { key: 'config', label: 'Cấu hình', icon: 'settings' },
 ];
 
 export default function Billing() {
@@ -21,6 +23,7 @@ export default function Billing() {
       <div id="tb">
         {tab === 'invoices' && <Invoices />}
         {tab === 'requests' && <Requests />}
+        {tab === 'sms' && <SmsInvoices />}
         {tab === 'reminders' && <Reminders />}
         {tab === 'config' && <Config />}
       </div>
@@ -133,6 +136,42 @@ function Requests() {
   return <div className="card"><Async state={rows}>{(list) => <Table rows={list} columns={cols} empty={<Empty text="Chưa có yêu cầu" icon="message" />} />}</Async></div>;
 }
 
+// Hóa đơn dịch vụ SMS theo tháng: xem trước số đoạn và thành tiền, lập cho một hoặc mọi phòng khám (chỉ tháng đã kết thúc).
+function SmsInvoices() {
+  const [month, setMonth] = useState('');
+  const prev = useApi('/api/platform/billing/sms' + qs({ month }));
+  const [issue, issuing] = useAction(async (code) => {
+    const r = await api('/api/platform/billing/sms/invoice', 'POST', { month: prev.data.month, tenant: code || undefined });
+    toast(r.issued.length ? `Đã lập ${r.issued.length} hóa đơn SMS` : 'Không có hóa đơn nào cần lập');
+    return true;
+  }, { after: () => prev.reload() });
+  const REASON = { already: 'Đã lập', zero: 'Không có tin', no_sms: 'Chưa có cổng SMS', no_price: 'Chưa đặt đơn giá' };
+  const cols = [
+    { key: 'tenant_code', label: 'Phòng khám', render: (x) => `${x.tenant_code} ${x.name || ''}` },
+    { key: 'segments', label: 'Số đoạn', num: true, render: (x) => x.segments.toLocaleString('vi-VN') },
+    { key: 'amount', label: 'Thành tiền (chưa thuế)', num: true, render: (x) => money(x.amount) },
+    { key: 'st', label: 'Trạng thái', render: (x) => (x.reason ? <Tag tone={x.reason === 'already' ? 'ok' : undefined}>{REASON[x.reason]}</Tag> : <Tag tone="warn">Chờ lập</Tag>) },
+    { key: 'act', label: '', render: (x) => (!x.reason && prev.data?.ended ? <Button variant="ghost" icon="receipt" data-code={x.tenant_code} onClick={() => issue(x.tenant_code)}>Lập</Button> : null) },
+  ];
+  return (
+    <div className="card">
+      <Toolbar>
+        <label>Tháng <input id="sm" type="month" value={month || prev.data?.month || ''} onChange={(e) => setMonth(e.target.value)} /></label>
+        <span className="grow" />
+        <Button variant="pri" id="smsall" icon="receipt" busy={issuing} disabled={!prev.data?.ended} onClick={() => issue()}>Lập hóa đơn SMS tháng {prev.data?.month ? prev.data.month.split('-').reverse().join('/') : '...'} (mọi phòng khám)</Button>
+      </Toolbar>
+      <Muted>Số đoạn tin đã gửi / đã nhận (không tính mô phỏng, tin lỗi) x đơn giá {prev.data ? money(prev.data.unit_price) : ''} một đoạn (đặt ở tab Cấu hình; cần chủ phần mềm quyết định giá). Dòng chịu thuế GTGT theo ngày lập. Mỗi phòng khám + tháng chỉ lập một lần; đầu tháng hệ thống tự lập tháng trước.</Muted>
+      <Async state={prev}>{(d) => (
+        <>
+          {!d.ended && <p className="warn">Tháng này chưa kết thúc: chỉ xem trước, chưa lập được.</p>}
+          <Table rows={d.items} columns={cols} empty={<Empty text="Chưa có phòng khám" icon="receipt" />} />
+          <p>Tổng: <b>{d.total_segments.toLocaleString('vi-VN')}</b> đoạn, <b>{money(d.total_amount)}</b> chưa thuế.</p>
+        </>
+      )}</Async>
+    </div>
+  );
+}
+
 function Reminders() {
   const rows = useApi('/api/platform/billing/reminders');
   const cols = [
@@ -174,6 +213,7 @@ function ConfigForm({ c }) {
           {f('addon_users_pack_size', 'Số tài khoản mỗi gói', 'number')}
           {f('addon_partners_pack_month', 'Gói tài khoản đối tác (₫/tháng)', 'number')}
           {f('addon_partners_pack_size', 'Số đối tác mỗi gói', 'number')}<span />
+          {f('sms_segment_price', 'Đơn giá một đoạn SMS (₫, chưa thuế; cần chủ phần mềm quyết định)', 'number')}<span />
           {f('due_days', 'Hạn thanh toán sau khi lập (ngày)', 'number')}
           {f('invoice_lead_days', 'Lập hóa đơn gia hạn trước (ngày)', 'number')}<span />
           {f('grace_days', 'Ân hạn (ngày sau hạn)', 'number')}
@@ -191,7 +231,7 @@ function ConfigForm({ c }) {
         <Muted>Tự chạy mỗi ngày: lập hóa đơn gia hạn, nhắc thanh toán, chuyển trạng thái trial → ân hạn → hạn chế → chỉ đọc. Có thể chạy tay.</Muted>
         <Button id="run" icon="refresh" busy={running} onClick={() => runNow()}>Chạy ngay</Button>
         <div id="rr">{run && <>
-          <p>Đổi trạng thái: <b>{run.status_changes.length}</b>, hóa đơn mới: <b>{run.invoices.length}</b>, nhắc: <b>{run.reminders.length}</b>.</p>
+          <p>Đổi trạng thái: <b>{run.status_changes.length}</b>, hóa đơn mới: <b>{run.invoices.length}</b>, hóa đơn SMS: <b>{(run.sms_invoices || []).length}</b>, nhắc: <b>{run.reminders.length}</b>.</p>
           {run.status_changes.map((x, i) => <div key={i}>{x.code}: {x.from} → {x.to}</div>)}
         </>}</div>
       </Card>
