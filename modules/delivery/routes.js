@@ -165,7 +165,9 @@ module.exports = function routes(r, ctx) {
   r.get('/api/delivery/config', ['perm:delivery.dispatch', 'perm:delivery.config'], (q) => {
     const c = cfgOf(q);
     return { config: c, records_retention_years: c.records_retention_years, legal: L.legalOf(q.legal), fees: q.db.all('SELECT f.*, rg.name AS region_name FROM delivery_fees f LEFT JOIN regions rg ON rg.id = f.region_id ORDER BY f.active DESC, f.kind, f.region_id, f.km_from'),
-      regions: q.db.all('SELECT id, code, name FROM regions WHERE active = 1 ORDER BY id'), mock: smsGw() ? !smsGw().live() : !process.env.OTP_PROVIDER, sms_gateway: !!smsGw() };
+      regions: q.db.all('SELECT id, code, name FROM regions WHERE active = 1 ORDER BY id'), mock: smsGw() ? !smsGw().live() : !process.env.OTP_PROVIDER, sms_gateway: !!smsGw(),
+      // hộp tin thử (mã nhận hàng mô phỏng) chỉ cho người cấu hình, chỉ khi chạy thử
+      test_outbox: !require('../../core/app').PROD && q.user.can('delivery.config') };
   });
   r.put('/api/delivery/config', ['perm:delivery.config'], (q) => {
     const saved = {};

@@ -74,6 +74,25 @@ function Body({ r, reload }) {
         </form>
         <Table rows={r.fees} columns={columns} empty="Chưa có dòng phí. Đơn dùng phí mặc định." emptyIcon="banknote" />
       </Card>
+      {r.mock && r.test_outbox && <TestOutbox />}
     </>
+  );
+}
+
+// Chạy thử: tin mã nhận hàng mô phỏng gần nhất (máy chủ không gửi thật). Dùng để lấy mã khi thử giao hàng. Không có khi chạy thật.
+function TestOutbox() {
+  const ob = useApi('/api/delivery/mock-outbox');
+  const columns = [
+    { key: 'at', label: 'Lúc', render: (m) => String(m.at || '').replace('T', ' ').slice(0, 16) },
+    { key: 'to_masked', label: 'Số nhận' },
+    { key: 'delivery_id', label: 'Đơn', render: (m) => (m.delivery_id ? '#' + m.delivery_id : '') },
+    { key: 'text', label: 'Nội dung (có mã nhận hàng)' },
+  ];
+  return (
+    <Card title="Tin nhắn thử (chưa gửi thật)" icon="message">
+      <p className="muted">Chỉ hiện khi chạy thử. Người nhận đọc mã này cho người giao để xác nhận đã nhận hàng.</p>
+      <div className="toolbar" style={{ marginBottom: 8 }}><Button icon="refresh" onClick={ob.reload}>Tải lại</Button></div>
+      <Async state={ob}>{(rows) => <Table rows={rows || []} columns={columns} empty="Chưa có tin nhắn thử. Người giao bấm Nhận hàng thì mã được gửi." emptyIcon="message" />}</Async>
+    </Card>
   );
 }
