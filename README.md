@@ -85,15 +85,21 @@ Thiết kế và hợp đồng giữa các phần: `docs/WAVE3_BRIEF.md`, báo c
 | App người bệnh trên máy tính | `/app` | Màn hình từ 1024 px có điều hướng bên trái |
 
 - Máy chủ trả sẵn tiêu đề, mô tả, canonical, JSON-LD cho máy tìm kiếm (`core/site-html.js`), có `/robots.txt` và `/sitemap.xml`.
+- Thiết kế: `docs/WAVE6_BRIEF.md`; mô-đun: `docs/modules/site.md`, `docs/modules/marketing.md`, `docs/modules/getapp.md`; rà soát bảo mật `docs/wave6/REVIEW.md`.
 
 ## Gửi SMS
 
 Một cổng SMS dùng chung (`platform/modules/sms.js`, tài liệu `docs/modules/sms.md`): mã đăng nhập app người bệnh, mã xác nhận đăng ký dùng thử,
 mã nhận hàng giao thuốc, nhắc lịch / xác nhận đặt lịch / sắp đến lượt, chiến dịch CRM. Admin hệ thống xem trạng thái, mẫu tin, nhật ký, gửi thử
 ở `/platform` mục "SMS"; hóa đơn dịch vụ SMS lập hằng tháng ở mục "Thuê bao & hóa đơn".
-Chưa cấu hình nhà cung cấp thì mô phỏng (không gửi thật). Muốn gửi thật: đăng ký brandname và 12 mẫu tin với nhà cung cấp, đặt các biến `SMS_*` ở trên.
+Chưa cấu hình nhà cung cấp thì mô phỏng (không gửi thật). Muốn gửi thật: đăng ký brandname và 12 mẫu tin với nhà cung cấp, đặt các biến `SMS_*` ở mục "Biến môi trường khi chạy thật".
 Rà soát bảo mật: `docs/wave7/REVIEW.md`.
-- Thiết kế: `docs/WAVE6_BRIEF.md`; mô-đun: `docs/modules/site.md`, `docs/modules/marketing.md`, `docs/modules/getapp.md`; rà soát bảo mật `docs/wave6/REVIEW.md`.
+
+## Gửi email
+
+Một cổng email dùng chung (`platform/modules/email.js`, tài liệu `docs/modules/email.md`), viết bằng `node:net` / `node:tls`, không thư viện ngoài.
+Dùng cho mã đăng nhập, mã xác minh, mã đặt lại mật khẩu, mã xác nhận lại. Chỉ gửi theo mẫu; địa chỉ trong nhật ký đã che (`a*@x.vn`).
+Chưa cấu hình thì mô phỏng (không gửi thật). Muốn gửi thật: có tài khoản SMTP (hoặc dịch vụ gửi thư qua HTTP), tên miền gửi có SPF, DKIM, DMARC, đặt các biến `EMAIL_*` / `SMTP_*` ở mục "Biến môi trường khi chạy thật".
 
 ## Giao diện React (`web/`)
 
@@ -195,6 +201,10 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `PUBLIC_URL` | Địa chỉ gốc công khai, vd. `https://bonedoc.vn` (canonical, sitemap, mã QR tải app, địa chỉ nhận trạng thái SMS). Chạy thật phải đặt: không có thì trang công khai bỏ canonical và `/sitemap.xml` trả 404 |
 | `SMS_PROVIDER` + `SMS_BRANDNAME`, `SMS_ESMS_API_KEY`, `SMS_ESMS_SECRET_KEY`, `SMS_SPEEDSMS_TOKEN`, `SMS_HTTP_URL`, `SMS_HTTP_SECRET` | Nhà cung cấp SMS (`esms`, `speedsms`, `http`; mặc định `mock` không gửi thật). Chi tiết, giới hạn, mẫu tin cần đăng ký: `docs/modules/sms.md` |
 | `SMS_ADS_OPTOUT` | Dòng từ chối nhận quảng cáo do nhà cung cấp cấp (vd. `Tu choi QC: soan TC gui 8079`). Gửi quảng cáo thật bắt buộc có |
+| `EMAIL_PROVIDER` + `EMAIL_FROM`, `EMAIL_FROM_NAME` | Cách gửi email: `smtp`, `http` (mặc định `mock` không gửi thật); địa chỉ và tên người gửi. Chi tiết: `docs/modules/email.md` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Máy chủ SMTP. `SMTP_SECURE`: `tls` (mặc định, cổng 465), `starttls` (cổng 587), `none` (chỉ máy thử) |
+| `EMAIL_HTTP_URL`, `EMAIL_HTTP_SECRET` | Gửi qua dịch vụ HTTP (ký HMAC) thay cho SMTP |
+| `EMAIL_DAILY_MAX`, `EMAIL_OTP_DAILY_MAX`, `EMAIL_TENANT_DAILY_MAX`, `EMAIL_ADDR_10MIN_MAX`, `EMAIL_ADDR_DAY_MAX` | Giới hạn gửi (mặc định 2000 / ngày, 1000 mã / ngày, 500 / phòng khám / ngày, 5 / địa chỉ / 10 phút, 20 / địa chỉ / ngày) |
 | `DEV_OTP=1` | CHỈ máy thử / demo: trả mã OTP mô phỏng trong phản hồi để đăng nhập thử. Luôn bị bỏ qua khi chạy thật |
 | `TRIAL_REQUIRE_OTP=1` | Bắt buộc mã SMS khi đăng ký dùng thử cả khi SMS đang mô phỏng (mặc định chỉ bắt buộc khi có nhà cung cấp thật) |
 

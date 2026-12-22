@@ -19,14 +19,14 @@ async function api(B, method, url, body) {
     body: ${body === undefined ? 'undefined' : JSON.stringify(JSON.stringify(body))} }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => ({})) }))`);
 }
 
-// Đăng xuất phiên app cũ (nếu có), đăng nhập bằng SĐT + mã thử, hoàn tất đăng ký nếu là tài khoản mới.
-async function login(B, base, phone, person = { full_name: 'Bệnh Nhân Kịch Bản', dob: '1990-01-15', gender: 'female' }) {
+// Đăng xuất phiên app cũ (nếu có), đăng nhập bằng SĐT hoặc email (một ô) + mã thử, hoàn tất đăng ký nếu là tài khoản mới.
+async function login(B, base, ident, person = { full_name: 'Bệnh Nhân Kịch Bản', dob: '1990-01-15', gender: 'female' }) {
   await B.goto(base + '/app');
   await api(B, 'POST', '/api/patient/auth/logout', {});
   await B.goto(base + '/app#home');
   await reload(B);   // B.goto cùng địa chỉ chỉ đổi #: tải lại để app thấy đã đăng xuất
-  if (!(await B.waitFor("document.querySelector('.pa-login input[type=tel]')", 15000))) throw new Error('Không thấy màn hình đăng nhập app');
-  await B.type('.pa-login input[type=tel]', phone);
+  if (!(await B.waitFor("document.querySelector('.pa-login input[name=id]')", 15000))) throw new Error('Không thấy màn hình đăng nhập app');
+  await B.type('.pa-login input[name=id]', ident);
   await B.click('.pa-login button[type=submit]');
   const code = await B.waitFor("document.querySelector('[data-dev-code]')?.dataset.devCode", 10000);
   if (!code) throw new Error('Không thấy mã thử (máy chủ phải ở chế độ OTP mô phỏng): ' + (await B.text('.pa-login')).slice(0, 200));

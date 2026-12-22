@@ -82,3 +82,9 @@ Tất cả đường dẫn `/api/reception/...` trừ khi ghi khác.
 **Căn cứ pháp lý**: Luật BVDLCN (đồng ý xử lý, kiosk/TV không hiện tên đầy đủ, xuất danh sách chăm sóc chỉ người đồng ý nhận tin, ghi nhật ký xuất); khóa pháp lý mới ở docs/legal-keys/reception.json.
 
 **Chưa làm bằng code**: gửi Zalo/SMS thật (TD-14 OTP/captcha, TD-19, TD-21, TD-26) cần đăng ký nhà cung cấp; đọc trạng thái giấy máy in tự động cần máy in hỗ trợ; WebSocket cần lõi hỗ trợ (TV đang hỏi mỗi giây).
+
+
+## Kênh thông báo cho người bệnh (Đợt 8)
+
+- Cài đặt `reception.patient_channel`: `app_then_sms` (mặc định), `app_only`, `sms_only`. API `GET / PUT /api/reception/notify-config` (quản lý), giao diện ở trang Tái khám (Gửi nhắc).
+- Nhắc lịch, xác nhận đặt lịch, tái khám, danh sách chờ, sắp đến lượt: `notifyPatient` trả > 0 thì tin vào app (dòng nhắc ghi `channel = 'app'`, `mode = 'app'`); chưa có app thì SMS / Zalo như cũ; `app_only` thì bỏ qua với lý do "Người bệnh chưa dùng app". Nội dung trong app: tiêu đề ngắn + giờ, ngày, chi nhánh, không có chẩn đoán / kết quả. Vẫn kiểm trạng thái lịch hẹn, khung yên tĩnh và hạn 24 giờ trước khi gửi.

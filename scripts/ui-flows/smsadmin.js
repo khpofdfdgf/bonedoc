@@ -54,6 +54,36 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     await shot('sms-nhat-ky');
     return 'ok';
   });
+  await step('Đợt 8: thẻ Email: trạng thái (mô phỏng), địa chỉ gửi, giới hạn, mẫu thư; menu ghi "SMS & email"', async () => {
+    const nav = await B.text('#nav button[data-k="sms"]');
+    if (!/SMS & email/.test(nav)) throw new Error('nhãn menu: ' + nav);
+    await B.ev("[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'Email').click()");
+    if (!(await B.waitFor("document.querySelector('#em-status [data-em=mode]')"))) throw new Error('không thấy thẻ trạng thái email');
+    const mode = await B.text('#em-status [data-em=mode]');
+    if (!/Mô phỏng/.test(mode)) throw new Error('chế độ: ' + mode);
+    const t = await B.text('#em-status');
+    if (!/Địa chỉ gửi/.test(t)) throw new Error('thiếu địa chỉ gửi: ' + t.slice(0, 200));
+    if (!(await B.exists('#em-limits table'))) throw new Error('thiếu bảng giới hạn email');
+    const tpl = await B.text('#em-templates');
+    for (const k of ['otp_login', 'otp_reset', 'test']) if (!tpl.includes(k)) throw new Error('thiếu mẫu thư ' + k);
+    await shot('email-trang-thai');
+    return mode;
+  });
+  await step('Đợt 8: gửi thử email: báo mô phỏng, nhật ký có địa chỉ đã che, không lộ địa chỉ rõ', async () => {
+    const addr = 'thu' + String(Date.now()).slice(-6) + '@example.com';
+    await B.type('#em-test-email', addr);
+    await B.click('#em-test-send');
+    if (!(await B.waitFor("document.querySelector('#em-test-out')"))) throw new Error('không thấy kết quả gửi thử');
+    const out = await B.text('#em-test-out');
+    if (!/Mô phỏng/.test(out)) throw new Error(out);
+    if (!(await B.waitFor("document.querySelectorAll('#em-log tbody tr').length >= 1"))) throw new Error('nhật ký email chưa có dòng: ' + (await B.text('#em-log')).slice(0, 300));
+    const log = await B.text('#em-log');
+    if (log.includes(addr)) throw new Error('nhật ký lộ địa chỉ rõ');
+    if (!/\*\*\*@example\.com/.test(log) || !/Mô phỏng/.test(log)) throw new Error('dòng nhật ký thiếu địa chỉ đã che / trạng thái: ' + log.slice(0, 300));
+    await shot('email-gui-thu');
+    await B.ev("[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'SMS').click()");
+    return out;
+  });
   await step('không tràn ngang ở 1280 px; trang 390 px vẫn dùng được', async () => {
     const o1 = await B.ev('document.documentElement.scrollWidth - document.documentElement.clientWidth');
     if (o1 > 1) throw new Error('tràn ngang ' + o1 + 'px ở 1280');

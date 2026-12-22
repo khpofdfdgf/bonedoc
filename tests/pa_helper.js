@@ -3,6 +3,7 @@
 //   const s = await startPA();                         // 2 phòng khám PKA, PKB (gói Chuyên nghiệp, đã chấp nhận DPA)
 //   const bs = await s.staff('PKA', 'bacsi');           // nhân viên mẫu: chu, bacsi, tieptan, ktv, dieuduong, duocsi, thungan, quanly, ketoan, admin
 //   const bn = await s.patient('0901234567', { full_name: 'Nguyễn Văn An', dob: '1990-05-01', gender: 'male' });  // đăng nhập OTP + hoàn tất đăng ký
+//   const be = await s.patientEmail('an@example.vn');     // như trên nhưng đăng nhập bằng email (tài khoản chỉ có email)
 //   await bn.get('/api/patient/me');  ...  await s.stop();
 // Mã OTP lấy từ dev_code (nhà cung cấp 'mock', không chạy thật). Mỗi lần startPA là một thư mục dữ liệu tạm riêng.
 const assert = require('node:assert');
@@ -89,10 +90,36 @@ async function startPA({ clinics = ['PKA', 'PKB'], plan = 'pro' } = {}) {
     };
     return c;
   }
+  // Đăng nhập bệnh nhân bằng EMAIL + mã gửi qua cổng email (mã thử dev_code, hoặc lấy từ hộp thư mô phỏng). person = false: dừng sau đăng nhập.
+  async function patientEmail(email, person = { full_name: 'Bệnh Nhân Email', dob: '1991-02-03', gender: 'male' }) {
+    const c = client(base);
+    const o = await c.post('/api/patient/auth/otp', { email });
+    assert.equal(o.status, 200, 'gửi mã email: ' + JSON.stringify(o.data));
+    assert.equal(o.data.channel, 'email');
+    assert.match(String(o.data.dev_code), /^\d{6}$/);
+    const v = await c.post('/api/patient/auth/verify', { email, code: o.data.dev_code });
+    assert.equal(v.status, 200, 'xác minh mã email: ' + JSON.stringify(v.data));
+    if (person) {
+      const t = (await c.get('/api/patient/terms')).data;
+      const ob = await c.post('/api/patient/onboard', { ...person, accept_terms: true, terms_version: t.version });
+      assert.equal(ob.status, 200, 'hoàn tất đăng ký: ' + JSON.stringify(ob.data));
+    }
+    c.email = email;
+    c.me = async () => (await c.get('/api/patient/me')).data;
+    c.elevate = async () => {
+      const e = await c.post('/api/patient/auth/elevate/otp', { channel: 'email' });
+      assert.equal(e.status, 200, 'mã xác nhận lại: ' + JSON.stringify(e.data));
+      const r = await c.post('/api/patient/auth/elevate', { channel: 'email', code: e.data.dev_code });
+      assert.equal(r.status, 200, 'xác nhận lại: ' + JSON.stringify(r.data));
+    };
+    return c;
+  }
+  // Dịch vụ email nền tảng (mockOutbox, drain...) lấy qua một phòng khám.
+  const emailSvc = (code = clinics[0]) => p.tenants.open(code).app.ctx.platform.services.email;
   // Chạy fn(services, db, e) trong CSDL phòng khám (đúng khóa), vd. tạo dữ liệu nhanh cho kiểm thử.
   const inClinic = (code, fn) => p.tenants.call(code, fn);
   const stop = () => new Promise(r => { p.server.close(() => { p.close(); r(); }); p.server.closeAllConnections?.(); });
-  return { p, base, dataDir, staff, patient, client: (h) => client(base, h), inClinic, stop, PW };
+  return { p, base, dataDir, staff, patient, patientEmail, emailSvc, client: (h) => client(base, h), inClinic, stop, PW };
 }
 
 // Ngày giờ địa phương 'YYYY-MM-DDTHH:mm' (lịch hẹn dùng giờ địa phương)

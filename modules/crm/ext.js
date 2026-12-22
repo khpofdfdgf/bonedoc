@@ -8,7 +8,7 @@ const COND_FIELDS = {   // trường điều kiện nhóm động -> kiểu
 };
 const COND_CMP = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'notcontains'];
 // Chi phí tin nhắn là mặc định kinh doanh cho adapter mock (VND/tin), thay bằng bảng giá nhà cung cấp khi đăng ký thật.
-const COST_PER_MSG = { sms: 350, zalo: 250, email: 0 };
+const COST_PER_MSG = { app: 0, sms: 350, zalo: 250, email: 0 };
 const POINT_EXPIRE_MONTHS = 12;      // điểm hết hạn sau 12 tháng kể từ ngày tích (mặc định kinh doanh; q.legal.loyalty.points_expire_months nếu có)
 const POINT_NOTICE_DAYS = 30;        // báo trước 30 ngày (QL-07)
 const VOUCHER_DEFAULT_DAYS = 30;
@@ -684,4 +684,4 @@ function routes(r, ctx, H) {
   };
 }
 
-module.exports = { migrate, routes, COST_PER_MSG, INTERACTION_TYPES, CHANNELS_NOTE: 'sms|zalo|email' };
+module.exports = { migrate, routes, COST_PER_MSG, INTERACTION_TYPES, CHANNELS_NOTE: 'app|sms|zalo|email' };

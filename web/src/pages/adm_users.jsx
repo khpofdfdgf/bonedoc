@@ -24,6 +24,9 @@ export default function AdmUsers() {
   const owner = !!user.owner;
   const [filter, setFilter] = useState({ region_id: '', kind: '' });
   const users = useApi('/api/adm/users' + qs(filter));
+  const contacts = useApi('/api/users');   // email, SĐT (danh sách /api/adm/users không có hai cột này)
+  const reloadAll = () => { users.reload(); contacts.reload(); };
+  const contactOf = Object.fromEntries((contacts.data || []).map((c) => [c.id, c]));
   const meta = joinStates(useApi('/api/permissions'), useApi('/api/regions'), useApi('/api/adm/branches'), useApi('/api/adm/partner-profiles'));
   const [permsFor, setPermsFor] = useState(null);
   const [regionsFor, setRegionsFor] = useState(null);
@@ -38,7 +41,7 @@ export default function AdmUsers() {
           const scope = Object.fromEntries(perm.roles.map((r) => [r.key, r.scope]));
           return (
             <>
-              <NewUser owner={owner} roleList={roleList} scope={scope} roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} branches={branches} rname={rname} prof={prof} onDone={users.reload} />
+              <NewUser owner={owner} roleList={roleList} scope={scope} roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} branches={branches} rname={rname} prof={prof} onDone={reloadAll} />
               <Card title="Danh sách tài khoản" icon="users">
                 <form className="toolbar" onSubmit={(e) => e.preventDefault()}>
                   <Field label="Khu vực">
@@ -53,11 +56,11 @@ export default function AdmUsers() {
                   {(rows) => (rows.length ? (
                     <div className="table-wrap">
                       <table>
-                        <thead><tr><th>Tài khoản</th><th>Khu vực</th><th>Vai trò</th><th>Chứng chỉ / hạn dùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                        <thead><tr><th>Tài khoản</th><th>Khu vực</th><th>Vai trò</th><th>Chứng chỉ / email / SĐT / hạn dùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
                         <tbody>
                           {rows.map((u) => (
-                            <UserRow key={`${u.id}:${u.roles}:${u.practice_license_no}:${u.expires_at}:${u.partner_role}:${u.license_expires_at}`} u={u} me={user} roleList={roleList} scope={scope}
-                              roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} rname={rname} reload={users.reload}
+                            <UserRow key={`${u.id}:${u.roles}:${u.practice_license_no}:${u.expires_at}:${u.partner_role}:${u.license_expires_at}:${contactOf[u.id]?.email}:${contactOf[u.id]?.phone}`} u={{ ...u, email: contactOf[u.id]?.email || '', phone: contactOf[u.id]?.phone || '' }} me={user} roleList={roleList} scope={scope}
+                              roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} rname={rname} reload={reloadAll}
                               onPerms={() => setPermsFor(u)} onRegions={() => setRegionsFor(u)} />
                           ))}
                         </tbody>
@@ -72,7 +75,7 @@ export default function AdmUsers() {
         }}
       </Async>
       {permsFor && <PermsModal u={permsFor} onClose={() => setPermsFor(null)} />}
-      {regionsFor && <RegionsModal u={regionsFor} owner={owner} onClose={() => setRegionsFor(null)} onSaved={users.reload} />}
+      {regionsFor && <RegionsModal u={regionsFor} owner={owner} onClose={() => setRegionsFor(null)} onSaved={reloadAll} />}
     </>
   );
 }
@@ -118,6 +121,8 @@ function NewUser({ owner, roleList, scope, roleNames, partnerTypes, partnerRoles
           </Field>
           <Field label="Tên đăng nhập"><input name="username" required /></Field>
           <Field label="Họ tên / tên người đại diện"><input name="full_name" required /></Field>
+          <Field label="Email (đăng nhập được bằng email)"><input name="email" type="email" autoComplete="off" maxLength={120} /></Field>
+          <Field label="Số điện thoại di động (đăng nhập được bằng số này)"><input name="phone" type="tel" inputMode="tel" autoComplete="off" maxLength={20} placeholder="0912345678" /></Field>
           <Field label="Mật khẩu tạm (≥10, chữ và số)"><input name="password" type="password" required autoComplete="new-password" /></Field>
           <Field label="Hạn dùng tài khoản (để trống = không hạn)"><input name="expires_at" type="date" /></Field>
           {!partner && <Field label="Số chứng chỉ hành nghề"><input name="practice_license_no" value={lic} onChange={(e) => setLic(e.target.value)} /></Field>}
@@ -163,6 +168,8 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
   const [lic, setLic] = useState(u.practice_license_no || '');
   const [licExp, setLicExp] = useState(dayOnly(u.license_expires_at));
   const [exp, setExp] = useState(dayOnly(u.expires_at));
+  const [email, setEmail] = useState(u.email || '');
+  const [phone, setPhone] = useState(u.phone || '');
   const [dirty, setDirty] = useState(false);
   const warnings = dirty ? roleWarnings(roles, lic, roleNames) : (u.warnings || []).map((x) => x.message);
   const [run, busy] = useAction(async (fn) => { const msg = await fn(); if (msg) toast(msg); return !!msg; }, { after: (ok) => { if (ok) reload(); } });
@@ -173,7 +180,7 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
       const r = await api(`/api/adm/users/${u.id}/roles`, 'PUT', { roles });
       if (r.warnings?.length) msg = 'Đã lưu vai trò. ' + r.warnings.map((x) => x.message).join(' ');
     }
-    const body = { expires_at: endOfDay(exp) };
+    const body = { expires_at: endOfDay(exp), email: email.trim(), phone: phone.trim() };
     if (!isPartner || partnerLicense || u.practice_license_no) body.practice_license_no = lic.trim() || null;
     if (isPartner && positions.length) body.partner_role = prole;   // vị trí trong đối tác (máy chủ kiểm tra CCHN với vị trí hành nghề)
     if (partnerLicense) body.license_expires_at = licExp || null;   // hạn CCHN của đối tác (quá hạn thì không ký báo cáo được)
@@ -207,6 +214,7 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
     <tr data-user={u.username}>
       <td>
         <b>{u.username}</b><br />{u.full_name}<br />
+        {(u.email || u.phone) && <><span className="muted" data-f="contact">{[u.email, u.phone].filter(Boolean).join(' · ')}</span><br /></>}
         <Tag>{KIND[u.kind] || u.kind}</Tag>{u.partner_type && <> <Tag>{partnerTypes?.[u.partner_type] || u.partner_type}</Tag></>}
       </td>
       <td>
@@ -233,6 +241,8 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
       <td>
         {(!isPartner || partnerLicense) && <input aria-label={`Số chứng chỉ ${u.username}`} placeholder={partnerLicense ? 'Số CCHN (bắt buộc)' : undefined} value={lic} disabled={!m} onChange={(e) => { setDirty(true); setLic(e.target.value); }} />}
         {partnerLicense && <input type="date" aria-label={`Hạn CCHN ${u.username}`} title="Hạn chứng chỉ hành nghề" value={licExp} disabled={!m} onChange={(e) => setLicExp(e.target.value)} />}
+        <input type="email" aria-label={`Email ${u.username}`} placeholder="Email" autoComplete="off" value={email} disabled={!m} onChange={(e) => setEmail(e.target.value)} />
+        <input type="tel" aria-label={`Số điện thoại ${u.username}`} placeholder="Số điện thoại" autoComplete="off" value={phone} disabled={!m} onChange={(e) => setPhone(e.target.value)} />
         <input type="date" aria-label={`Hạn dùng ${u.username}`} value={exp} disabled={!m} onChange={(e) => setExp(e.target.value)} />
         {u.expired && <Tag tone="bad">Hết hạn</Tag>}
       </td>

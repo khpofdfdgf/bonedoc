@@ -13,7 +13,7 @@ const TIERS = [
   { key: 'diamond', name: 'Kim cương', min: 5000, mult: 1.5 },
 ];
 const VND_PER_POINT = 10000;
-const CHANNELS = ['sms', 'zalo', 'email'];
+const CHANNELS = ['app', 'sms', 'zalo', 'email'];   // app = hộp thư trong app người bệnh (miễn cước)
 const KINDS = ['recall', 'birthday', 'promo'];
 const COMPLAINT_CATEGORIES = ['chuyên môn', 'thái độ', 'chi phí', 'chờ đợi', 'khác'];
 const DEFAULT_WINDOW = { from: '07:00', to: '22:00' };   // khung giờ quảng cáo 7h-22h (NĐ 91/2020/NĐ-CP, docs/phap-ly.md); ưu tiên q.legal.messaging.marketing_window
@@ -119,7 +119,7 @@ module.exports = {
       return p;
     };
     const balance = (pid) => db.get('SELECT COALESCE(SUM(delta),0) AS b FROM crm_points_ledger WHERE patient_id = ?', pid).b;
-    const addrOf = (p, channel) => (channel === 'email' ? p.email : p.phone) || null;
+    const addrOf = (p, channel) => (channel === 'app' ? 'app:' + p.id : channel === 'email' ? p.email : p.phone) || null;   // app: không cần SĐT, có app hay không xét lúc gửi
     const optedOut = (pid, channel) => !!db.get("SELECT 1 FROM crm_optout WHERE patient_id = ? AND channel IN ('all', ?)", pid, channel);
 
     // ================= Khách hàng =================
@@ -369,7 +369,7 @@ module.exports = {
           if (c.kind === 'birthday' && c.promotion_id) { const v = X.issueBirthdayVoucher(c, p, today.slice(0, 4)); if (v) cand.extra = { ...cand.extra, ma_uu_dai: v.code, han_dung: v.expires_at }; }
           const smsRecall = !marketing && c.channel === 'sms';   // tin chăm sóc SMS: mẫu cố định, không dùng nội dung tự soạn
           // Qua cổng SMS thì cổng tự thêm dòng từ chối; không có cổng (mô phỏng cũ) thì giữ dòng nhắc "HUY" như trước.
-          const body = smsRecall ? recallSmsText() : render(c.template, p, cand.extra) + (marketing && !(c.channel === 'sms' && smsGw()) ? OPTOUT_HINT : '');
+          const body = smsRecall ? recallSmsText() : render(c.template, p, cand.extra) + (marketing && c.channel !== 'app' && !(c.channel === 'sms' && smsGw()) ? OPTOUT_HINT : '');
           const bodyFinal = marketing ? `${adPrefix(q)} ${body}` : body;
           const st = enqueue(c, p, bodyFinal, marketing ? 'marketing' : 'care', cand.key, cand.ref, when, smsRecall ? 'recall_remind' : null);
           if (st === 'queued') queued++; else ex[st]++;
@@ -442,7 +442,20 @@ module.exports = {
     // Chăm sóc (nhắc khám lại, mời khảo sát): CHỈ theo mẫu của cổng (cột tpl, tpl_vars); cổng không nhận tin chăm sóc tự soạn.
     const smsGw = () => ctx.platform?.services?.sms ?? null;
     const nextSeven = (now) => atVn(now, 7, 0, hhmm(now) >= '07:00' ? 1 : 0);
+    // Kênh app: ghi vào hộp thư trong app người bệnh (thông báo đẩy luôn trung tính). 0 tài khoản = người bệnh chưa liên kết app.
+    const APP_MAX = 600;
+    function sendApp(m) {
+      const np = ctx.platform?.services?.patients?.notifyPatient;
+      if (!np) return { noApp: true, error: 'người bệnh chưa dùng app' };
+      const ads = m.category === 'marketing';
+      const body = String(m.body).slice(0, APP_MAX) + (ads ? ' Muốn ngừng nhận tin khuyến mãi, hãy báo phòng khám.' : '');
+      let n = 0;
+      try { n = np({ tenantCode: ctx.tenant?.code ?? ctx.platform?.code, patientId: m.patient_id, kind: ads ? 'promo' : 'care', title: ads ? `Ưu đãi từ ${clinicName()}` : `Tin từ ${clinicName()}`, body, ref: `crm:${m.id}` }); }
+      catch (e) { return { ok: false, error: String(e.message).slice(0, 200) }; }
+      return n > 0 ? { ok: true, provider_id: `app:${m.id}` } : { noApp: true, error: 'người bệnh chưa dùng app' };
+    }
     function sendOut(m, now) {
+      if (m.channel === 'app') return sendApp(m);
       const gw = smsGw();
       if (m.channel !== 'sms' || !gw) return adapters.mock.send(m);
       const ads = m.category === 'marketing';
@@ -462,6 +475,15 @@ module.exports = {
         if (e.status === 503) return { ok: false, error: 'Chưa cấu hình SMS: ' + e.message };
         return { ok: false, error: e.message };
       }
+    }
+    // Tin lỗi / không gửi được qua kênh chính: xếp một tin dự phòng của chiến dịch (nếu có). Tin chăm sóc qua SMS vẫn phải theo mẫu.
+    function queueFallback(m, now) {
+      const fb = m.campaign_id && db.get('SELECT fallback_channel FROM crm_campaigns WHERE id = ?', m.campaign_id)?.fallback_channel;
+      if (!fb || fb === m.channel || optedOut(m.patient_id, fb)) return;
+      const p = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id), addr = addrOf(p, fb);
+      const tpl = fb === 'sms' ? (m.tpl ?? (m.ref_type === 'rx' ? 'recall_remind' : null)) : null;
+      if (addr) db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl, tpl_vars)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, m.campaign_id, m.patient_id, fb, m.category, addr, m.body, m.ref_type, m.ref_id, localIso(now), `${m.dedupe_key}:fb:${fb}`, tpl, tpl ? m.tpl_vars : null);
     }
     const quietWin = () => parseQuiet(db.get("SELECT value FROM settings WHERE key = 'reception.quiet_hours'")?.value ?? '21:00-07:00');   // cùng khung yên tĩnh với nhắc lịch
     r.post('/api/crm/outbox/dispatch', ['manager'], (q) => {
@@ -487,16 +509,11 @@ module.exports = {
         const tok = m.channel === 'zalo' ? X.zaloEnsure() : { ok: true };
         const res = tok.ok ? sendOut(m, now) : { ok: false, error: tok.error };
         if (res.defer) { db.run('UPDATE crm_outbox SET scheduled_at = ?, error = ? WHERE id = ?', localIso(res.defer), String(res.error).slice(0, 200), m.id); out.deferred++; continue; }   // cổng SMS: 409 ngoài giờ / 429 quá giới hạn
+        if (res.noApp) { cancel(m, res.error); queueFallback(m, now); continue; }   // chưa có app: chuyển kênh dự phòng (nếu chiến dịch có) hoặc hủy, ghi rõ lý do
         if (res.ok) { db.run("UPDATE crm_outbox SET status = 'sent', sent_at = ?, provider_id = ?, cost_vnd = ?, error = NULL WHERE id = ?", localIso(now), res.provider_id, X.costOf(m.channel), m.id); out.sent++; }
         else {
           db.run("UPDATE crm_outbox SET status = 'failed', error = ? WHERE id = ?", String(res.error).slice(0, 200), m.id); out.failed++;
-          const fb = m.campaign_id && db.get('SELECT fallback_channel FROM crm_campaigns WHERE id = ?', m.campaign_id)?.fallback_channel;
-          if (fb && fb !== m.channel && !optedOut(m.patient_id, fb)) {
-            const p = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id), addr = addrOf(p, fb);
-            const tpl = fb === 'sms' ? (m.tpl ?? (m.ref_type === 'rx' ? 'recall_remind' : null)) : null;   // dự phòng qua SMS: tin chăm sóc vẫn phải theo mẫu
-            if (addr) db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl, tpl_vars)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, m.campaign_id, m.patient_id, fb, m.category, addr, m.body, m.ref_type, m.ref_id, localIso(now), `${m.dedupe_key}:fb:${fb}`, tpl, tpl ? m.tpl_vars : null);
-          }
+          queueFallback(m, now);
         }
       }
       q.audit('dispatch', 'crm_outbox', null, out); return { ...out, adapter: smsGw()?.live() ? 'sms' : 'mock' };

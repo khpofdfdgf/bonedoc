@@ -27,7 +27,7 @@ export function LoginForm({ title = 'Đăng nhập', icon, withClinic, defaultCl
     e.preventDefault();
     const el = f.current.elements;
     const o = { clinic: withClinic ? String(el.clinic.value || '').trim().toUpperCase() : '', username: el.username.value.trim(), password: el.password.value };
-    if (!o.username || !o.password) { setErr('Nhập tên đăng nhập và mật khẩu'); (o.username ? el.password : el.username).focus(); return; }
+    if (!o.username || !o.password) { setErr(withClinic ? 'Nhập tên đăng nhập (hoặc email, số điện thoại) và mật khẩu' : 'Nhập tên đăng nhập và mật khẩu'); (o.username ? el.password : el.username).focus(); return; }
     setBusy(true); setErr('');
     try {
       const r = (await onSubmit(o)) || {};
@@ -41,8 +41,8 @@ export function LoginForm({ title = 'Đăng nhập', icon, withClinic, defaultCl
         <label htmlFor="lf_c">Mã phòng khám</label>
         <input id="lf_c" name="clinic" defaultValue={defaultClinic} placeholder="VD: PK001" autoComplete="organization" autoCapitalize="characters" spellCheck="false" />
       </>}
-      <label htmlFor="lf_u">Tên đăng nhập</label>
-      <input id="lf_u" name="username" autoComplete="username" required />
+      <label htmlFor="lf_u">{withClinic ? 'Tên đăng nhập, email hoặc số điện thoại' : 'Tên đăng nhập'}</label>
+      <input id="lf_u" name="username" autoComplete="username" autoCapitalize="none" spellCheck="false" required />
       <label htmlFor="lf_p">Mật khẩu</label>
       <input id="lf_p" name="password" type="password" autoComplete="current-password" required />
       <Err id="lf_err">{err}</Err>
@@ -132,6 +132,46 @@ export function PasswordForm({ forced, username, onSubmit, onCancel, showRules =
       <Err id="pf_err">{err.msg}</Err>
       <Button variant="pri" block type="submit" icon="save" busy={busy}>Lưu mật khẩu mới</Button>
       {onCancel && <Button block className="gap-top" icon={forced ? 'logout' : 'x'} onClick={onCancel} id="pf_cancel">{forced ? 'Thoát' : 'Hủy'}</Button>}
+    </form>
+  );
+}
+
+// Email / SĐT dùng để đăng nhập (thay cho tên đăng nhập). Đổi cần mật khẩu hiện tại.
+// initial = { email, phone }; onSubmit({ email, phone, password }) -> { error, field }. Để trống = bỏ.
+export function ContactForm({ initial, onSubmit, onCancel }) {
+  const [o, setO] = useState({ email: initial?.email || '', phone: initial?.phone || '', password: '' });
+  const [err, setErr] = useState({ field: null, msg: '' });
+  const [busy, setBusy] = useState(false);
+  const f = useRef(null);
+  useEffect(() => { f.current?.elements.email.focus(); }, []);
+  const mark = (field, msg) => { setErr({ field, msg }); if (field) f.current?.elements[field]?.focus(); };
+  const set = (e) => { setO({ ...o, [e.target.name]: e.target.value }); setErr({ field: null, msg: '' }); };
+  const submit = async (e) => {
+    e.preventDefault();
+    const email = o.email.trim(), phone = o.phone.trim();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return mark('email', 'Email chưa đúng (vd. ten@phongkham.vn)');
+    if (phone && !/^(0|\+?84)[35789]\d{8}$/.test(phone.replace(/[\s.()-]/g, ''))) return mark('phone', 'Số di động chưa đúng (vd. 0912345678)');
+    if (!o.password) return mark('password', 'Nhập mật khẩu hiện tại');
+    setBusy(true);
+    try {
+      const r = (await onSubmit({ email, phone, password: o.password })) || {};
+      if (r.error) mark(r.field || 'password', r.error);
+    } finally { setBusy(false); }
+  };
+  const inv = (n) => cx(err.field === n && 'invalid');
+  return (
+    <form ref={f} className="card login" id="cf" noValidate onSubmit={submit}>
+      <h3 className="inline"><Icon name="id-card" /> Email, số điện thoại đăng nhập</h3>
+      <p className="muted">Đăng nhập được bằng tên đăng nhập, email hoặc số điện thoại này. Vẫn cần mã phòng khám và mật khẩu. Để trống để bỏ.</p>
+      <label htmlFor="cf_e">Email</label>
+      <input id="cf_e" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck="false" value={o.email} onChange={set} className={inv('email')} />
+      <label htmlFor="cf_p">Số điện thoại di động</label>
+      <input id="cf_p" name="phone" type="tel" inputMode="tel" autoComplete="tel" value={o.phone} onChange={set} className={inv('phone')} />
+      <label htmlFor="cf_pw">Mật khẩu hiện tại</label>
+      <input id="cf_pw" name="password" type="password" autoComplete="current-password" value={o.password} onChange={set} className={inv('password')} />
+      <Err id="cf_err">{err.msg}</Err>
+      <Button variant="pri" block type="submit" icon="save" busy={busy}>Lưu</Button>
+      {onCancel && <Button block className="gap-top" icon="x" onClick={onCancel} id="cf_cancel">Hủy</Button>}
     </form>
   );
 }

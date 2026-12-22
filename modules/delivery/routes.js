@@ -89,20 +89,45 @@ module.exports = function routes(r, ctx) {
   const recipientPhone = (q, d) => d.recipient_phone || (d.patient_id ? q.db.get('SELECT phone FROM patients WHERE id = ?', d.patient_id)?.phone : null);
   // mode: 'fresh' (nhận hàng, lượt giao mới: xóa cả hai bộ đếm nhập sai), 'unlock' (điều phối mở khóa: xóa số sai của mã, giữ tổng cả lượt), 'keep' (người giao gửi lại: không xóa gì).
   // Số lần gửi (sends) chỉ tăng khi cổng nhận gửi thành công (trong hàm trả về), không tăng khi gửi lỗi.
+  // Kênh thông báo của phòng khám (settings 'reception.patient_channel'): app_then_sms (mặc định) | app_only | sms_only.
+  const patientChannel = (q) => { const v = q.db.get("SELECT value FROM settings WHERE key = 'reception.patient_channel'")?.value; return ['app_only', 'sms_only'].includes(v) ? v : 'app_then_sms'; };
+  const tenantCode = () => ctx.tenant?.code ?? ctx.platform?.code;
+  // Đơn của người bệnh đã liên kết app (và phòng khám không để sms_only): mã nhận hàng gửi trong app.
+  const viaApp = (q, d) => {
+    if (!d.patient_id || patientChannel(q) === 'sms_only') return false;
+    try { return !!ctx.platform?.services?.patients?.linkedPatientIds?.(tenantCode())?.includes(d.patient_id); } catch { return false; }
+  };
   function issueOtp(q, d, cfg, mode = 'keep') {
+    // Mã nhận hàng là mã xác nhận, không phải tin báo: chưa có app thì luôn gửi SMS, kể cả khi phòng khám để app_only
+    // (không có mã thì đơn không giao được).
+    const app = viaApp(q, d);
     const phone = recipientPhone(q, d);
-    if (!phone) q.fail(409, 'Đơn chưa có số điện thoại người nhận để gửi mã nhận hàng', { field: 'recipient_phone' });
+    if (!app && !phone) q.fail(409, 'Đơn chưa có số điện thoại người nhận để gửi mã nhận hàng', { field: 'recipient_phone' });
     const code = L.newCode(), now = new Date();
     q.db.run('UPDATE deliveries SET otp_hash = ? WHERE id = ?', L.otpHash(q.crypto, d.id, code), d.id);
     q.db.run(`INSERT INTO delivery_otp(delivery_id, wrong, wrong_total, sends, channel, to_masked, issued_at, expires_at) VALUES (?,0,0,0,?,?,?,?)
       ON CONFLICT(delivery_id) DO UPDATE SET channel = excluded.channel, to_masked = excluded.to_masked, issued_at = excluded.issued_at, expires_at = excluded.expires_at`,
-      d.id, 'sms', L.maskPhone(phone), L.localIso(now), L.localIso(new Date(now.getTime() + cfg.otp_ttl_minutes * 60e3)));
+      d.id, app ? 'app' : 'sms', app ? 'app người bệnh' : L.maskPhone(phone), L.localIso(now), L.localIso(new Date(now.getTime() + cfg.otp_ttl_minutes * 60e3)));
     if (mode === 'fresh') q.db.run('UPDATE delivery_otp SET wrong = 0, wrong_total = 0 WHERE delivery_id = ?', d.id);
     else if (mode === 'unlock') q.db.run('UPDATE delivery_otp SET wrong = 0 WHERE delivery_id = ?', d.id);
     const counted = (res) => { if (res.ok) q.db.run('UPDATE delivery_otp SET sends = sends + 1, last_send_at = ? WHERE delivery_id = ?', L.localIso(), d.id); return res; };
     // Gửi sau khi ghi. Có nền tảng: qua cổng SMS dùng chung (mẫu delivery_otp, không có tên thuốc). Không có nền tảng: bộ gửi mô phỏng, chỉ giữ trong bộ nhớ.
     // Trả { ok, mode } hoặc { ok: false, status, error } (400 / 429 / 503 của cổng; lời báo không chứa mã).
     return () => {
+      if (app) {   // trong app: hộp thư mã hóa + thông báo đẩy trung tính; không có tên thuốc
+        let n = 0;
+        try {
+          n = ctx.platform.services.patients.notifyPatient({ tenantCode: tenantCode(), patientId: d.patient_id, kind: 'delivery_otp', title: 'Mã nhận thuốc',
+            body: `Mã nhận thuốc của đơn ${d.code}: ${code}. Chỉ đọc mã này cho người giao khi đã nhận đủ hàng.`, ref: `delivery:${d.id}` });
+        } catch { n = 0; }
+        if (n > 0) {
+          // Hộp tin thử giữ mã để kịch bản lấy mã; chạy thật (PROD) thì không giữ.
+          if (!require('../../core/app').PROD) messenger.send({ channel: 'app', to: phone, delivery_id: d.id, text: `Ma nhan thuoc ${code} cho don ${d.code}.` });
+          return counted({ ok: true, mode: 'app' });
+        }
+        if (!phone) return { ok: false, status: 503, error: 'Chưa gửi được mã nhận hàng. Thử gửi lại sau.' };
+        q.db.run("UPDATE delivery_otp SET channel = 'sms', to_masked = ? WHERE delivery_id = ?", L.maskPhone(phone), d.id);   // app không nhận (tài khoản vừa gỡ liên kết): SMS dự phòng
+      }
       const gw = smsGw();
       if (!gw) return counted(messenger.send({ channel: 'sms', to: phone, delivery_id: d.id,
         text: `Ma nhan thuoc ${code} cho don ${d.code}. Chi doc ma nay cho nhan vien giao khi ban da nhan du hang.` }));
@@ -481,7 +506,7 @@ module.exports = function routes(r, ctx) {
     if (d.seal_code && String(q.body.seal_code || '').trim().toUpperCase() !== String(d.seal_code).toUpperCase()) q.fail(400, 'Mã niêm phong trên gói không khớp', { field: 'seal_code' });
     if (d.requires_cold && !q.body.cold_ack) q.fail(400, 'Xác nhận đã có thùng giữ lạnh cho đơn này', { field: 'cold_ack' });
     // Số người nhận không hợp lệ: báo trước khi đổi trạng thái (nhận hàng xong mà mã không gửi được thì người nhận không có mã).
-    if (smsGw() && recipientPhone(q, d) && !L.validMobile(recipientPhone(q, d))) q.fail(409, 'Số điện thoại người nhận không hợp lệ nên không gửi được mã nhận hàng. Cần điều phối sửa số điện thoại người nhận trước khi nhận hàng', { field: 'recipient_phone' });
+    if (smsGw() && !viaApp(q, d) && recipientPhone(q, d) && !L.validMobile(recipientPhone(q, d))) q.fail(409, 'Số điện thoại người nhận không hợp lệ nên không gửi được mã nhận hàng. Cần điều phối sửa số điện thoại người nhận trước khi nhận hàng', { field: 'recipient_phone' });
     let send;
     q.db.tx(() => {
       move(q, d, ['assigned'], 'in_transit', { picked_at: L.localIso(), attempts: (d.attempts || 0) + 1 });

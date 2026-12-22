@@ -8,7 +8,7 @@ import { makeSession, SessionContext } from '../lib/session.js';
 import { Icon, Logo, Loading, toast } from '../ui/index.js';
 import { organize } from './organize.js';
 import PageHost from './PageHost.jsx';
-import { AuthCard, BackupCodes, PasswordForm, TotpManage, TotpSetup } from './auth/index.jsx';
+import { AuthCard, BackupCodes, ContactForm, PasswordForm, TotpManage, TotpSetup } from './auth/index.jsx';
 
 function useMedia(q) {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -31,7 +31,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
   const [stored, setStored] = useStored('clinic.nav.collapsed', 0);
   const collapsed = !narrow && !!stored;
   const [drawer, setDrawer] = useState(false);
-  const [panel, setPanel] = useState(null);   // 'password' | '2fa' | null
+  const [panel, setPanel] = useState(null);   // 'password' | '2fa' | 'contact' | null
   const item = items.find((m) => m.key === route.key) || null;
 
   // Địa chỉ trống/không hợp lệ -> mục đầu tiên (không thêm lịch sử)
@@ -49,7 +49,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
     return () => document.removeEventListener('keydown', k);
   }, []);
   useEffect(() => {
-    const t = panel === 'password' ? 'Đổi mật khẩu' : panel === '2fa' ? 'Bảo mật (2FA)' : item?.label;
+    const t = panel === 'password' ? 'Đổi mật khẩu' : panel === '2fa' ? 'Bảo mật (2FA)' : panel === 'contact' ? 'Email, số điện thoại đăng nhập' : item?.label;
     document.title = t ? t + ' - Phòng khám' : 'Phòng khám';
   }, [panel, item]);
 
@@ -64,6 +64,8 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
     content = <AuthCard inline><PasswordForm username={me.user.username} onSubmit={onPassword} onCancel={() => setPanel(null)} /></AuthCard>;
   } else if (panel === '2fa') {
     content = <TwoFactorPanel onBack={() => setPanel(null)} onDone={() => { setPanel(null); reload(); }} />;
+  } else if (panel === 'contact') {
+    content = <ContactPanel onBack={() => setPanel(null)} />;
   } else if (item) {
     content = <PageHost key={item.key + ':' + route.nonce} item={item} params={route.params} />;
   } else if (!items.length) {
@@ -104,6 +106,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
             <span className="who-name"><Icon name="user" size={16} /><span>{me.user.full_name}</span></span>
             <span className="roles">{shown.map((r) => <span className="role" key={r}>{me.roles?.[r] || r}</span>)}</span>
             <button id="sec" type="button" className="ghost btn-icon" title="Bảo mật (2FA)" aria-label="Bảo mật (2FA)" onClick={() => open('2fa')}><Icon name="shield" /></button>
+            {me.user.kind !== 'partner' && <button id="ct" type="button" className="ghost btn-icon" title="Email, số điện thoại đăng nhập" aria-label="Email, số điện thoại đăng nhập" onClick={() => open('contact')}><Icon name="id-card" /></button>}
             <button id="pw" type="button" className="ghost btn-icon" title="Đổi mật khẩu" aria-label="Đổi mật khẩu" onClick={() => open('password')}><Icon name="key" /></button>
             <button id="lo" type="button" className="ghost btn-icon" title="Thoát" aria-label="Thoát" onClick={onLogout}><Icon name="logout" /></button>
           </span>
@@ -115,6 +118,25 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
         <main id="main">{content}</main>
       </div>
     </SessionContext.Provider>
+  );
+}
+
+// Email / SĐT đăng nhập của chính mình (máy chủ: GET / POST /api/auth/contact, đổi cần mật khẩu hiện tại).
+function ContactPanel({ onBack }) {
+  const [cur, setCur] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api('/api/auth/contact').then((x) => { if (live) setCur(x); }).catch(() => { if (live) onBack(); });
+    return () => { live = false; };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- tải một lần khi mở
+  return (
+    <AuthCard inline>
+      {!cur ? <Loading /> : <ContactForm initial={cur} onCancel={onBack} onSubmit={async (o) => {
+        const { ok, data } = await raw('/api/auth/contact', 'POST', o);
+        if (!ok) return { error: data.error || 'Không lưu được', field: data.field };
+        toast('Đã lưu email, số điện thoại đăng nhập'); onBack(); return {};
+      }} />}
+    </AuthCard>
   );
 }
 

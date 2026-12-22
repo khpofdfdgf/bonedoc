@@ -1,4 +1,4 @@
-// Tab "Chiến dịch": tạo chiến dịch SMS/Zalo/Email, xem trước/gửi thử/chạy, hàng đợi tin nhắn (lịch gửi).
+// Tab "Chiến dịch": tạo chiến dịch App/SMS/Zalo/Email, xem trước/gửi thử/chạy, hàng đợi tin nhắn (lịch gửi).
 import { useState } from 'react';
 import { api } from '../../lib/api.js';
 import { formData } from '../../lib/form.js';
@@ -7,6 +7,7 @@ import { date, money } from '../../lib/format.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Icon, Select, Stat, Stats, Table, Tag, Toolbar, confirmBox, toast } from '../../ui/index.js';
 
 const noAccent = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+const CH = { app: 'App', sms: 'SMS', zalo: 'Zalo', email: 'Email' };
 const KIND = { recall: 'Nhắc tái khám (tin chăm sóc)', birthday: 'Sinh nhật (tiếp thị)', promo: 'Khuyến mãi (tiếp thị)' };
 
 export default function Campaigns({ isMgr }) {
@@ -42,7 +43,7 @@ export default function Campaigns({ isMgr }) {
               emptyIcon="message"
               columns={[
                 { key: 'patient_name', label: 'Khách' },
-                { key: 'channel', label: 'Kênh' },
+                { key: 'channel', label: 'Kênh', render: (m) => CH[m.channel] ?? m.channel },
                 { key: 'category', label: 'Loại', render: (m) => (m.category === 'marketing' ? 'Tiếp thị' : 'Chăm sóc') },
                 { key: 'scheduled_at', label: 'Giờ gửi', render: (m) => date(m.scheduled_at) },
                 { key: 'status', label: 'Trạng thái', render: (m) => `${m.status ?? ''} ${m.error ?? ''}` },
@@ -103,7 +104,7 @@ function NewCampaign({ segs, promos, info, onDone }) {
         <FormGrid>
           <Field label="Tên"><input name="name" required /></Field>
           <Field label="Loại"><Select name="kind" options={KIND} value={kind} onChange={(e) => setKind(e.target.value)} /></Field>
-          <Field label="Kênh"><Select name="channel" options={[['sms', 'SMS'], ['zalo', 'Zalo'], ['email', 'Email']]} value={channel} onChange={(e) => setChannel(e.target.value)} /></Field>
+          <Field label="Kênh"><Select name="channel" options={[['app', 'App người bệnh (miễn phí)'], ['sms', 'SMS'], ['zalo', 'Zalo'], ['email', 'Email']]} value={channel} onChange={(e) => setChannel(e.target.value)} /></Field>
           <Field label="Kênh dự phòng"><Select name="fallback_channel" options={[['sms', 'SMS'], ['email', 'Email']]} placeholder="Không" value={fallback} onChange={(e) => setFallback(e.target.value)} /></Field>
           <Field label="Nhóm khách (khuyến mãi)"><Select name="segment_id" options={segs.map((s) => [s.id, s.name])} placeholder="Tất cả" /></Field>
           <Field label="Ưu đãi kèm (sinh nhật)"><Select name="promotion_id" options={promos.map((p) => [p.id, p.name])} placeholder="Không" /></Field>
@@ -116,7 +117,7 @@ function NewCampaign({ segs, promos, info, onDone }) {
       <p className="muted">
         Tin tiếp thị chỉ gửi cho khách đã đồng ý (Nghị định 13/2023/NĐ-CP; chống tin nhắn rác), trong khung giờ cho phép (mặc định 07:00-22:00),
         tối đa 3 tin/ngày/khách, bỏ qua khách trong danh sách không liên hệ (DNC), tự gắn nhãn [QC] và cách từ chối nhận tin.
-        Nội dung chứa từ cấm (ví dụ "khỏi 100%", "tốt nhất") không được xác nhận. Kênh SMS gửi qua cổng SMS của hệ thống (chỉ gửi thật khi quản trị đã cấu hình); Zalo và email vẫn là mô phỏng.
+        Nội dung chứa từ cấm (ví dụ "khỏi 100%", "tốt nhất") không được xác nhận. Kênh App gửi vào hộp thư trong app người bệnh (không tốn cước; khách chưa dùng app thì chuyển kênh dự phòng hoặc hủy). Kênh SMS gửi qua cổng SMS của hệ thống (chỉ gửi thật khi quản trị đã cấu hình); Zalo và email vẫn là mô phỏng.
       </p>
     </Card>
   );
@@ -162,7 +163,7 @@ function CampaignCard({ c, isMgr, onDone }) {
   return (
     <Card>
       <div className="toolbar">
-        <b>{c.name}</b> <Tag>{KIND[c.kind]}</Tag> <Tag>{c.channel}</Tag>
+        <b>{c.name}</b> <Tag>{KIND[c.kind]}</Tag> <Tag>{CH[c.channel] ?? c.channel}</Tag>
         {c.needs_ad_confirmation && (c.ad_confirmed ? <Tag tone="ok">Đã xác nhận nội dung QC</Tag> : <Tag tone="warn">Chờ xác nhận nội dung QC</Tag>)}
       </div>
       <div className="muted">{c.template}</div>

@@ -444,7 +444,8 @@ function routes(pr, pctx) {
     pdb.run('UPDATE pa_profiles SET full_name_enc = ?, dob_enc = NULL, deleted_at = ?, updated_at = ? WHERE account_id = ?', PC.encrypt('Đã xóa'), t, t, acc);
     for (const fn of P.dsrHooks.delete) { try { fn(acc); } catch { /* nhóm khác lỗi: bỏ qua phần đó */ } }
     pdb.run('DELETE FROM pa_sessions WHERE account_id = ?', acc);
-    pdb.run("UPDATE pa_accounts SET status = 'deleted', deleted_at = ?, phone_hash = ?, phone_enc = ? WHERE id = ?", t, `deleted:${acc}:${crypto.randomBytes(8).toString('hex')}`, PC.encrypt('đã xóa'), acc);
+    pdb.run("UPDATE pa_accounts SET status = 'deleted', deleted_at = ?, phone_hash = ?, phone_enc = ?, email_hash = NULL, email_enc = NULL, password_hash = NULL, password_set_at = NULL, phone_verified_at = NULL, email_verified_at = NULL WHERE id = ?",
+      t, `deleted:${acc}:${crypto.randomBytes(8).toString('hex')}`, PC.encrypt('đã xóa'), acc);
     pdb.run("INSERT INTO pa_dsr(account_id, kind, status, created_at, done_at, detail) VALUES (?,?,?,?,?,?)", acc, 'delete', 'done', t, t, JSON.stringify({ links_revoked: mine.length }));
     audit('account_delete', { links_revoked: mine.length }, acc, null, q);
     q.setCookie('');

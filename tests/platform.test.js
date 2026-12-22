@@ -79,6 +79,10 @@ test('nền tảng: admin hệ thống, 2FA, tạo phòng khám với đúng 1 c
     assert.equal(b.status, 200);
     assert.equal((await s.sys.post('/api/platform/tenants', { code: 'PKA', name: 'Trùng' })).status, 409);
     assert.equal((await s.sys.post('/api/platform/tenants/PKA/owner', { username: 'chu_a2' })).status, 409, 'mỗi phòng khám đúng 1 chủ');
+    // Đợt 8: email liên hệ thành email đăng nhập của chủ -> sai dạng bị chặn TRƯỚC khi tạo gì (không để lại phòng khám dở)
+    const badEmail = await s.sys.post('/api/platform/tenants', { code: 'PKE', name: 'PK email sai', plan_code: 'basic', owner_username: 'chu_e', contact_email: 'khong-phai-email' });
+    assert.equal(badEmail.status, 400); assert.equal(badEmail.data.field, 'contact_email');
+    assert.ok(!(await s.sys.get('/api/platform/tenants')).data.some((x) => x.code === 'PKE'), 'không tạo phòng khám dở');
 
     const ownA = await s.login('PKA', 'chu_a', a.data.owner.temp_password);
     const meA = (await ownA.get('/api/me')).data;

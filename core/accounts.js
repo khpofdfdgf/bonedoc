@@ -31,7 +31,7 @@ function partnerRoleOf(u) {
 }
 const NOT_BY_ADMIN = new Set(['owner', 'admin', 'partner']);   // admin khu vực không cấp được
 const NOT_BY_OWNER = new Set(['owner', 'partner']);            // 'partner' chỉ gán qua kind=partner
-const USER_COLS = 'id, username, full_name, roles, branch_id, kind, partner_type, partner_id, partner_role, practice_license_no, license_expires_at, active, expires_at, totp_enabled, email, must_change_password, created_at';
+const USER_COLS = 'id, username, full_name, roles, branch_id, kind, partner_type, partner_id, partner_role, practice_license_no, license_expires_at, active, expires_at, totp_enabled, email, phone_enc AS phone, must_change_password, created_at';
 
 function registerAccountRoutes(r, env) {
   const { db, C, ROLES, ROLE_SCOPE, fail, ANY, PUBLIC, audit, passwordOk, rl, newSession, PERMS, effectivePerms, overridesOf,
@@ -120,19 +120,34 @@ function registerAccountRoutes(r, env) {
     audit(u, q.ip)('login', 'user', u.id, via ? { second_factor: via } : null);
     return { ok: true, must_change_password: !!u.must_change_password, must_setup_2fa: require2fa(u) && !u.totp_enabled };
   }
+  // Ô "tên đăng nhập" nhận: tên đăng nhập, email (có @) hoặc SĐT (toàn số, +84...). Trả { rows, key }:
+  // rows = các tài khoản khớp (đúng 1 mới đăng nhập được), key = chuỗi đã chuẩn hóa để giới hạn tần suất.
+  function findLogin(raw) {
+    const s = String(raw || '').trim();
+    if (s.includes('@')) return { rows: db.all('SELECT * FROM users WHERE lower(email) = ?', s.toLowerCase()), key: s.toLowerCase(), kind: 'email' };
+    if (/^\+?[\d\s.()-]{8,20}$/.test(s)) {
+      const p = C.normPhone(s);
+      const rows = db.all('SELECT * FROM users WHERE phone_hash = ph_hash(?)', p);
+      if (rows.length) return { rows, key: p, kind: 'phone' };
+      return { rows: db.all('SELECT * FROM users WHERE username = ?', s), key: s.toLowerCase(), kind: 'phone' };   // tên đăng nhập toàn số
+    }
+    return { rows: db.all('SELECT * FROM users WHERE username = ?', s), key: s.toLowerCase(), kind: 'name' };
+  }
   r.post('/api/auth/login', PUBLIC, (q) => {
     const username = String(q.body.username || '').slice(0, 100), password = String(q.body.password || '').slice(0, 200);
-    const pairKey = `p:${q.ip}|${username.toLowerCase()}`, ipKey = `i:${q.ip}`;
-    if (rl.count(pairKey) >= rl.MAX_PAIR || rl.count(ipKey) >= rl.MAX_IP) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.');
-    const u = db.get('SELECT * FROM users WHERE username = ?', username);
+    const found = findLogin(username), u = found.rows.length === 1 ? found.rows[0] : null;
+    // Khóa theo chuỗi đã chuẩn hóa VÀ theo tài khoản tìm được: đổi qua lại tên / email / SĐT không lách được giới hạn.
+    const pairKey = `p:${q.ip}|${found.key}`, acctKey = u ? `p:${q.ip}|#${u.id}` : null, ipKey = `i:${q.ip}`;
+    if (rl.count(pairKey) >= rl.MAX_PAIR || (acctKey && rl.count(acctKey) >= rl.MAX_PAIR) || rl.count(ipKey) >= rl.MAX_IP) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.');
     const ok = C.verifyPassword(password, u ? u.password_hash : DUMMY_HASH);   // luôn chạy scrypt để không lộ tên tồn tại qua thời gian
     if (!u || !u.active || !ok) {
-      rl.note(pairKey); rl.note(ipKey);
+      rl.note(pairKey); rl.note(ipKey); if (acctKey) rl.note(acctKey);
       if (u) db.run('UPDATE users SET failed_logins = failed_logins + 1 WHERE id = ?', u.id);
-      audit(null, q.ip)('login_failed', 'user', u?.id ?? null, u ? null : 'unknown_username');   // không ghi chuỗi nhập
-      fail(401, getTenant() ? 'Sai mã phòng khám, tên đăng nhập hoặc mật khẩu' : 'Sai tên đăng nhập hoặc mật khẩu');
+      // không ghi chuỗi nhập; trùng định danh (nhiều tài khoản) ghi lý do riêng để quản trị tra
+      audit(null, q.ip)('login_failed', 'user', u?.id ?? null, u ? null : (found.rows.length > 1 ? 'ambiguous_identifier' : 'unknown_username'));
+      fail(401, getTenant() ? 'Sai mã phòng khám, tên đăng nhập hoặc mật khẩu' : 'Sai tên đăng nhập hoặc mật khẩu', found.kind !== 'name' ? { hint: 'Đăng nhập bằng email hoặc số điện thoại không được thì dùng tên đăng nhập.' } : undefined);
     }
-    rl.clear(pairKey);
+    rl.clear(pairKey); rl.clear(acctKey);
     const t = getTenant();
     if (t && ['suspended', 'closed'].includes(t.status)) fail(403, 'Phòng khám đang bị tạm khóa trên nền tảng. Liên hệ quản trị hệ thống.');
     if (u.expires_at && u.expires_at <= nowIso()) fail(403, 'Tài khoản đã hết hạn sử dụng. Liên hệ quản trị phòng khám.');
@@ -242,6 +257,40 @@ function registerAccountRoutes(r, env) {
     partner_types: PARTNER_TYPES, partner_roles: PARTNER_ROLES, scopes: SCOPES.map(k => ({ key: k, label: SCOPE_LABELS[k] })),
   }));
 
+  // ---------- Email / SĐT của tài khoản (đăng nhập được bằng chúng) ----------
+  // Trả { email, phone_enc } đã chuẩn hóa (null = bỏ trống). Email và SĐT duy nhất trong phòng khám (không tính tài khoản exceptId).
+  function cleanContact({ email, phone }, exceptId) {
+    const out = {};
+    if (email !== undefined) {
+      const e = String(email ?? '').trim().slice(0, 120);
+      if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) fail(400, 'Email không hợp lệ', { field: 'email' });
+      if (e && db.get('SELECT 1 FROM users WHERE lower(email) = ? AND id <> ?', e.toLowerCase(), exceptId ?? 0)) fail(409, 'Email này đã dùng cho tài khoản khác', { field: 'email' });
+      out.email = e || null;
+    }
+    if (phone !== undefined) {
+      const p = C.normPhone(String(phone ?? '').trim().slice(0, 30));
+      if (p && !/^0[35789]\d{8}$/.test(p)) fail(400, 'Số điện thoại di động không hợp lệ (vd. 0912345678)', { field: 'phone' });
+      if (p && db.get('SELECT 1 FROM users WHERE phone_hash = ph_hash(?) AND id <> ?', p, exceptId ?? 0)) fail(409, 'Số điện thoại này đã dùng cho tài khoản khác', { field: 'phone' });
+      out.phone_enc = p || null;
+    }
+    return out;
+  }
+  // Email / SĐT đăng nhập của chính mình (SĐT giải mã chỉ khi mở màn này, không đưa vào /api/me).
+  r.get('/api/auth/contact', ANY, (q) => { const n = userRow(q.user.id); return { email: n.email || null, phone: n.phone || null }; });
+  // Tự sửa email / SĐT của mình: cần mật khẩu hiện tại (email / SĐT là định danh đăng nhập). Nhân viên; đối tác nhờ quản trị sửa (PARTNER_ANY không mở).
+  r.post('/api/auth/contact', ANY, (q) => {
+    const u = db.get('SELECT * FROM users WHERE id = ?', q.user.id), failKey = `c:${u.id}`;
+    if (rl.count(failKey) >= rl.MAX_PAIR) fail(429, 'Nhập sai mật khẩu quá nhiều lần. Thử lại sau 15 phút.', { field: 'password' });
+    if (!C.verifyPassword(String(q.body.password ?? '').slice(0, 200), u.password_hash)) { rl.note(failKey); q.audit('contact_change_failed', 'user', u.id); fail(400, 'Mật khẩu không đúng', { field: 'password' }); }
+    rl.clear(failKey);
+    const sets = cleanContact({ email: q.body.email, phone: q.body.phone }, u.id), keys = Object.keys(sets);
+    if (!keys.length) fail(400, 'Không có gì để sửa');
+    db.run(`UPDATE users SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ?`, ...keys.map(k => sets[k]), u.id);
+    q.audit('contact_change', 'user', u.id, { email: 'email' in sets, phone: 'phone_enc' in sets });   // không ghi giá trị
+    const n = userRow(u.id);
+    return { ok: true, email: n.email, phone: n.phone };
+  });
+
   // ---------- Tài khoản ----------
   r.get('/api/users', ['admin', 'manager', 'hr'], (q) => {
     const rows = db.all(`SELECT ${USER_COLS} FROM users ORDER BY id`);
@@ -273,10 +322,11 @@ function registerAccountRoutes(r, env) {
       checkPartnerLink(ptype, pid);
       ({ prole, lic, licExp } = partnerPosition(ptype, b.partner_role, b.practice_license_no, b.license_expires_at));
     }
+    const contact = cleanContact({ email: b.email, phone: b.phone });
     checkLimit(partner);
-    const { id } = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, license_expires_at, kind, partner_type, partner_id, partner_role, expires_at, email)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, username, String(b.full_name).trim(), C.hashPassword(b.password), roles.join(','), branch.id,
-      lic, licExp, partner ? 'partner' : 'staff', ptype, pid, prole, iso(b.expires_at, 'expires_at'), b.email || null);
+    const { id } = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, license_expires_at, kind, partner_type, partner_id, partner_role, expires_at, email, phone_enc)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, username, String(b.full_name).trim(), C.hashPassword(b.password), roles.join(','), branch.id,
+      lic, licExp, partner ? 'partner' : 'staff', ptype, pid, prole, iso(b.expires_at, 'expires_at'), contact.email ?? null, contact.phone_enc ?? null);
     q.audit('create', 'user', id, { roles: roles.join(','), kind: partner ? 'partner' : 'staff', partner_type: ptype, partner_role: prole, branch_id: branch.id });
     return { id };
   });
@@ -300,7 +350,7 @@ function registerAccountRoutes(r, env) {
     if (id === q.user.id) {
       // Chính mình: chỉ sửa họ tên, email. Chủ phòng khám tự thêm/bớt được vai trò chuyên môn và số CCHN của mình
       // (vd. chủ đồng thời là bác sĩ); quyền quản trị của chủ luôn giữ nguyên.
-      const ok = ['full_name', 'email', ...(cur.kind === 'owner' ? ['roles', 'practice_license_no'] : [])];
+      const ok = ['full_name', 'email', 'phone', ...(cur.kind === 'owner' ? ['roles', 'practice_license_no'] : [])];
       const extra = Object.keys(b).filter(k => !ok.includes(k));
       if (extra.length) fail(403, b.password ? 'Dùng nút "Đổi mật khẩu" để đổi mật khẩu của chính mình' : 'Không tự đổi vai trò, chi nhánh hoặc trạng thái của chính mình');
     } else assertManage(q, cur);
@@ -310,7 +360,10 @@ function registerAccountRoutes(r, env) {
     if (b.roles !== undefined) sets.roles = ownerRoles(cur, cleanRoles(q, b.roles, cur.kind)).join(',');
     if (b.branch_id !== undefined) sets.branch_id = checkBranch(q, b.branch_id).id;
     if (b.full_name !== undefined) { if (!String(b.full_name).trim()) fail(400, 'Thiếu họ tên', { field: 'full_name' }); sets.full_name = String(b.full_name).trim(); }
-    if (b.email !== undefined) sets.email = b.email || null;
+    // Chỉ kiểm khi email / SĐT thật sự đổi (dữ liệu cũ có thể trùng; lưu lại vai trò không được bị chặn vì việc đó).
+    const chEmail = b.email !== undefined && String(b.email ?? '').trim().toLowerCase() !== String(cur.email ?? '').toLowerCase();
+    const chPhone = b.phone !== undefined && C.normPhone(b.phone) !== C.normPhone(cur.phone);
+    Object.assign(sets, cleanContact({ email: chEmail ? b.email : undefined, phone: chPhone ? b.phone : undefined }, id));
     if (b.practice_license_no !== undefined && cur.kind !== 'partner') sets.practice_license_no = b.practice_license_no || null;
     if (cur.kind === 'partner' && (b.partner_role !== undefined || b.practice_license_no !== undefined || b.license_expires_at !== undefined)) {   // vị trí trong đối tác + CCHN + hạn CCHN
       const p = partnerPosition(cur.partner_type, b.partner_role !== undefined ? b.partner_role : cur.partner_role,
@@ -337,7 +390,7 @@ function registerAccountRoutes(r, env) {
     // Đổi định danh đối tác (đối tác, vị trí, CCHN, hạn CCHN) cũng hủy phiên: quyền cũ không được giữ lại.
     const identityChanged = cur.kind === 'partner' && ['partner_id', 'partner_role', 'practice_license_no', 'license_expires_at'].some(k => k in sets && String(sets[k] ?? '') !== String(cur[k] ?? ''));
     if (id !== q.user.id && (b.password || b.reset_2fa || identityChanged || (b.active !== undefined && !b.active))) killSessions(id);
-    q.audit('update', 'user', id, { ...b, password: b.password ? '***' : undefined });
+    q.audit('update', 'user', id, { ...b, password: b.password ? '***' : undefined, email: b.email ? '***' : b.email, phone: b.phone ? '***' : b.phone });   // không ghi email / SĐT rõ
     return { ok: true };
   });
 

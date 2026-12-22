@@ -5,6 +5,9 @@ import { useAction, useApi } from '../lib/hooks.js';
 import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, Select, Table, Tag, Toolbar, promptBox } from '../ui/index.js';
 
+const CHANNEL_OPT = { app_then_sms: 'App trước, chưa có app thì SMS', app_only: 'Chỉ gửi qua app', sms_only: 'Chỉ SMS' };
+const CH = { app: 'App', sms: 'SMS', zalo: 'Zalo' };
+const REM_STATUS = { queued: 'Chờ gửi', sent: 'Đã gửi', skipped: 'Bỏ qua', failed: 'Lỗi' };
 const STATUS = { pending: 'Chờ đặt', booked: 'Đã đặt', attended: 'Đã đến' };
 
 export default function Followups() {
@@ -23,8 +26,12 @@ export default function Followups() {
     if (!reason) return;
     try { await api(`/api/reception/followups/${f.id}/cancel`, 'POST', { reason }); st.reload(); } catch { /* đã có toast */ }
   };
-  const [gen] = useAction(async () => api('/api/reception/reminders/generate', 'POST'), { ok: (r) => 'Đã xếp hàng ' + r.queued + ' nhắc' });
-  const [dsp] = useAction(async () => api('/api/reception/reminders/dispatch', 'POST'), { ok: (r) => `Đã gửi ${r.sent}, bỏ ${r.skipped} (lịch đã huỷ hoặc dời quá 24 giờ), chờ ${r.deferred} (khung yên tĩnh, giới hạn gửi, hoặc lịch online chờ nhân viên xác nhận), lỗi ${r.failed} (${r.mode})` });
+  const isMgr = hasRole('manager');
+  const cfg = useApi(isMgr ? '/api/reception/notify-config' : null);
+  const rems = useApi(isMgr || hasRole('receptionist') ? '/api/reception/reminders' : null);
+  const [saveCh] = useAction(async (v) => api('/api/reception/notify-config', 'PUT', { patient_channel: v }), { ok: () => 'Đã lưu kênh thông báo', after: cfg.reload });
+  const [gen] = useAction(async () => api('/api/reception/reminders/generate', 'POST'), { ok: (r) => 'Đã xếp hàng ' + r.queued + ' nhắc', after: rems.reload });
+  const [dsp] = useAction(async () => api('/api/reception/reminders/dispatch', 'POST'), { ok: (r) => `Đã gửi ${r.sent}, bỏ ${r.skipped} (lịch đã huỷ hoặc dời quá 24 giờ), chờ ${r.deferred} (khung yên tĩnh, giới hạn gửi, hoặc lịch online chờ nhân viên xác nhận), lỗi ${r.failed} (${r.mode})`, after: rems.reload });
 
   const columns = [
     { key: 'due_date', label: 'Hạn' },
@@ -55,7 +62,21 @@ export default function Followups() {
           </>
         )}
       </Toolbar>
-      <p className="muted">Gửi SMS/Zalo đang ở chế độ mô phỏng: cần đăng ký nhà cung cấp trước khi dùng thật.</p>
+      {isMgr && cfg.data && (
+        <Toolbar>
+          <Field label="Kênh thông báo cho người bệnh">
+            <Select value={cfg.data.patient_channel} onChange={(e) => saveCh(e.target.value)} options={CHANNEL_OPT} />
+          </Field>
+        </Toolbar>
+      )}
+      <p className="muted">Thông báo qua app (hộp thư trong app + thông báo đẩy không có nội dung) gửi trước; người bệnh chưa có app mới dùng SMS. Gửi SMS/Zalo đang ở chế độ mô phỏng: cần đăng ký nhà cung cấp trước khi dùng thật.</p>
+      {rems.data && rems.data.length > 0 && (
+        <Card title="Nhắc gần đây">
+          <Table rows={rems.data.slice(0, 20)} columns={[
+            { key: 'kind', label: 'Loại' }, { key: 'channel', label: 'Kênh đã dùng', render: (m) => CH[m.channel] ?? m.channel },
+            { key: 'status', label: 'Trạng thái', render: (m) => REM_STATUS[m.status] ?? m.status }, { key: 'error', label: 'Ghi chú' }]} />
+        </Card>
+      )}
       <Async state={st}>
         {(rows) => <Card><Table rows={rows} columns={columns} empty={<Empty text="Không có lịch tái khám" icon="repeat" />} /></Card>}
       </Async>

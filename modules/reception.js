@@ -276,7 +276,40 @@ function routes(r, ctx) {
     if (m.kind === 'followup') { const f = db.get('SELECT due_date FROM followups WHERE id = ?', m.ref_id); return f && isDate(String(f.due_date).slice(0, 10)) ? { template: 'followup_remind', vars: { clinic, date: viDate(String(f.due_date).slice(0, 10)), phone } } : null; }
     return null;
   }  // Trả { ok, mode } | { ok: false, defer, error } (429 / 409: dời lại) | { ok: false, fatal, error } (400 / 503: đánh dấu lỗi) | { ok: false, error } (lỗi khác: thử lại).
+  // Kênh thông báo cho người bệnh (settings 'reception.patient_channel'): app_then_sms (mặc định) | app_only | sms_only.
+  const PATIENT_CHANNELS = ['app_then_sms', 'app_only', 'sms_only'];
+  const patientChannel = () => { const v = db.get("SELECT value FROM settings WHERE key = 'reception.patient_channel'")?.value; return PATIENT_CHANNELS.includes(v) ? v : 'app_then_sms'; };
+  // Nội dung tin trong app: tiêu đề ngắn + giờ, ngày, chi nhánh. Không có chẩn đoán / kết quả / lý do khám. Ngày giờ lấy từ cột của bản ghi gốc.
+  function appPayload(m) {
+    const clinic = clinicName(), branchOf = (id) => db.get('SELECT name FROM branches WHERE id = ?', id)?.name || '';
+    const at = (s) => (isLocal(s) ? `${s.slice(11, 16)} ngày ${viDate(s.slice(0, 10))}` : null);
+    if (SOURCE_KINDS.includes(m.kind)) {
+      const a = db.get('SELECT code, start_at, branch_id FROM appointments WHERE id = ?', m.ref_id), t = a && at(a.start_at);
+      if (t) return { title: { appointment: 'Nhắc lịch khám', appointment_2h: 'Sắp đến giờ khám', booking_confirm: 'Đã đặt lịch khám' }[m.kind], body: `${clinic}: lịch khám lúc ${t}${branchOf(a.branch_id) ? ' tại ' + branchOf(a.branch_id) : ''}. Mã lịch ${a.code}.` };
+    } else if (m.kind === 'waitlist') {
+      const t = at(m.slot_at); if (t) return { title: 'Có khung giờ trống', body: `${clinic}: có khung giờ trống lúc ${t}. Mở lịch hẹn trong app hoặc liên hệ phòng khám để đặt.` };
+    } else if (m.kind === 'followup') {
+      const f = db.get('SELECT due_date FROM followups WHERE id = ?', m.ref_id), d = f && String(f.due_date).slice(0, 10);
+      if (d && isDate(d)) return { title: 'Nhắc tái khám', body: `${clinic}: đến hạn tái khám ngày ${viDate(d)}${branchOf(getPatient(m.patient_id)?.branch_id) ? ' tại ' + branchOf(getPatient(m.patient_id)?.branch_id) : ''}. Mở lịch hẹn trong app hoặc liên hệ phòng khám để đặt lịch.` };
+    } else if (m.kind === 'queue_ahead') return { title: 'Sắp đến lượt khám', body: m.message };
+    return { title: 'Tin từ phòng khám', body: m.message };
+  }
+  // Thử gửi trong app. Trả { ok, mode: 'app', channel: 'app' } | { skip } | null (chưa có app: để SMS / zalo như cũ). Lỗi tạm thời thì trả { ok: false, error }.
+  function notifyApp(m) {
+    const np = ctx.platform?.services?.patients?.notifyPatient, pc = patientChannel();
+    if (pc === 'sms_only' || !m.patient_id || !np) return pc === 'app_only' ? { skip: 'Người bệnh chưa dùng app' } : null;
+    const pl = appPayload(m);
+    try {
+      const n = np({ tenantCode: ctx.tenant?.code ?? ctx.platform?.code, patientId: m.patient_id, kind: m.kind === 'queue_ahead' ? 'queue' : m.kind.startsWith('appointment') || m.kind === 'booking_confirm' ? 'appointment' : m.kind,
+        title: pl.title, body: pl.body, ref: m.id ? `reminder:${m.id}` : `queue:${m.ref_id ?? ''}` });
+      if (n > 0) return { ok: true, mode: 'app', channel: 'app' };
+    } catch (e) { return { ok: false, error: String(e.message).slice(0, 200) }; }
+    return pc === 'app_only' ? { skip: 'Người bệnh chưa dùng app' } : null;
+  }
   function notifyRem(m, payload) {
+    const viaApp = notifyApp(m);   // app trước; chưa có app mới dùng SMS / zalo (trừ app_only)
+    if (viaApp) return viaApp;
+    if (!m.phone) return { ok: false, skip: 'Không có số điện thoại' };
     const gw = smsGw();
     if (m.channel !== 'sms' || !gw) return adapters.notifier.send(m);
     payload = payload ?? smsPayload(m);
@@ -1385,9 +1418,10 @@ function routes(r, ctx) {
       if (g?.skip) { db.run("UPDATE reminders SET status = 'skipped', error = ? WHERE id = ?", g.skip, m.id); skipped++; continue; }
       if (g?.hold) { db.run('UPDATE reminders SET error = ? WHERE id = ?', g.hold, m.id); deferred++; continue; }
       if (m.send_after && m.send_after > now) { deferred++; continue; }
-      if (!m.phone) { db.run("UPDATE reminders SET status = 'skipped' WHERE id = ?", m.id); skipped++; continue; }
+      if (!m.phone && !m.patient_id) { db.run("UPDATE reminders SET status = 'skipped' WHERE id = ?", m.id); skipped++; continue; }
       const res = notifyRem(m);
-      if (res.ok) { db.run("UPDATE reminders SET status = 'sent', mode = ?, sent_at = ?, attempts = attempts + 1, error = NULL WHERE id = ?", res.mode, now, m.id); sent++; continue; }
+      if (res.skip) { db.run("UPDATE reminders SET status = 'skipped', error = ? WHERE id = ?", res.skip, m.id); skipped++; continue; }
+      if (res.ok) { db.run("UPDATE reminders SET status = 'sent', mode = ?, channel = ?, sent_at = ?, attempts = attempts + 1, error = NULL WHERE id = ?", res.mode, res.channel ?? m.channel, now, m.id); sent++; continue; }
       if (res.defer) { db.run('UPDATE reminders SET send_after = ?, error = ?, planned_at = COALESCE(planned_at, ?) WHERE id = ?', addMinutes(now, 30), String(res.error).slice(0, 200), m.send_after || now, m.id); deferred++; continue; }   // 429 / 409 của cổng SMS: dời lại, không tính lần thử
       if (res.fatal) { db.run("UPDATE reminders SET status = 'failed', attempts = attempts + 1, error = ? WHERE id = ?", String(res.error).slice(0, 200), m.id); failed++; continue; }   // 400 / 503: lỗi rõ, không thử lại
       // lỗi: đổi Zalo sang SMS, thử lại tối đa 3 lần rồi mới đánh dấu failed
@@ -1414,6 +1448,15 @@ function routes(r, ctx) {
     return { ok: true, status: ans === '1' ? 'confirmed' : 'cancelled' };
   });
   r.get('/api/reception/reminders', ['manager', 'receptionist'], (q) => db.all('SELECT * FROM reminders ORDER BY id DESC LIMIT 400').filter(m => inScope(q, remBranch(m))).slice(0, 200));
+  // Cài đặt "Kênh thông báo cho người bệnh" (cùng quyền với gửi nhắc).
+  r.get('/api/reception/notify-config', ['manager'], () => ({ patient_channel: patientChannel(), options: PATIENT_CHANNELS }));
+  r.put('/api/reception/notify-config', ['manager'], (q) => {
+    const v = q.body.patient_channel;
+    if (!PATIENT_CHANNELS.includes(v)) fail(400, 'Kênh thông báo không hợp lệ (app_then_sms | app_only | sms_only)', { field: 'patient_channel' });
+    db.run("INSERT INTO settings(key, value) VALUES ('reception.patient_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", v);
+    q.audit('update', 'reception_notify_config', null, { patient_channel: v });
+    return { patient_channel: v };
+  });
   r.get('/api/reception/integrations', ['manager'], () => ({ bhyt_gateway: { mode: adapters.bhytGateway.mode, note: adapters.bhytGateway.note }, notifier: { mode: notifierMode(), note: notifierNote() } }));
 
   // ---------- ĐẶT LỊCH ONLINE (PUBLIC): giới hạn tần suất, không lộ dữ liệu bệnh nhân khác
@@ -1501,10 +1544,10 @@ function routes(r, ctx) {
         if (!it || it.display_state !== 'waiting' || it.position - 1 > ahead) continue;
         const p = getPatient(it.patient_id), ch = db.get("SELECT value FROM settings WHERE key = 'reception.reminder_channel'")?.value ?? 'zalo';
         const msg = `${clinicName()}: còn ${Math.max(0, it.position - 1)} người trước số ${it.display_no}, mời bạn có mặt tại phòng ${it.room}.`;   // không đưa lý do khám vào tin
-        const res = p?.phone ? notifyRem({ kind: 'queue_ahead', ref_id: t.visit_id, channel: ch, phone: p.phone, message: msg }, { template: 'queue_near', vars: { clinic: clinicName(), no: it.display_no } }) : null;
+        const res = p ? notifyRem({ kind: 'queue_ahead', ref_id: t.visit_id, patient_id: p.id, channel: ch, phone: p.phone, message: msg }, { template: 'queue_near', vars: { clinic: clinicName(), no: it.display_no } }) : null;
         if (res?.defer) continue;   // cổng SMS báo quá giới hạn (429 / 409): để lần quét sau, chưa đánh dấu đã báo
         db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message, status, mode, sent_at, error) VALUES ('queue_ahead', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          t.visit_id, it.patient_id, p?.phone ?? null, ch, msg, res?.ok ? 'sent' : res?.fatal ? 'failed' : 'skipped', res?.mode ?? notifierMode(), res?.ok ? nowLocal() : null, res?.ok || !res ? null : String(res.error).slice(0, 200));
+          t.visit_id, it.patient_id, p?.phone ?? null, res?.channel ?? ch, msg, res?.ok ? 'sent' : res?.fatal ? 'failed' : 'skipped', res?.mode ?? notifierMode(), res?.ok ? nowLocal() : null, res?.ok || !res ? null : String(res.error ?? res.skip).slice(0, 200));
         db.run('UPDATE reception_track SET notified_at = ? WHERE visit_id = ? AND notified_at IS NULL', nowLocal(), t.visit_id);
         n++;
       }

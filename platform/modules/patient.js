@@ -1,6 +1,6 @@
 // Mô-đun nền tảng "patient": LÕI tài khoản bệnh nhân dùng chung cho mọi phòng khám (app bệnh nhân ở /app).
 //
-// - Đăng nhập bằng SĐT + mã OTP, không mật khẩu. Phiên riêng (cookie 'pt'), tách hẳn phiên nhân viên và admin hệ thống.
+// - Đăng nhập bằng SĐT hoặc email: mã OTP (SMS / email) hoặc mật khẩu tùy chọn. Phiên riêng (cookie 'pt'), tách hẳn phiên nhân viên và admin hệ thống.
 // - Hồ sơ người: bản thân (self) và người nhà (con, bố mẹ...). Liên kết với hồ sơ bệnh nhân ở từng phòng khám: bảng pa_links
 //   (mô-đun patient_link tạo liên kết; các mô-đun khác chỉ đọc).
 // - Bệnh án KHÔNG chép lên nền tảng: mô-đun patient_* gọi dịch vụ của phòng khám qua pctx.patient.callTenant().
@@ -9,6 +9,7 @@
 const crypto = require('node:crypto');
 const C = require('../../core/crypto');
 const legalFile = require('../../core/legal');
+const EL = require('./email/lib');
 const { rateLimiter } = require('../../core/app');
 
 const PHONE_RE = /^0(3|5|7|8|9)\d{8}$/;                  // di động Việt Nam 10 số
@@ -19,7 +20,10 @@ const ELEVATE_MIN = 10;                                    // xác nhận lại 
 const MAX_PROFILES = 10;
 const RELATIONS = { self: 'Bản thân', child: 'Con', parent: 'Bố/mẹ', spouse: 'Vợ/chồng', sibling: 'Anh/chị/em', grandparent: 'Ông/bà', other: 'Người nhà khác' };
 const GENDERS = ['male', 'female', 'other'];
-const ONBOARD_OK = new Set(['/api/patient/me', '/api/patient/onboard', '/api/patient/auth/logout', '/api/patient/auth/logout-all']);
+const FRESH_MIN = 15;                                      // phiên mới đăng nhập (mã hoặc mật khẩu) trong 15 phút: được đặt mật khẩu đầu tiên / thêm SĐT hoặc email còn thiếu mà không cần xác nhận lại
+const PW_MAX_FAILS = 5, PW_WINDOW_MS = 15 * 60e3;         // sai mật khẩu: 5 lần / 15 phút / định danh thì khóa tạm
+const ONBOARD_OK = new Set(['/api/patient/me', '/api/patient/onboard', '/api/patient/auth/logout', '/api/patient/auth/logout-all',
+  '/api/patient/account/password', '/api/patient/account/contact/otp', '/api/patient/account/contact/verify']);
 const LG = (k, d) => { try { const v = legalFile.get().patient_app?.[k]; return v === undefined ? d : v; } catch { return d; } };
 
 const DEFAULT_TERMS = `ĐIỀU KHOẢN SỬ DỤNG VÀ THÔNG BÁO XỬ LÝ DỮ LIỆU CÁ NHÂN (BẢN NHÁP, CẦN LUẬT SƯ DUYỆT)
@@ -33,15 +37,46 @@ const DEFAULT_TERMS = `ĐIỀU KHOẢN SỬ DỤNG VÀ THÔNG BÁO XỬ LÝ DỮ
 7. Bảo vệ. Dữ liệu lưu tại Việt Nam, mã hóa khi lưu và khi truyền. Sự cố lộ dữ liệu được thông báo theo quy định.
 Căn cứ: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, Nghị định 356/2025/NĐ-CP, Luật Khám bệnh, chữa bệnh 15/2023/QH15.`;
 
-function migrate(pdb) {
-  pdb.exec(`
-  CREATE TABLE IF NOT EXISTS pa_accounts(
+// Bảng tài khoản (Đợt 8): SĐT hoặc email (ít nhất một), mật khẩu tùy chọn. Cột *_hash để tìm, *_enc để hiển thị (mã hóa khóa chủ).
+const ACCOUNTS_DDL = (name) => `CREATE TABLE ${name}(
     id INTEGER PRIMARY KEY,
-    phone_hash TEXT UNIQUE NOT NULL,            -- HMAC(khóa chủ, 'phone:' + SĐT chuẩn hóa)
-    phone_enc TEXT NOT NULL,                    -- SĐT, mã hóa bằng khóa chủ
+    phone_hash TEXT UNIQUE,                     -- HMAC(khóa chủ, 'phone:' + SĐT chuẩn hóa); NULL nếu tài khoản chỉ có email
+    phone_enc TEXT,                             -- SĐT, mã hóa bằng khóa chủ
     status TEXT NOT NULL DEFAULT 'active',      -- active | locked | deleted
     terms_version TEXT, terms_at TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP, last_login_at TEXT, deleted_at TEXT);
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, last_login_at TEXT, deleted_at TEXT,
+    email_hash TEXT UNIQUE,                     -- HMAC(khóa chủ, 'pa-email:' + email chữ thường)
+    email_enc TEXT,
+    password_hash TEXT, password_set_at TEXT,   -- scrypt (core/crypto hashPassword); NULL = chưa đặt mật khẩu
+    phone_verified_at TEXT, email_verified_at TEXT)`;
+
+// Dựng lại pa_accounts từ bảng kiểu cũ (phone_hash / phone_enc NOT NULL, chưa có cột email, mật khẩu) theo cách chuẩn của SQLite:
+// tắt khóa ngoại, bảng mới, chép (giữ nguyên id), xóa bảng cũ, đổi tên, tạo lại chỉ mục. Chạy một lần (khi chưa có cột email_hash), trong một giao dịch.
+function rebuildAccounts(pdb) {
+  pdb.exec('PRAGMA foreign_keys = OFF');
+  try {
+    pdb.exec('BEGIN IMMEDIATE');
+    try {
+      pdb.exec(ACCOUNTS_DDL('pa_accounts_new'));
+      pdb.exec(`INSERT INTO pa_accounts_new(id, phone_hash, phone_enc, status, terms_version, terms_at, created_at, last_login_at, deleted_at, phone_verified_at)
+        SELECT id, phone_hash, phone_enc, status, terms_version, terms_at, created_at, last_login_at, deleted_at,
+          CASE WHEN status = 'deleted' THEN NULL ELSE COALESCE(created_at, CURRENT_TIMESTAMP) END FROM pa_accounts`);
+      pdb.exec('DROP TABLE pa_accounts');
+      pdb.exec('ALTER TABLE pa_accounts_new RENAME TO pa_accounts');
+      pdb.exec('CREATE INDEX IF NOT EXISTS ix_pa_accounts_status ON pa_accounts(status)');
+      if (pdb.all('PRAGMA foreign_key_check').length) throw new Error('pa_accounts: khóa ngoại hỏng sau khi dựng lại bảng');
+      pdb.exec('COMMIT');
+    } catch (e) { try { pdb.exec('ROLLBACK'); } catch { /* đã hủy */ } throw e; }
+  } finally { pdb.exec('PRAGMA foreign_keys = ON'); }
+}
+
+function migrate(pdb) {
+  const old = pdb.get("SELECT 1 x FROM sqlite_master WHERE type = 'table' AND name = 'pa_accounts'");
+  if (old && !pdb.all('PRAGMA table_info(pa_accounts)').some((c) => c.name === 'email_hash')) rebuildAccounts(pdb);
+  pdb.exec(ACCOUNTS_DDL('IF NOT EXISTS pa_accounts'));
+  pdb.exec(`
+  CREATE TABLE IF NOT EXISTS pa_pw_fails(id INTEGER PRIMARY KEY, key_hash TEXT NOT NULL, at TEXT NOT NULL);   -- sai mật khẩu (theo định danh đã băm), để khóa tạm
+  CREATE INDEX IF NOT EXISTS ix_pa_pw_fails ON pa_pw_fails(key_hash, at);
   CREATE TABLE IF NOT EXISTS pa_profiles(
     id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES pa_accounts(id),
     relation TEXT NOT NULL DEFAULT 'self',      -- self | child | parent | spouse | sibling | grandparent | other
@@ -158,6 +193,63 @@ function routes(pr, pctx) {
     return true;
   }
 
+  // ---------- Định danh (SĐT hoặc email) và mã qua SMS / email ----------
+  const emailHash = (e) => PC.blindHash('pa-email:' + EL.normEmail(e));
+  const maskIdent = (kind, v) => (kind === 'email' ? EL.maskEmail(v) : maskPhone(v));
+  // Một ô nhập: có '@' là email, còn lại là SĐT. Trả { kind, value } đã chuẩn hóa; sai định dạng -> 400.
+  function parseIdent(raw, loose) {
+    const s = String(raw ?? '').trim();
+    if (s.includes('@')) { if (!EL.isEmail(s)) { if (loose) return null; fail(400, 'Email không hợp lệ', { field: 'email' }); } return { kind: 'email', value: EL.normEmail(s) }; }
+    const p = normPhone(s);
+    if (!PHONE_RE.test(p)) { if (loose) return null; fail(400, 'Số điện thoại di động không hợp lệ', { field: 'phone' }); }
+    return { kind: 'phone', value: p };
+  }
+  // Thân yêu cầu: { id } | { email } | { phone } (API cũ chỉ có phone)
+  function identOf(b = {}) {
+    if (b.id != null && String(b.id).trim() !== '') return parseIdent(b.id);
+    if (b.email != null && String(b.email).trim() !== '') { const e = String(b.email).includes('@') ? parseIdent(b.email) : null; if (!e) fail(400, 'Email không hợp lệ', { field: 'email' }); return e; }
+    return parseIdent(b.phone);
+  }
+  const emailSvc = () => pctx.services.email || fail(503, 'Chưa có cổng email. Liên hệ quản trị hệ thống.');
+  const EMAIL_TPL = { login: 'otp_login', elevate: 'otp_elevate' };
+  // Gửi mã tới SĐT (cổng SMS) hoặc email (cổng email, mẫu theo mục đích).
+  function codeSend({ kind, value, purpose, ip }) {
+    if (kind === 'phone') return otpSend({ phone: value, purpose, ip });
+    return { ...emailSvc().otp.send({ email: value, purpose, ip, template: EMAIL_TPL[purpose] || 'otp_verify' }) };
+  }
+  function codeVerify({ kind, value, purpose, code }) {
+    if (kind === 'phone') return otpVerify({ phone: value, purpose, code });
+    return emailSvc().otp.verify({ email: value, purpose, code });
+  }
+  const accountBy = (kind, value) => (kind === 'email' ? pdb.get('SELECT * FROM pa_accounts WHERE email_hash = ?', emailHash(value)) : pdb.get('SELECT * FROM pa_accounts WHERE phone_hash = ?', phoneHash(value)));
+
+  // ---------- Mật khẩu ----------
+  let dummyPw = null;                                     // băm giả: luôn chạy kiểm mật khẩu kể cả khi không có tài khoản (không lộ qua thời gian)
+  const pwOk = (password, stored) => {
+    const pw = String(password ?? '').slice(0, 200);
+    const ok = C.verifyPassword(pw, stored || (dummyPw ??= C.hashPassword(crypto.randomBytes(12).toString('hex'))));
+    return !!stored && ok;
+  };
+  const pwFailKey = (s) => PC.blindHash('pa-pwfail:' + s);
+  const pwIpRl = rateLimiter({ windowMs: PW_WINDOW_MS });
+  // Kiểm mật khẩu có đếm sai theo khóa (định danh đã chuẩn hóa hoặc 'acc:<id>'). Khóa tạm khi sai quá nhiều, kể cả khi định danh không có thật.
+  function pwCheck(key, password, stored, ip) {
+    const k = pwFailKey(key), since = later(-PW_WINDOW_MS);
+    if (ip && pwIpRl.count('pw:' + ip) >= PW_MAX_FAILS * 6) fail(429, 'Thao tác quá nhiều lần. Thử lại sau 15 phút.');
+    if (pdb.get('SELECT COUNT(*) n FROM pa_pw_fails WHERE key_hash = ? AND at > ?', k, since).n >= PW_MAX_FAILS) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút, hoặc đăng nhập bằng mã.');
+    if (pwOk(password, stored)) { pdb.run('DELETE FROM pa_pw_fails WHERE key_hash = ?', k); return true; }
+    pdb.run('DELETE FROM pa_pw_fails WHERE at < ?', later(-864e5));
+    pdb.run('INSERT INTO pa_pw_fails(key_hash, at) VALUES (?,?)', k, now());
+    if (ip) pwIpRl.note('pw:' + ip);
+    return false;
+  }
+  const PW_RULE = 'Mật khẩu ít nhất 8 ký tự, có cả chữ và số';
+  function checkNewPassword(pw) {
+    const s = String(pw ?? '');
+    if (s.length < 8 || s.length > 128 || !/\p{L}/u.test(s) || !/\d/.test(s)) fail(400, PW_RULE, { field: 'new_password' });
+    return s;
+  }
+
   // ---------- Tài khoản, hồ sơ người ----------
   const profileView = (r) => r && ({ id: r.id, account_id: r.account_id, relation: r.relation, relation_label: RELATIONS[r.relation] || r.relation, is_self: r.relation === 'self',
     full_name: dec(r.full_name_enc), dob: dec(r.dob_enc), gender: r.gender, created_at: r.created_at, deleted: !!r.deleted_at });
@@ -171,7 +263,8 @@ function routes(pr, pctx) {
   // profile_id trong query/body; thiếu thì dùng hồ sơ bản thân.
   const profileFromQ = (q) => ownProfile(q, q.query.profile_id ?? q.body?.profile_id ?? q.patient.self_profile_id);
   const accountByPhone = (phone) => { const p = normPhone(phone); if (!PHONE_RE.test(p)) return null; const a = pdb.get("SELECT id, status FROM pa_accounts WHERE phone_hash = ? AND status = 'active'", phoneHash(p)); return a ? { id: a.id, profiles: profilesOf(a.id) } : null; };
-  const requireElevated = (q) => { if (!q.patient?.elevated) fail(403, 'Việc này cần xác nhận lại bằng mã OTP', { need_elevation: true }); };
+  const accountByEmail = (email) => { if (!EL.isEmail(email)) return null; const a = pdb.get("SELECT id, status FROM pa_accounts WHERE email_hash = ? AND status = 'active'", emailHash(email)); return a ? { id: a.id, profiles: profilesOf(a.id) } : null; };
+  const requireElevated = (q) => { if (!q.patient?.elevated) fail(403, 'Việc này cần xác nhận lại bằng mã xác thực hoặc mật khẩu', { need_elevation: true }); };
   const cleanName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ');
   const validDob = (s) => { const v = String(s ?? '').trim(); if (/^\d{4}$/.test(v)) return +v >= 1900 && +v <= new Date().getFullYear() ? v : null; if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null; const t = Date.parse(v + 'T00:00:00Z'); return !isNaN(t) && t <= Date.now() && +v.slice(0, 4) >= 1900 && new Date(t).toISOString().slice(0, 10) === v ? v : null; };
   function checkPerson(b, partial = false) {
@@ -275,7 +368,7 @@ function routes(pr, pctx) {
       if (!a) return null;
       if (!s.last_seen || Date.now() - Date.parse(s.last_seen) > 60e3) pdb.run('UPDATE pa_sessions SET last_seen = ? WHERE token_hash = ?', now(), tokenHash);
       const self = pdb.get("SELECT id FROM pa_profiles WHERE account_id = ? AND relation = 'self' AND deleted_at IS NULL", a.id);
-      return { id: a.id, phone: dec(a.phone_enc), elevated: !!s.elevated_until && s.elevated_until > now(), elevated_until: s.elevated_until ?? null,
+      return { id: a.id, phone: dec(a.phone_enc), email: dec(a.email_enc), has_password: !!a.password_hash, elevated: !!s.elevated_until && s.elevated_until > now(), elevated_until: s.elevated_until ?? null,
         token_hash: tokenHash, session_started: s.created_at, self_profile_id: self?.id ?? null, onboarded: !!self && a.terms_version === termsVersion() };
     },
     guard(p, routePath) {
@@ -328,33 +421,55 @@ function routes(pr, pctx) {
     dsrHooks, notifyHooks,
     PC, PHONE_RE, RELATIONS, normPhone, phoneHash, maskPhone, now, later, enc, dec,
     otp: { send: otpSend, verify: otpVerify, providers },
-    accountByPhone, profilesOf, profile, ownProfile, profileFromQ, requireElevated,
+    accountByPhone, accountByEmail, emailHash, parseIdent, maskIdent, profilesOf, profile, ownProfile, profileFromQ, requireElevated,
     links, ownLink, linkFor, linkView, clinic, clinics, callTenant, gather, tenantName, notify, notifyPatient, linkedPatientIds, audit, meExtras, termsVersion,
   };
   // Cho module phòng khám gọi (ctx.platform.services.patients). Các mô-đun patient_* thêm nhánh của mình (links, share...).
-  pctx.services.patients = Object.assign(pctx.services.patients || {}, { otp: { send: otpSend, verify: otpVerify }, notify, notifyPatient, linkedPatientIds, accountByPhone, clinic });
+  pctx.services.patients = Object.assign(pctx.services.patients || {}, { otp: { send: otpSend, verify: otpVerify }, notify, notifyPatient, linkedPatientIds, accountByPhone, accountByEmail, clinic });
 
   // ---------- Route: đăng nhập ----------
   pr.get('/api/patient/terms', pr.PUBLIC, () => ({ version: termsVersion(), title: 'Điều khoản sử dụng và xử lý dữ liệu cá nhân', text: String(LG('terms_text', DEFAULT_TERMS)) }));
-  pr.post('/api/patient/auth/otp', pr.PUBLIC, (q) => otpSend({ phone: q.body.phone, purpose: 'login', ip: q.ip }));
-  pr.post('/api/patient/auth/verify', pr.PUBLIC, (q) => {
-    const p = normPhone(q.body.phone);
-    if (!PHONE_RE.test(p)) fail(400, 'Số điện thoại di động không hợp lệ', { field: 'phone' });
-    if (ipRl.count('verify:' + q.ip) >= 60) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
-    ipRl.note('verify:' + q.ip);
-    otpVerify({ phone: p, purpose: 'login', code: q.body.code });
-    const ph = phoneHash(p);
-    let a = pdb.get('SELECT * FROM pa_accounts WHERE phone_hash = ?', ph), created = false;
-    if (a && a.status === 'locked') fail(403, 'Tài khoản đang bị khóa. Liên hệ hỗ trợ.');
-    if (!a) { const id = pdb.run('INSERT INTO pa_accounts(phone_hash, phone_enc, created_at) VALUES (?,?,?)', ph, PC.encrypt(p), now()).id; a = pdb.get('SELECT * FROM pa_accounts WHERE id = ?', id); created = true; }
+  // Nhận mã đăng nhập: { id } | { email } | { phone }. SĐT -> SMS; email -> thư (mẫu otp_login).
+  pr.post('/api/patient/auth/otp', pr.PUBLIC, (q) => {
+    const id = identOf(q.body);
+    const r = codeSend({ ...id, purpose: 'login', ip: q.ip });
+    return { ...r, kind: id.kind, id_masked: maskIdent(id.kind, id.value) };
+  });
+  // Đăng nhập xong (mã hoặc mật khẩu): tạo phiên, ghi nhật ký, báo thiết bị mới.
+  function finishLogin(q, a, created, via) {
     const dev = deviceName(q.ua);
     const known = !created && pdb.get('SELECT 1 FROM pa_sessions WHERE account_id = ? AND device = ?', a.id, dev);
     newSession(q, a.id);
     pdb.run('UPDATE pa_accounts SET last_login_at = ? WHERE id = ?', now(), a.id);
-    audit(q, created ? 'signup' : 'login', { device: dev }, a.id);
+    audit(q, created ? 'signup' : 'login', { device: dev, via }, a.id);
     if (!created && !known) notify({ account_id: a.id, kind: 'security', title: 'Đăng nhập trên thiết bị mới', body: `Tài khoản vừa đăng nhập trên ${dev}. Nếu không phải bạn, hãy vào Tài khoản > Bảo mật và đăng xuất mọi thiết bị.` });
     const self = pdb.get("SELECT id FROM pa_profiles WHERE account_id = ? AND relation = 'self' AND deleted_at IS NULL", a.id);
-    return { ok: true, new_account: created, need_onboarding: !self || a.terms_version !== termsVersion() };
+    return { ok: true, new_account: created, need_onboarding: !self || a.terms_version !== termsVersion(), has_password: !!a.password_hash };
+  }
+  pr.post('/api/patient/auth/verify', pr.PUBLIC, (q) => {
+    const id = identOf(q.body);
+    if (ipRl.count('verify:' + q.ip) >= 60) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
+    ipRl.note('verify:' + q.ip);
+    codeVerify({ ...id, purpose: 'login', code: q.body.code });
+    let a = accountBy(id.kind, id.value), created = false;
+    if (a && a.status === 'locked') fail(403, 'Tài khoản đang bị khóa. Liên hệ hỗ trợ.');
+    const t = now();
+    if (!a) {
+      const sql = id.kind === 'email' ? 'INSERT INTO pa_accounts(email_hash, email_enc, email_verified_at, created_at) VALUES (?,?,?,?)' : 'INSERT INTO pa_accounts(phone_hash, phone_enc, phone_verified_at, created_at) VALUES (?,?,?,?)';
+      const nid = pdb.run(sql, id.kind === 'email' ? emailHash(id.value) : phoneHash(id.value), PC.encrypt(id.value), t, t).id;
+      a = pdb.get('SELECT * FROM pa_accounts WHERE id = ?', nid); created = true;
+    } else pdb.run(`UPDATE pa_accounts SET ${id.kind}_verified_at = COALESCE(${id.kind}_verified_at, ?) WHERE id = ?`, t, a.id);
+    return finishLogin(q, a, created, id.kind === 'email' ? 'email_code' : 'sms_code');
+  });
+  // Đăng nhập bằng mật khẩu: { id, password }. Luôn chạy kiểm mật khẩu (kể cả khi không có tài khoản), lời lỗi chung, khóa tạm khi sai nhiều.
+  pr.post('/api/patient/auth/password', pr.PUBLIC, (q) => {
+    const raw = String(q.body.id ?? q.body.email ?? q.body.phone ?? '').trim().slice(0, 254);
+    const id = parseIdent(raw, true);
+    const a = id ? accountBy(id.kind, id.value) : null;
+    const usable = a && a.status === 'active' && a.password_hash ? a.password_hash : null;
+    const ok = pwCheck('login:' + (id ? id.kind + ':' + id.value : 'bad:' + raw.toLowerCase()), q.body.password, usable, q.ip);
+    if (!ok) fail(400, 'Sai thông tin đăng nhập', { field: 'password' });
+    return finishLogin(q, a, false, 'password');
   });
   pr.post('/api/patient/auth/logout', 'patient', (q) => { pdb.run('DELETE FROM pa_sessions WHERE token_hash = ?', q.patient.token_hash); q.setCookie(''); return { ok: true }; });
   pr.post('/api/patient/auth/logout-all', 'patient', (q) => {
@@ -363,20 +478,105 @@ function routes(pr, pctx) {
   });
   pr.get('/api/patient/auth/sessions', 'patient', (q) => pdb.all('SELECT token_hash, created_at, last_seen, device, expires_at FROM pa_sessions WHERE account_id = ? AND expires_at > ? ORDER BY last_seen DESC', q.patient.id, now())
     .map(s => ({ id: s.token_hash.slice(0, 12), device: s.device, created_at: s.created_at, last_seen: s.last_seen, expires_at: s.expires_at, current: s.token_hash === q.patient.token_hash })));
-  // Xác nhận lại bằng OTP trước việc nhạy cảm (bật chia sẻ, duyệt xem hồ sơ đầy đủ, xóa tài khoản...).
-  pr.post('/api/patient/auth/elevate/otp', 'patient', (q) => otpSend({ phone: q.patient.phone, purpose: 'elevate', ip: q.ip }));
+  // Xác nhận lại trước việc nhạy cảm (bật chia sẻ, duyệt xem hồ sơ đầy đủ, xóa tài khoản, đổi SĐT / email...):
+  // bằng mã gửi tới SĐT hoặc email của tài khoản (channel: 'phone' | 'email', mặc định SĐT nếu có), hoặc bằng mật khẩu.
+  const elevChannel = (q) => {
+    const ch = q.body.channel === 'email' || q.body.channel === 'phone' ? q.body.channel : (q.patient.phone ? 'phone' : 'email');
+    const value = ch === 'phone' ? q.patient.phone : q.patient.email;
+    if (!value) fail(400, ch === 'phone' ? 'Tài khoản chưa có số điện thoại' : 'Tài khoản chưa có email', { field: 'channel' });
+    return { kind: ch, value };
+  };
+  pr.post('/api/patient/auth/elevate/otp', 'patient', (q) => {
+    const c = elevChannel(q);
+    return { ...codeSend({ ...c, purpose: 'elevate', ip: q.ip }), kind: c.kind, id_masked: maskIdent(c.kind, c.value) };
+  });
   pr.post('/api/patient/auth/elevate', 'patient', (q) => {
-    otpVerify({ phone: q.patient.phone, purpose: 'elevate', code: q.body.code });
+    if (q.body.password !== undefined) {
+      const stored = pdb.get('SELECT password_hash FROM pa_accounts WHERE id = ?', q.patient.id)?.password_hash;
+      if (!pwCheck('acc:' + q.patient.id, q.body.password, stored, q.ip)) fail(400, 'Mật khẩu không đúng', { field: 'password' });
+    } else codeVerify({ ...elevChannel(q), purpose: 'elevate', code: q.body.code });
     const until = later(ELEVATE_MIN * 60e3);
     pdb.run('UPDATE pa_sessions SET elevated_until = ? WHERE token_hash = ?', until, q.patient.token_hash);
-    audit(q, 'elevate'); return { ok: true, elevated_until: until };
+    audit(q, 'elevate', { via: q.body.password !== undefined ? 'password' : 'code' }); return { ok: true, elevated_until: until };
+  });
+
+  // ---------- Route: bảo mật tài khoản (mật khẩu, SĐT, email) ----------
+  // Cho phép khi đã xác nhận lại, hoặc (việc "thêm lần đầu") khi phiên mới đăng nhập trong FRESH_MIN phút.
+  const fresh = (q) => Date.now() - Date.parse(q.patient.session_started) < FRESH_MIN * 60e3;
+  const needSure = (q, firstTime) => { if (!(q.patient.elevated || (firstTime && fresh(q)))) fail(403, 'Việc này cần xác nhận lại bằng mã xác thực hoặc mật khẩu', { need_elevation: true }); };
+  const KIND_LABEL = { phone: 'số điện thoại', email: 'email' };
+  const otherSessionsOut = (q) => pdb.run('DELETE FROM pa_sessions WHERE account_id = ? AND token_hash <> ?', q.patient.id, q.patient.token_hash).changes;
+  // Đặt / đổi mật khẩu. Đã có mật khẩu: cần old_password đúng hoặc phiên đã xác nhận lại. Chưa có: cần xác nhận lại hoặc phiên mới đăng nhập.
+  pr.post('/api/patient/account/password', 'patient', (q) => {
+    const a = pdb.get('SELECT password_hash FROM pa_accounts WHERE id = ?', q.patient.id), had = !!a.password_hash;
+    const pw = checkNewPassword(q.body.new_password);
+    if (had && q.body.old_password !== undefined) { if (!pwCheck('acc:' + q.patient.id, q.body.old_password, a.password_hash, q.ip)) fail(400, 'Mật khẩu hiện tại không đúng', { field: 'old_password' }); }
+    else needSure(q, !had);
+    pdb.run('UPDATE pa_accounts SET password_hash = ?, password_set_at = ? WHERE id = ?', C.hashPassword(pw), now(), q.patient.id);
+    const out = had ? otherSessionsOut(q) : 0;
+    audit(q, had ? 'password_change' : 'password_set', { sessions_out: out });
+    notify({ account_id: q.patient.id, kind: 'security', title: had ? 'Đã đổi mật khẩu' : 'Đã đặt mật khẩu', body: 'Nếu không phải bạn, hãy đăng nhập bằng mã và đổi lại mật khẩu, rồi đăng xuất mọi thiết bị.' });
+    return { ok: true, has_password: true, sessions_out: out };
+  });
+  pr.post('/api/patient/account/password/remove', 'patient', (q) => {
+    const a = pdb.get('SELECT password_hash FROM pa_accounts WHERE id = ?', q.patient.id);
+    if (!a.password_hash) fail(409, 'Tài khoản chưa đặt mật khẩu');
+    if (q.body.password !== undefined) { if (!pwCheck('acc:' + q.patient.id, q.body.password, a.password_hash, q.ip)) fail(400, 'Mật khẩu không đúng', { field: 'password' }); }
+    else needSure(q, false);
+    pdb.run('UPDATE pa_accounts SET password_hash = NULL, password_set_at = NULL WHERE id = ?', q.patient.id);
+    const out = otherSessionsOut(q);
+    audit(q, 'password_remove', { sessions_out: out });
+    notify({ account_id: q.patient.id, kind: 'security', title: 'Đã bỏ mật khẩu', body: 'Từ giờ bạn đăng nhập bằng mã gửi tới số điện thoại hoặc email.' });
+    return { ok: true, has_password: false, sessions_out: out };
+  });
+  // Thêm / đổi SĐT hoặc email: mã gửi tới địa chỉ MỚI. Đã thuộc tài khoản khác thì 409 (lời chung, không nói của ai).
+  const contactTarget = (q) => {
+    const kind = q.body.kind;
+    if (kind !== 'phone' && kind !== 'email') fail(400, 'kind phải là phone hoặc email', { field: 'kind' });
+    const id = parseIdent(kind === 'email' ? q.body.value ?? q.body.email : q.body.value ?? q.body.phone);
+    if (id.kind !== kind) fail(400, kind === 'email' ? 'Email không hợp lệ' : 'Số điện thoại di động không hợp lệ', { field: 'value' });
+    needSure(q, !(kind === 'phone' ? q.patient.phone : q.patient.email));
+    if ((kind === 'phone' ? q.patient.phone : q.patient.email) === id.value) fail(400, `Đây đang là ${KIND_LABEL[kind]} của tài khoản này`, { field: 'value' });
+    const other = accountBy(kind, id.value);
+    if (other && other.id !== q.patient.id) fail(409, `Không dùng được ${KIND_LABEL[kind]} này. Hãy dùng ${KIND_LABEL[kind]} khác.`, { field: 'value' });
+    return id;
+  };
+  pr.post('/api/patient/account/contact/otp', 'patient', (q) => {
+    const id = contactTarget(q);
+    return { ...codeSend({ ...id, purpose: 'contact', ip: q.ip }), kind: id.kind, id_masked: maskIdent(id.kind, id.value) };
+  });
+  pr.post('/api/patient/account/contact/verify', 'patient', (q) => {
+    const id = contactTarget(q);
+    codeVerify({ ...id, purpose: 'contact', code: q.body.code });
+    const had = !!(id.kind === 'phone' ? q.patient.phone : q.patient.email), t = now();
+    try {
+      pdb.run(`UPDATE pa_accounts SET ${id.kind}_hash = ?, ${id.kind}_enc = ?, ${id.kind}_verified_at = ? WHERE id = ?`, id.kind === 'email' ? emailHash(id.value) : phoneHash(id.value), PC.encrypt(id.value), t, q.patient.id);
+    } catch (e) { if (/UNIQUE/i.test(String(e.message))) fail(409, `Không dùng được ${KIND_LABEL[id.kind]} này. Hãy dùng ${KIND_LABEL[id.kind]} khác.`, { field: 'value' }); throw e; }
+    const out = had ? otherSessionsOut(q) : 0;
+    audit(q, had ? 'contact_change' : 'contact_add', { kind: id.kind, sessions_out: out });
+    notify({ account_id: q.patient.id, kind: 'security', title: `Đã ${had ? 'đổi' : 'thêm'} ${KIND_LABEL[id.kind]} đăng nhập`, body: 'Nếu không phải bạn, hãy đổi mật khẩu và đăng xuất mọi thiết bị.' });
+    return { ok: true, kind: id.kind, id_masked: maskIdent(id.kind, id.value), sessions_out: out };
+  });
+  pr.post('/api/patient/account/contact/remove', 'patient', (q) => {
+    const kind = q.body.kind;
+    if (kind !== 'phone' && kind !== 'email') fail(400, 'kind phải là phone hoặc email', { field: 'kind' });
+    needSure(q, false);
+    const other = kind === 'phone' ? q.patient.email : q.patient.phone;
+    if (!(kind === 'phone' ? q.patient.phone : q.patient.email)) fail(409, `Tài khoản chưa có ${KIND_LABEL[kind]}`);
+    if (!other) fail(409, 'Không bỏ được: tài khoản cần có ít nhất một số điện thoại hoặc email để đăng nhập.');
+    pdb.run(`UPDATE pa_accounts SET ${kind}_hash = NULL, ${kind}_enc = NULL, ${kind}_verified_at = NULL WHERE id = ?`, q.patient.id);
+    const out = otherSessionsOut(q);
+    audit(q, 'contact_remove', { kind, sessions_out: out });
+    notify({ account_id: q.patient.id, kind: 'security', title: `Đã bỏ ${KIND_LABEL[kind]} đăng nhập` });
+    return { ok: true, sessions_out: out };
   });
 
   // ---------- Route: thông tin tài khoản, hoàn tất đăng ký ----------
   pr.get('/api/patient/me', 'patient', (q) => {
     const a = pdb.get('SELECT * FROM pa_accounts WHERE id = ?', q.patient.id);
     const out = {
-      account: { id: a.id, phone_masked: maskPhone(q.patient.phone), created_at: a.created_at, terms_version: a.terms_version, terms_at: a.terms_at },
+      account: { id: a.id, phone_masked: q.patient.phone ? maskPhone(q.patient.phone) : null, email_masked: q.patient.email ? EL.maskEmail(q.patient.email) : null,
+        has_password: !!a.password_hash, phone_verified: !!a.phone_verified_at, email_verified: !!a.email_verified_at, password_set_at: a.password_set_at ?? null, created_at: a.created_at, terms_version: a.terms_version, terms_at: a.terms_at },
       terms_version: termsVersion(), need_onboarding: !q.patient.onboarded, elevated: q.patient.elevated, elevated_until: q.patient.elevated_until,
       self_profile_id: q.patient.self_profile_id, profiles: profilesOf(a.id), relations: RELATIONS,
       unread_notifications: pdb.get('SELECT COUNT(*) n FROM pa_notifications WHERE account_id = ? AND read_at IS NULL', a.id).n,

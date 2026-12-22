@@ -5,7 +5,9 @@ import { dtLocal } from '../lk/util.js';
 import '../lk/lk.css';
 
 export const tab = 'account';
-const ICON = { link: 'link', link_request: 'inbox', security: 'shield', result: 'file-medical', appointment: 'calendar' };
+// kind do máy chủ đặt: nhắc lịch / tái khám / chờ / sắp đến lượt / mã nhận thuốc / CRM (modules/reception.js, delivery, crm). Loại lạ: chuông.
+const ICON = { link: 'link', link_request: 'inbox', security: 'shield', result: 'file-medical', appointment: 'calendar', followup: 'calendar-check',
+  waitlist: 'calendar-clock', queue: 'queue', delivery_otp: 'truck', care: 'heart', promo: 'megaphone' };
 
 export default function Notifications({ reloadMe }) {
   const st = usePapi('/notifications');

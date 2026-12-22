@@ -219,3 +219,10 @@ textarea.pa-input { min-height: 90px; resize: vertical; }
   body.pa:not(.staff) #toast { left: calc(50% + var(--side-w) / 2); bottom: 24px; }
 }
 @media (min-width: 1440px) { :root { --content-w: 1160px; } }
+
+/* Đợt 8: đăng nhập bằng SĐT / email / mật khẩu, bảo mật tài khoản */
+.pa-forgot { margin: 0; text-align: center; }
+.pa-row-gap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pa-signin-extra { display: flex; flex-direction: column; gap: 10px; }
+.pa-contact-add, .pa-pw-form { padding: 12px 14px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.pa-elevate-opts { gap: 6px; }

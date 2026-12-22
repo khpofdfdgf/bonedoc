@@ -150,14 +150,19 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     owner: db.get("SELECT username, full_name, totp_enabled, active FROM users WHERE kind = 'owner'") || null,
   }));
 
+  // Email của chủ cũng là định danh đăng nhập (core/accounts.js findLogin): đúng dạng, không trùng tài khoản khác trong phòng khám.
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   function createOwner(code, { username, full_name, email, password } = {}) {
     username = String(username || '').trim();
+    email = String(email || '').trim().slice(0, 120) || null;
     if (!/^[A-Za-z0-9._-]{3,50}$/.test(username)) fail(400, 'Tên đăng nhập chủ phòng khám 3-50 ký tự không dấu', { field: 'owner_username' });
+    if (email && !EMAIL_RE.test(email)) fail(400, 'Email chủ phòng khám không hợp lệ', { field: 'email' });
     if (password != null && !passwordOk(password)) fail(400, 'Mật khẩu cần ít nhất 10 ký tự, có chữ và số', { field: 'owner_password' });
     const pw = password || tempPassword();
     return withTenantDb(code, (db) => {
       if (db.get("SELECT 1 FROM users WHERE kind = 'owner'")) fail(409, 'Phòng khám đã có tài khoản chủ (mỗi phòng khám đúng 1)');
       if (db.get('SELECT 1 FROM users WHERE username = ?', username)) fail(409, 'Tên đăng nhập đã có trong phòng khám', { field: 'owner_username' });
+      if (email && db.get('SELECT 1 FROM users WHERE lower(email) = ?', email.toLowerCase())) fail(409, 'Email này đã dùng cho tài khoản khác trong phòng khám', { field: 'email' });
       const id = db.run("INSERT INTO users(username, full_name, password_hash, roles, kind, branch_id, email, must_change_password) VALUES (?,?,?, 'owner,admin', 'owner', 1, ?, ?)",
         username, String(full_name || 'Chủ phòng khám').trim(), C.hashPassword(pw), email || null, password ? 0 : 1).id;
       db.run("INSERT INTO audit_log(action, entity, entity_id, detail) VALUES ('create_owner', 'user', ?, ?)", String(id), JSON.stringify({ by: 'platform' }));
@@ -169,6 +174,8 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (!CODE_RE.test(code)) fail(400, 'Mã phòng khám 3-12 ký tự: chữ in hoa không dấu, số', { field: 'code' });
     if (rowOf(code)) fail(409, 'Mã phòng khám đã tồn tại', { field: 'code' });
     const name = String(b.name || '').trim(); if (!name) fail(400, 'Thiếu tên phòng khám', { field: 'name' });
+    // Kiểm trước khi tạo gì: email liên hệ thành email đăng nhập của chủ (createOwner chạy sau khi đã ghi phòng khám).
+    if (b.contact_email && !EMAIL_RE.test(String(b.contact_email).trim())) fail(400, 'Email liên hệ không hợp lệ', { field: 'contact_email' });
     const plan = planOf(b.plan_code || 'trial'); if (!plan || !plan.active) fail(400, 'Gói không hợp lệ', { field: 'plan_code' });
     const rel = path.join('tenants', code, 'clinic.db');
     if (fs.existsSync(path.resolve(dataDir, rel))) fail(409, 'Thư mục dữ liệu của mã này đã tồn tại');

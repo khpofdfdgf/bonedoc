@@ -74,6 +74,10 @@ seedClinic('PK001', (db, user) => {
     user(`giaohang_kv${k}`, `Giao hàng Khu vực ${k}`, 'shipper', br[k]);
     out.push(['PK001', `bacsi_kv${k}, tieptan_kv${k}, duocsi_kv${k}, thungan_kv${k}, giaohang_kv${k}`, `Nhân viên Khu vực ${k}`]);
   }
+  // Đợt 8: email + SĐT mẫu để thử đăng nhập bằng email / số điện thoại (chỉ điền khi còn trống; SĐT tự mã hóa nhờ trigger của lõi)
+  for (const [username, email, phone] of [['chu_pk', 'chu_pk@bonedoc.vn', '0900000001'], ['bacsi_kv1', 'bacsi_kv1@bonedoc.vn', '0900000002']])
+    db.run('UPDATE users SET email = ?, phone_enc = ? WHERE username = ? AND email IS NULL AND phone_enc IS NULL', email, phone, username);
+  out.push(['PK001', 'đăng nhập bằng email / SĐT', 'chu_pk@bonedoc.vn hoặc 0900000001 (chủ); bacsi_kv1@bonedoc.vn hoặc 0900000002 (BS. KV1)']);
   user('ktv_kv1', 'KTV. Khu vực 1', 'technician', 1, { license: 'CCHN-KTV-KV1' });
   user('dieuduong_kv1', 'ĐD. Khu vực 1', 'nurse', 1, { license: 'CCHN-DD-KV1' });
   user('quanly_kv1', 'Quản lý Khu vực 1', 'manager', 1);

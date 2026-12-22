@@ -91,6 +91,7 @@ function routes(pr, pctx) {
     if (bookRl.count(rk) >= maxN) fail(429, 'Bạn đặt lịch quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.');
     bookRl.note(rk);
     if (!Number(b.doctor_id) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.start_at ?? ''))) fail(400, 'Cần chọn bác sĩ và giờ khám', { field: 'start_at' });
+    if (!q.patient.phone) fail(422, 'Thêm số điện thoại trong Tài khoản để đặt khám (phòng khám cần số này để liên hệ).', { need_phone: true });
     const link = pt.linkFor(prof.id, code);   // id hồ sơ phòng khám chỉ lấy từ liên kết đang hiệu lực
     const appt = pt.callTenant(code, (s) => s.pa_booking.book({ accountId: q.patient.id, profileId: prof.id, profile: { full_name: prof.full_name, dob: prof.dob }, phone: q.patient.phone,
       patientId: link?.patient_id ?? null, doctor_id: Number(b.doctor_id), start_at: b.start_at, branch_id: b.branch_id ?? null, reason: String(b.reason ?? '').slice(0, 200), symptoms: String(b.symptoms ?? '').slice(0, 200),

@@ -14,7 +14,7 @@ const ENCRYPTED = [
   { table: 'patient_merges', cols: ['snapshot'] },   // bản chụp hồ sơ trước khi gộp (có SĐT, dị ứng)
   { table: 'patient_photos', cols: ['data_url'] },   // ảnh chân dung bệnh nhân
   { table: 'hr_attachments', cols: ['data'] },       // giấy tờ nhân viên (CCCD, bằng cấp, giấy khám sức khỏe)
-  { table: 'users', cols: ['totp_secret'] },         // khóa bí mật 2FA
+  { table: 'users', cols: ['totp_secret', 'phone_enc'], hash: { phone_enc: 'phone_hash' } },   // khóa bí mật 2FA; SĐT đăng nhập (bản mã + băm để tìm)
   { table: 'deliveries', cols: ['recipient_phone', 'address'], hash: { recipient_phone: 'recipient_phone_hash' } },
   { table: 'delivery_proofs', cols: ['photo', 'signature'] },   // ảnh xác nhận giao hàng, chữ ký người nhận (module delivery tạo bảng)
   { table: 'clinical_rx_delivery', cols: ['address', 'phone'] }, // địa chỉ, SĐT nhận thuốc giao tận nơi (module clinical tạo bảng)
@@ -199,6 +199,7 @@ function migrateShared(db) {
   // kind: owner (chủ phòng khám, đúng 1) | staff (nhân viên) | partner (đối tác, chỉ vào cổng đối tác)
   for (const [col, ddl] of [['kind', "TEXT NOT NULL DEFAULT 'staff'"], ['partner_type', 'TEXT'], ['partner_id', 'INTEGER'], ['expires_at', 'TEXT'],
     ['totp_secret', 'TEXT'], ['totp_enabled', 'INTEGER DEFAULT 0'], ['totp_last_step', 'INTEGER'], ['backup_codes', 'TEXT'], ['email', 'TEXT'],
+    ['phone_enc', 'TEXT'], ['phone_hash', 'TEXT'],    // SĐT nhân viên / đối tác: bản mã + băm (protectColumns)
     ['partner_role', 'TEXT'],    // partner_role: vị trí trong đối tác (core/accounts.js PARTNER_ROLES), vd. CĐHA: staff | doctor
     ['license_expires_at', 'TEXT']])   // hạn CCHN (YYYY-MM-DD) khi không có hồ sơ nhân sự, vd. bác sĩ đọc phim của đối tác
     if (!db.hasColumn('users', col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} ${ddl}`);

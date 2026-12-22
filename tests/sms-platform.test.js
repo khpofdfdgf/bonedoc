@@ -202,5 +202,5 @@ test('trang SMS của admin hệ thống: chỉ sysadmin; có menu và trang gia
   } finally { await s.stop(); resetEnv(); }
   const root = path.join(__dirname, '..', 'web', 'src', 'platform');
   assert.ok(fs.existsSync(path.join(root, 'pages', 'sms.jsx')));
-  assert.match(fs.readFileSync(path.join(root, 'ctx.js'), 'utf8'), /\['sms', 'SMS', /);
+  assert.match(fs.readFileSync(path.join(root, 'ctx.js'), 'utf8'), /\['sms', 'SMS & email', /);   // Đợt 8: trang chung SMS + email
 });
