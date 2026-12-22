@@ -1,6 +1,9 @@
 // Đọc TIÊU ĐỀ tệp DICOM Part 10 phía máy chủ (không thư viện): chỉ lấy vài trường nhận dạng để đối chiếu bệnh nhân và gom loạt ảnh.
 // Không giải mã điểm ảnh. Hỗ trợ Explicit/Implicit VR Little Endian (kể cả khi ảnh nén: chỉ đọc phần tiêu đề, dừng trước (7FE0,0010)).
-// shortcut: Big Endian (đã bị loại khỏi chuẩn) và Deflated Explicit VR không đọc được tiêu đề (trả các trường null); tệp vẫn được nhận, patient_match = 'unknown'.
+// Đọc được cả Explicit VR Big Endian và Deflated Explicit VR Little Endian (node:zlib inflateRaw, chỉ giải phần đầu tệp, chặn dung lượng sau giải).
+// shortcut: tiêu đề Deflated nằm ngoài ~64 KB đầu hoặc giải ra quá 8 MB thì các trường null, patient_match = 'unknown'; nâng cấp khi gặp máy chụp thật như vậy.
+const zlib = require('node:zlib');
+const DEFLATE_IN_MAX = 65536, DEFLATE_OUT_MAX = 8 * 1048576;
 const EXPLICIT_LE = '1.2.840.10008.1.2.1', IMPLICIT_LE = '1.2.840.10008.1.2', DEFLATED = '1.2.840.10008.1.2.1.99', EXPLICIT_BE = '1.2.840.10008.1.2.2';
 const LONG_VR = new Set(['OB', 'OW', 'OF', 'OD', 'OL', 'OV', 'SQ', 'UT', 'UN', 'UC', 'UR']);
 const UNDEF = 0xFFFFFFFF;
@@ -8,35 +11,36 @@ const UNDEF = 0xFFFFFFFF;
 const isDicom = (b) => b.length > 132 && b.toString('latin1', 128, 132) === 'DICM';
 
 // Đọc một phần tử tại off. Trả null nếu hết dữ liệu.
-function readEl(b, off, explicit) {
+function readEl(b, off, explicit, le = true) {
   if (off + 8 > b.length) return null;
-  const group = b.readUInt16LE(off), elem = b.readUInt16LE(off + 2);
+  const R16 = le ? (o) => b.readUInt16LE(o) : (o) => b.readUInt16BE(o), R32 = le ? (o) => b.readUInt32LE(o) : (o) => b.readUInt32BE(o);
+  const group = R16(off), elem = R16(off + 2);
   let vr = null, len, vOff;
   const delim = group === 0xFFFE;
   if (explicit && !delim) {
     vr = b.toString('latin1', off + 4, off + 6);
     if (!/^[A-Z]{2}$/.test(vr)) return null;
-    if (LONG_VR.has(vr)) { if (off + 12 > b.length) return null; len = b.readUInt32LE(off + 8); vOff = off + 12; }
-    else { len = b.readUInt16LE(off + 6); vOff = off + 8; }
-  } else { len = b.readUInt32LE(off + 4); vOff = off + 8; }
+    if (LONG_VR.has(vr)) { if (off + 12 > b.length) return null; len = R32(off + 8); vOff = off + 12; }
+    else { len = R16(off + 6); vOff = off + 8; }
+  } else { len = R32(off + 4); vOff = off + 8; }
   return { group, elem, vr, len, vOff };
 }
 
 // Bỏ qua giá trị có độ dài không xác định (chuỗi + mục lồng nhau). Trả vị trí sau phần tử, hoặc -1 nếu thiếu dữ liệu.
-function skipUndefined(b, off, explicit, depth = 0) {
+function skipUndefined(b, off, explicit, depth = 0, le = true) {
   if (depth > 8) return -1;
   for (;;) {
-    const e = readEl(b, off, false);   // thẻ mục (FFFE,xxxx) luôn dùng độ dài 4 byte
+    const e = readEl(b, off, false, le);   // thẻ mục (FFFE,xxxx) luôn dùng độ dài 4 byte
     if (!e) return -1;
     if (e.group === 0xFFFE && e.elem === 0xE0DD) return e.vOff;           // hết chuỗi
     if (e.group !== 0xFFFE || e.elem !== 0xE000) return -1;                // không phải mục: dữ liệu hỏng
     if (e.len !== UNDEF) { off = e.vOff + e.len; continue; }
     off = e.vOff;                                                           // mục độ dài không xác định: duyệt phần tử đến (FFFE,E00D)
     for (;;) {
-      const x = readEl(b, off, explicit);
+      const x = readEl(b, off, explicit, le);
       if (!x) return -1;
       if (x.group === 0xFFFE && x.elem === 0xE00D) { off = x.vOff; break; }
-      off = x.len === UNDEF ? skipUndefined(b, x.vOff, explicit, depth + 1) : x.vOff + x.len;
+      off = x.len === UNDEF ? skipUndefined(b, x.vOff, explicit, depth + 1, le) : x.vOff + x.len;
       if (off < 0) return -1;
     }
   }
@@ -45,10 +49,11 @@ function skipUndefined(b, off, explicit, depth = 0) {
 const str = (b, e, utf8) => b.toString(utf8 ? 'utf8' : 'latin1', e.vOff, Math.min(b.length, e.vOff + e.len)).replace(/[\0 ]+$/, '').replace(/^ +/, '');
 
 // -> { transfer_syntax, patient_name, birth_date, sex, modality, study_uid, series_uid, sop_uid, instance_no, series_desc, study_date, frames, rows, cols } hoặc null nếu không phải DICOM.
-function readHeader(b) {
+function readHeader(b0) {
+  let b = b0;
   if (!Buffer.isBuffer(b) || !isDicom(b)) return null;
   const out = { transfer_syntax: null, patient_name: null, birth_date: null, sex: null, modality: null, study_uid: null, series_uid: null, sop_uid: null, instance_no: null, series_desc: null, study_date: null, frames: 1, rows: null, cols: null };
-  let off = 132, explicit = true, utf8 = false;
+  let off = 132, explicit = true, utf8 = false, le = true;
   // Nhóm 0002 (file meta) luôn Explicit VR Little Endian
   while (off < b.length) {
     const e = readEl(b, off, true);
@@ -57,12 +62,18 @@ function readHeader(b) {
     off = e.vOff + e.len;
   }
   const ts = out.transfer_syntax;
-  if (ts === EXPLICIT_BE || ts === DEFLATED) return out;
+  if (ts === DEFLATED) {
+    try {
+      const inflated = zlib.inflateRawSync(b.subarray(off, off + DEFLATE_IN_MAX), { finishFlush: zlib.constants.Z_SYNC_FLUSH, maxOutputLength: DEFLATE_OUT_MAX });
+      b = Buffer.concat([b.subarray(0, off), inflated]);
+    } catch { return out; }
+  }
+  le = ts !== EXPLICIT_BE;
   explicit = ts !== IMPLICIT_LE;
   for (let n = 0; n < 5000 && off < b.length; n++) {
-    const e = readEl(b, off, explicit);
+    const e = readEl(b, off, explicit, le);
     if (!e || e.group > 0x7FE0 || (e.group === 0x7FE0 && e.elem === 0x0010)) break;
-    if (e.len === UNDEF) { off = skipUndefined(b, e.vOff, explicit); if (off < 0) break; continue; }
+    if (e.len === UNDEF) { off = skipUndefined(b, e.vOff, explicit, 0, le); if (off < 0) break; continue; }
     if (e.vOff + e.len > b.length) break;
     const key = (e.group << 16 | e.elem) >>> 0;
     switch (key) {
@@ -78,8 +89,8 @@ function readHeader(b) {
       case 0x0020000E: out.series_uid = str(b, e); break;
       case 0x00200013: out.instance_no = parseInt(str(b, e), 10) || null; break;
       case 0x00280008: out.frames = Math.max(1, parseInt(str(b, e), 10) || 1); break;
-      case 0x00280010: if (e.len === 2) out.rows = b.readUInt16LE(e.vOff); break;
-      case 0x00280011: if (e.len === 2) out.cols = b.readUInt16LE(e.vOff); break;
+      case 0x00280010: if (e.len === 2) out.rows = le ? b.readUInt16LE(e.vOff) : b.readUInt16BE(e.vOff); break;
+      case 0x00280011: if (e.len === 2) out.cols = le ? b.readUInt16LE(e.vOff) : b.readUInt16BE(e.vOff); break;
       default:
     }
     off = e.vOff + e.len;

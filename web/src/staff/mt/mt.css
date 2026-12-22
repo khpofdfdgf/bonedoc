@@ -36,3 +36,4 @@
 .mt-tl li.bad::before { background: var(--bad); border-color: var(--bad); }
 .mt-tl li b { display: block; font-weight: 700; }
 .mt-lot { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border-soft); }
+.mt-file { align-self: center; padding: 8px 10px; min-height: 44px; display: inline-flex; align-items: center; color: var(--brand); font-weight: 600; font-size: 14px; text-decoration: underline; }

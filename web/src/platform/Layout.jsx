@@ -84,6 +84,7 @@ export default function Layout({ me, reload, onLogout }) {
           <span id="who">
             <span className="who-name"><Icon name="user" size={16} /> {me.admin.full_name || me.admin.username}</span>
             <span className="roles"><span className="role clinic"><Icon name="shield" size={14} /> Admin hệ thống</span></span>
+            <button id="hd" type="button" className="ghost btn-icon" data-href="/api/platform/public/guide/go?screen=platform" onClick={(e) => window.open(e.currentTarget.dataset.href, '_blank', 'noopener')} title="Hướng dẫn" aria-label="Hướng dẫn"><b aria-hidden="true">?</b></button>
             <button id="lo" type="button" className="ghost" onClick={onLogout}><Icon name="logout" size={16} /> Thoát</button>
           </span>
         </header>

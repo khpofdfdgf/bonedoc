@@ -4,7 +4,7 @@ import screens from 'virtual:patient-screens';
 import { papi, useAct } from '../lib.js';
 import { pauseBeforeLogout } from '../../lib/push.js';
 import { canInstall, installHelp, isStandalone, promptInstall } from '../pwa.js';
-import { Badge, Btn, Item, Screen, Section, ask } from '../ui.jsx';
+import { Badge, Btn, Icon, Item, Screen, Section, ask } from '../ui.jsx';
 import '../lk/lk.css';
 import PushToggle from '../wp/PushToggle.jsx';
 
@@ -58,6 +58,7 @@ export default function Account({ me, profile }) {
           <Item icon="key" title="Bảo mật và thiết bị" sub="Thiết bị đang đăng nhập" href="#security" />
           <Item icon="lock" title="Quyền riêng tư và dữ liệu của tôi" sub="Xuất dữ liệu, xóa tài khoản" href="#privacy" />
           <Item icon="file-medical" title="Điều khoản sử dụng" href="#terms" />
+          <a className="pa-item tap" href="/api/platform/public/guide/go?screen=patient" target="_blank" rel="noopener"><span className="pa-item-ic"><Icon name="info" size={20} /></span><span className="pa-item-tx"><span className="pa-item-t">Hướng dẫn dùng app</span></span></a>
         </div>
       </Section>
 

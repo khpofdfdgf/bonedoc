@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAction, useApi } from '../../lib/hooks.js';
-import { Async, Button, Modal, Table, Tag, toast } from '../../ui/index.js';
+import { Async, Button, Field, Modal, Table, Tag, toast } from '../../ui/index.js';
 import { Check, dayOnly, endOfDay, joinStates } from './common.jsx';
 
 // Quyền hạn riêng: mỗi quyền chọn Theo vai trò / Cấp thêm / Thu hồi, có thể đặt ngày hết hạn.
@@ -87,6 +87,44 @@ function RegionsEditor({ d, regions, u, owner, onClose, onSaved }) {
         { key: 'on', label: 'Thêm', render: (r) => <Check compact label="" aria-label={`Thêm ${r.code}`} checked={sel[r.id].on} onChange={(e) => set(r.id, { on: e.target.checked })} /> },
         canAdm && { key: 'adm', label: 'Quản trị khu vực này', render: (r) => <Check compact label="" aria-label={`Quản trị ${r.code}`} checked={sel[r.id].adm} onChange={(e) => set(r.id, { adm: e.target.checked })} /> },
       ].filter(Boolean)} />
+    </form>
+  );
+}
+
+// Phạm vi hành nghề của bác sĩ đọc phim đối tác CĐHA (Đợt 9, PUT /api/imaging/reader-scopes/:id): loại ca được ký.
+// Chưa khai báo thì bác sĩ không ký được báo cáo. Nhãn như MODALITIES của modules/imaging.js.
+const MODS = [['CT', 'CT (cắt lớp vi tính)'], ['MR', 'MRI (cộng hưởng từ)'], ['XR', 'X-quang'], ['US', 'Siêu âm'], ['MG', 'Nhũ ảnh'], ['OT', 'Khác']];
+export function ScopeModal({ u, onClose }) {
+  const st = useApi('/api/imaging/reader-scopes');
+  return (
+    <Modal open icon="eye" title={`Phạm vi đọc phim: ${u.username}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Đóng</Button><Button variant="pri" icon="save" type="submit" form="scope-form">Lưu phạm vi</Button></>}>
+      <Async state={st}>{(list) => <ScopeEditor cur={list.find((x) => x.id === u.id)} u={u} onClose={onClose} />}</Async>
+    </Modal>
+  );
+}
+
+function ScopeEditor({ cur, u, onClose }) {
+  const [mods, setMods] = useState(() => new Set(cur?.modalities || []));
+  const [note, setNote] = useState(cur?.note || '');
+  const all = mods.has('ALL');
+  const flip = (k, on) => setMods((s) => { const n = new Set(s); if (on) n.add(k); else n.delete(k); return n; });
+  const [save] = useAction(async (e) => {
+    e.preventDefault();
+    await api(`/api/imaging/reader-scopes/${u.id}`, 'PUT', { modalities: all ? ['ALL'] : [...mods], note: note.trim() || null });
+    toast('Đã lưu phạm vi đọc phim');
+    onClose();
+  });
+  if (!cur) return <p className="muted">Tài khoản này không phải bác sĩ đọc phim của đối tác CĐHA.</p>;
+  return (
+    <form id="scope-form" onSubmit={save}>
+      <p>Chọn các loại ca bác sĩ được đọc và ký, theo chứng chỉ hành nghề. Không chọn loại nào thì bác sĩ không ký được.</p>
+      <Check label="Mọi loại ca" checked={all} onChange={(e) => flip('ALL', e.target.checked)} />
+      {MODS.map(([k, label]) => <Check key={k} label={label} disabled={all} checked={all || mods.has(k)} onChange={(e) => flip(k, e.target.checked)} />)}
+      <Field label="Ghi chú (vd. phạm vi ghi trên chứng chỉ hành nghề)">
+        <input aria-label="Ghi chú phạm vi" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <p className="muted">Mỗi lần đổi được ghi nhật ký. Chỉ quản trị toàn phòng khám đổi được.</p>
     </form>
   );
 }

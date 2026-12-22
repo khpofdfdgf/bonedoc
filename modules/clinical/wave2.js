@@ -168,6 +168,19 @@ module.exports = {
         WHERE v.patient_id = ? AND r.status = 'approved' ORDER BY r.id`, Number(patientId)).map(x => repView(db, db.get('SELECT * FROM clinical_imaging_reports WHERE visit_service_id = ?', x.visit_service_id))),
     };
 
+    // Trạng thái ký của đơn thuốc (chỉ đọc), cho module Giao thuốc (GT-24). Đơn thuốc được ký cùng bệnh án của lượt khám (chữ ký nội bộ, xem signEncounter):
+    // đơn "đã ký" khi bệnh án của lượt khám đã ký. Chỉ trả cờ và mốc ký, không trả nội dung bệnh án.
+    ctx.services.clinicalSign = {
+      isSigned: ({ kind, id } = {}) => {
+        if (kind !== 'prescription') return { signed: false, reason: 'unsupported_kind' };
+        const rx = db.get('SELECT id, visit_id FROM prescriptions WHERE id = ?', Number(id));
+        if (!rx) return { signed: false, reason: 'not_found' };
+        const e = db.get("SELECT id, signed_at, signed_by FROM clinical_encounters WHERE visit_id = ? AND status = 'signed' ORDER BY id DESC LIMIT 1", rx.visit_id);
+        const sig = e && db.get('SELECT id FROM clinical_signatures WHERE encounter_id = ? LIMIT 1', e.id);
+        return sig ? { signed: true, signed_at: e.signed_at, signed_by: e.signed_by, encounter_id: e.id } : { signed: false, reason: 'unsigned' };
+      },
+    };
+
     r.get('/api/clinical/rx-delivery/pending', ['pharmacist', 'manager'], (q) => {
       const rows = ctx.services.rxDelivery.listPending({ branchIds: q.scope.branches('pharmacy') });
       q.audit('list', 'rx_delivery', null, { count: rows.length });

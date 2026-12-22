@@ -11,7 +11,7 @@ import { qs } from '../lib/format.js';
 import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Select, Tag, Toolbar, confirmBox, promptBox, toast } from '../ui/index.js';
 import { Check, Warnings, dayOnly, endOfDay, joinStates, roleWarnings } from './admin/common.jsx';
-import { PermsModal, RegionsModal } from './admin/UserPanels.jsx';
+import { PermsModal, RegionsModal, ScopeModal } from './admin/UserPanels.jsx';
 
 const KIND = { owner: 'Chủ phòng khám', staff: 'Nhân viên', partner: 'Đối tác' };
 
@@ -30,6 +30,7 @@ export default function AdmUsers() {
   const meta = joinStates(useApi('/api/permissions'), useApi('/api/regions'), useApi('/api/adm/branches'), useApi('/api/adm/partner-profiles'));
   const [permsFor, setPermsFor] = useState(null);
   const [regionsFor, setRegionsFor] = useState(null);
+  const [scopeFor, setScopeFor] = useState(null);
 
   return (
     <>
@@ -61,7 +62,7 @@ export default function AdmUsers() {
                           {rows.map((u) => (
                             <UserRow key={`${u.id}:${u.roles}:${u.practice_license_no}:${u.expires_at}:${u.partner_role}:${u.license_expires_at}:${contactOf[u.id]?.email}:${contactOf[u.id]?.phone}`} u={{ ...u, email: contactOf[u.id]?.email || '', phone: contactOf[u.id]?.phone || '' }} me={user} roleList={roleList} scope={scope}
                               roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} rname={rname} reload={reloadAll}
-                              onPerms={() => setPermsFor(u)} onRegions={() => setRegionsFor(u)} />
+                              onPerms={() => setPermsFor(u)} onRegions={() => setRegionsFor(u)} onScope={() => setScopeFor(u)} />
                           ))}
                         </tbody>
                       </table>
@@ -76,6 +77,7 @@ export default function AdmUsers() {
       </Async>
       {permsFor && <PermsModal u={permsFor} onClose={() => setPermsFor(null)} />}
       {regionsFor && <RegionsModal u={regionsFor} owner={owner} onClose={() => setRegionsFor(null)} onSaved={reloadAll} />}
+      {scopeFor && <ScopeModal u={scopeFor} onClose={() => setScopeFor(null)} />}
     </>
   );
 }
@@ -158,7 +160,7 @@ function NewUser({ owner, roleList, scope, roleNames, partnerTypes, partnerRoles
   );
 }
 
-function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles, rname, reload, onPerms, onRegions }) {
+function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles, rname, reload, onPerms, onRegions, onScope }) {
   const m = u.can_manage;
   const isPartner = u.kind === 'partner';
   const positions = isPartner ? positionsOf(partnerRoles, u.partner_type) : [];
@@ -263,6 +265,7 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
             <Button variant="ghost" icon="key" data-a="pw" onClick={resetPw} disabled={busy}>Đặt lại mật khẩu</Button>
             <Button variant="ghost" icon="shield" data-a="r2fa" onClick={reset2fa} disabled={busy}>Đặt lại 2FA</Button>
             {!isPartner && <Button variant="ghost" icon="map-pin" data-a="regions" onClick={onRegions}>Khu vực thêm</Button>}
+            {isPartner && u.partner_type === 'imaging' && u.partner_role === 'doctor' && <Button variant="ghost" icon="eye" data-a="scope" onClick={onScope}>Phạm vi đọc phim</Button>}
             <Button variant="ghost" icon="shield" data-a="perms" onClick={onPerms}>Quyền hạn riêng</Button>
           </Toolbar>
         ) : <span className="muted">Không thuộc quyền quản lý của bạn</span>}

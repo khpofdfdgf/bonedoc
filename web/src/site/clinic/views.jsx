@@ -8,6 +8,13 @@ const money = (v) => (v > 0 ? v.toLocaleString('vi-VN') + ' ₫' : 'Liên hệ')
 const dateVi = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s.split('-').reverse().join('/') : '');
 const initials = (n) => String(n || '?').replace(/^(BS|ThS|TS|DS|ĐD|KTV)\.?\s*/i, '').trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase();
 const mapLink = (addr) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr);
+const Md = ({ html }) => <div className="sx-md" dangerouslySetInnerHTML={{ __html: html }} />;   // html: chỉ từ máy chủ (core/md.js), đã thoát
+export const findSub = (d, page, sub) => (page === 'dich-vu' ? d.services.flatMap((g) => g.items.map((i) => ({ ...i, group: g.label }))) : page === 'bac-si' ? d.people : page === 'tin' ? d.news?.items || [] : []).find((x) => x.slug === sub) || null;
+const Crumbs = ({ code, d, page, name }) => (
+  <nav className="sx-ssr-crumbs sc-crumbs" aria-label="Đường dẫn">
+    <a href={clinicPath(code)}>{d.clinic.name}</a> › <a href={clinicPath(code, page)}>{({ 'dich-vu': 'Dịch vụ và bảng giá', 'bac-si': 'Người hành nghề', tin: 'Tin và ưu đãi' })[page]}</a> › <span>{name}</span>
+  </nav>
+);
 const Paras = ({ text }) => String(text || '').split(/\n{2,}/).map((p, i) => <p key={i} style={{ whiteSpace: 'pre-line' }}>{p}</p>);
 
 function Hours({ list }) {
@@ -32,14 +39,14 @@ function Branch({ b }) {
   );
 }
 
-function Person({ p, code }) {
+function Person({ p, code, link }) {
   return (
     <article className="sx-card sc-person" data-sc="person">
       {p.photo
         ? <img className="sc-avatar" src={mediaUrl(code, p.photo.id)} alt={p.photo.alt || p.full_name} loading="lazy" />
         : <span className="sc-avatar sc-avatar-ph" aria-hidden="true">{initials(p.full_name)}</span>}
       <div className="sc-person-body">
-        <h3>{p.full_name}</h3>
+        <h3>{link && p.slug ? <a href={clinicPath(code, 'bac-si', p.slug)}>{p.full_name}</a> : p.full_name}</h3>
         <p className="sc-person-role">{[p.title, p.specialty].filter(Boolean).join(' - ')}</p>
         {p.license_no ? <p className="sx-small">Số giấy phép hành nghề: <strong>{p.license_no}</strong></p> : <p className="sx-small sx-muted">Số giấy phép hành nghề: đang cập nhật</p>}
         {p.branch?.name && <p className="sx-small sx-muted">Cơ sở: {p.branch.name}</p>}
@@ -54,19 +61,22 @@ function Person({ p, code }) {
   );
 }
 
-function News({ news }) {
+function News({ news, code, all }) {
   if (!news) return null;
+  const items = all ? news.items : news.items.slice(0, 3);
   return (
     <Section id="tin" title="Tin và ưu đãi" tone="soft">
       <div className="sx-grid">
-        {news.items.map((n, i) => (
-          <article key={i} className="sx-card" data-sc="news">
-            <h3>{n.title}</h3>
+        {items.map((n) => (
+          <article key={n.id} className="sx-card" data-sc="news">
+            {n.image && <img className="sc-news-img" src={mediaUrl(code, n.image.id)} alt={n.image.alt || ''} loading="lazy" />}
+            <h3>{n.slug ? <a href={clinicPath(code, 'tin', n.slug)}>{n.title}</a> : n.title}</h3>
             {n.date && <p className="sx-muted sx-small">{dateVi(n.date)}</p>}
-            <Paras text={n.body} />
+            <p>{n.excerpt}</p>
           </article>
         ))}
       </div>
+      {!all && news.items.length > items.length && <p><a className="sx-btn" href={clinicPath(code, 'tin')}>Xem tất cả tin ({news.items.length})</a></p>}
       <p className="sx-muted sx-small sc-adcert">Nội dung quảng cáo đã được cơ quan y tế xác nhận. Số giấy xác nhận: {news.ad_cert_no || 'đang cập nhật'}{news.ad_cert_date ? `, ngày ${dateVi(news.ad_cert_date)}` : ''}.</p>
     </Section>
   );
@@ -103,11 +113,11 @@ export function Home({ d, code }) {
       )}
       {d.people.length > 0 && (
         <Section id="nguoi-hanh-nghe" title="Người hành nghề" tone="soft">
-          <div className="sx-grid sc-people">{d.people.slice(0, 4).map((p) => <Person key={p.id} p={p} code={code} />)}</div>
+          <div className="sx-grid sc-people">{d.people.slice(0, 4).map((p) => <Person key={p.id} p={p} code={code} link />)}</div>
           {d.people.length > 4 && <p><a className="sx-btn" href={clinicPath(code, 'bac-si')}>Xem tất cả ({d.people.length})</a></p>}
         </Section>
       )}
-      <News news={d.news} />
+      <News news={d.news} code={code} />
       {d.branches.length > 0 && (
         <Section id="lien-he" title="Địa chỉ và giờ làm việc">
           <div className="sx-grid">{d.branches.map((b) => <Branch key={b.id} b={b} />)}</div>
@@ -117,7 +127,7 @@ export function Home({ d, code }) {
   );
 }
 
-export function Services({ d }) {
+export function Services({ d, code }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const groups = useMemo(() => {
@@ -137,7 +147,7 @@ export function Services({ d }) {
         <div key={g.key} className="sc-group">
           <h3>{g.label}</h3>
           <div className="sx-table-wrap"><table className="sx-table"><thead><tr><th scope="col">Dịch vụ</th><th scope="col" className="sc-price">Giá</th></tr></thead><tbody>
-            {g.items.map((s) => <tr key={s.id} data-sc="service"><td>{s.name}</td><td className="sc-price">{money(s.price)}</td></tr>)}
+            {g.items.map((s) => <tr key={s.id} data-sc="service"><td>{s.slug ? <a href={clinicPath(code, 'dich-vu', s.slug)}>{s.name}</a> : s.name}</td><td className="sc-price">{money(s.price)}</td></tr>)}
           </tbody></table></div>
         </div>
       ))}
@@ -148,7 +158,49 @@ export function Services({ d }) {
 export function People({ d, code }) {
   return (
     <Section title="Người hành nghề" lead="Danh sách người khám, chữa bệnh tại phòng khám, kèm số giấy phép hành nghề và lịch làm việc.">
-      <div className="sx-grid sc-people">{d.people.map((p) => <Person key={p.id} p={p} code={code} />)}</div>
+      <div className="sx-grid sc-people">{d.people.map((p) => <Person key={p.id} p={p} code={code} link />)}</div>
+    </Section>
+  );
+}
+
+export function NewsList({ d, code }) {
+  return <News news={d.news} code={code} all />;
+}
+
+export function ServiceDetail({ d, code, item }) {
+  return (
+    <Section title={item.name} lead={`${item.group}. Giá: ${money(item.price)}. Giá có thể thay đổi, vui lòng gọi hoặc hỏi tại quầy để biết giá chính xác.`}>
+      <Crumbs code={code} d={d} page="dich-vu" name={item.name} />
+      {item.intro_html && <Md html={item.intro_html} />}
+      <p className="sx-row">
+        {d.clinic.booking_enabled && <a className="sx-btn sx-btn-pri" href={bookingPath(code)}>Đặt lịch khám</a>}
+        <a className="sx-btn" href={clinicPath(code, 'dich-vu')}>Xem bảng giá đầy đủ</a>
+      </p>
+    </Section>
+  );
+}
+
+export function PersonDetail({ d, code, item }) {
+  return (
+    <Section title={item.full_name} lead={[item.title, item.specialty].filter(Boolean).join(' - ')}>
+      <Crumbs code={code} d={d} page="bac-si" name={item.full_name} />
+      <div className="sx-grid sc-people"><Person p={item} code={code} /></div>
+      <p className="sx-row">
+        {d.clinic.booking_enabled && <a className="sx-btn sx-btn-pri" href={bookingPath(code)}>Đặt lịch khám</a>}
+        <a className="sx-btn" href={clinicPath(code, 'bac-si')}>Tất cả người hành nghề</a>
+      </p>
+    </Section>
+  );
+}
+
+export function NewsDetail({ d, code, item }) {
+  return (
+    <Section title={item.title} lead={item.date ? dateVi(item.date) : undefined}>
+      <Crumbs code={code} d={d} page="tin" name={item.title} />
+      {item.image && <img className="sc-news-img sc-news-hero" src={mediaUrl(code, item.image.id)} alt={item.image.alt || ''} />}
+      <Md html={item.html} />
+      <p className="sx-muted sx-small sc-adcert">Nội dung quảng cáo đã được cơ quan y tế xác nhận. Số giấy xác nhận: {d.news.ad_cert_no || 'đang cập nhật'}.</p>
+      <p><a className="sx-btn" href={clinicPath(code, 'tin')}>Tất cả tin và ưu đãi</a></p>
     </Section>
   );
 }

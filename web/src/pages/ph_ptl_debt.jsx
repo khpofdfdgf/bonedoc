@@ -44,6 +44,8 @@ export default function PhPtlDebt() {
               { key: 'code', label: 'Đơn' }, { key: 'packed_at', label: 'Xuất kho', render: (o) => date(o.packed_at) },
               { key: 'total', label: 'Giá trị', num: true, render: (o) => money(o.total) },
               { key: 'inv', label: 'Hóa đơn điện tử', render: (o) => `${INV[o.invoice_status] || ''} ${o.invoice_no || ''}` },
+              // Tệp hóa đơn của chính đối tác (máy chủ trả 404 cho đơn của đối tác khác)
+              { key: 'file', label: 'Tệp', render: (o) => (o.has_file ? <a href={`/api/ph/portal/invoices/${encodeURIComponent(o.code)}/file`} download>Tải hóa đơn</a> : '') },
             ]} />
           </Card>
         )}

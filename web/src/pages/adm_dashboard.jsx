@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useApi, useInterval } from '../lib/hooks.js';
 import { useSession } from '../lib/session.js';
+import { go } from '../lib/router.js';
 import { downloadUrl } from '../lib/download.js';
 import { money, qs, today } from '../lib/format.js';
 import { PeriodForm, useFiltered } from './admin-reports/common.jsx';
@@ -61,10 +62,26 @@ function ByRegion({ rows }) {
   );
 }
 
+// Thẻ nhắc việc thiết lập: chỉ hiện cho chủ / quản trị khi còn việc chưa làm.
+function SetupCard() {
+  const { hasRole } = useSession();
+  const st = useApi(hasRole('admin') ? '/api/setup/summary' : null);
+  const n = st.data?.open ?? 0;
+  if (!n) return null;
+  return (
+    <Card title={`Còn ${n} việc thiết lập`} icon="circle-check" data-card="setup">
+      <p className="muted">Hoàn tất các việc đầu tiên để phòng khám dùng được đầy đủ: thông tin phòng khám, tài khoản, bảng giá, thuốc, sao lưu...</p>
+      <Button variant="pri" icon="external" data-open="adm_setup" onClick={() => go('adm_setup')}>Mở trang thiết lập</Button>
+    </Card>
+  );
+}
+
 function Overview() {
   const st = useApi('/api/adm/dashboard');
   useInterval(st.reload, 60000);
   return (
+    <>
+    <SetupCard />
     <Async state={st}>
       {(d) => {
         if (d.scope === 'system') {
@@ -105,6 +122,7 @@ function Overview() {
         );
       }}
     </Async>
+    </>
   );
 }
 

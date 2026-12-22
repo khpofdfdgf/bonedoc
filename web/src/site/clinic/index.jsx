@@ -1,13 +1,15 @@
-// Trang web công khai của một phòng khám: /pk/<MÃ>[/<trang>]. Trang: '' (giới thiệu), dich-vu, bac-si, lien-he.
+// Trang web công khai của một phòng khám: /pk/<MÃ>[/<trang>[/<slug>]]. Trang: '' (giới thiệu), dich-vu, bac-si, tin, lien-he;
+// trang con theo slug: dich-vu/<slug>, bac-si/<slug>, tin/<slug> (slug cũ đã được máy chủ chuyển hướng 301 trước khi vào đây).
 // Dữ liệu từ GET /api/public/site?clinic=MÃ (chỉ bản đã xuất bản; modules/site.js). Mỗi trang là một lần tải trang thật.
 import './clinic.css';
-import { Page, SiteHeader, SiteFooter, Loading, NotFound, useTitle } from '../common/Layout.jsx';
+import { Page, PageLoading, SiteHeader, SiteFooter, NotFound, useTitle } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
 import { bookingPath, clinicPath, GETAPP_PATH } from '../common/route.js';
-import { Home, Services, People, Contact, mediaUrl } from './views.jsx';
+import { Home, Services, People, Contact, NewsList, ServiceDetail, PersonDetail, NewsDetail, findSub, mediaUrl } from './views.jsx';
 
-const PAGES = { '': Home, 'dich-vu': Services, 'bac-si': People, 'lien-he': Contact };
-const TITLES = { '': '', 'dich-vu': 'Dịch vụ và bảng giá', 'bac-si': 'Người hành nghề', 'lien-he': 'Liên hệ và giờ làm việc' };
+const PAGES = { '': Home, 'dich-vu': Services, 'bac-si': People, tin: NewsList, 'lien-he': Contact };
+const SUBS = { 'dich-vu': ServiceDetail, 'bac-si': PersonDetail, tin: NewsDetail };
+const TITLES = { '': '', 'dich-vu': 'Dịch vụ và bảng giá', 'bac-si': 'Người hành nghề', tin: 'Tin và ưu đãi', 'lien-he': 'Liên hệ và giờ làm việc' };
 
 function NoSite({ code }) {
   useTitle(`Chưa có trang web - ${code}`);
@@ -26,17 +28,21 @@ export default function ClinicSite({ code, page, sub }) {
   const st = useJSON(`/api/public/site?clinic=${encodeURIComponent(code)}`);
   const d = st.data;
   const name = d?.clinic.name;
-  useTitle(d ? (TITLES[page] ? `${TITLES[page]} - ${name}` : name) : null);
-  if (st.loading) return <Page header={<SiteHeader brand="Đang tải…" href={clinicPath(code)} />} footer={null}><Loading /></Page>;
+  const item = d && sub ? findSub(d, page, sub) : null;
+  const itemName = item && (item.name || item.full_name || item.title);
+  useTitle(!d ? null : sub ? (item ? item.meta_title || `${itemName} - ${name}` : null) : d.seo?.[page]?.title || (TITLES[page] ? `${TITLES[page]} - ${name}` : name));
+  if (st.loading) return <PageLoading />;
   if ([401, 403, 404].includes(st.error?.status)) return <NoSite code={code} />;   // 401/403: mã phòng khám không có hoặc đang tạm khóa
   if (st.error) return <Page header={<SiteHeader brand={`Phòng khám ${code}`} href={clinicPath(code)} />} footer={<SiteFooter />}><div className="sx-wrap"><div className="sx-alert" role="alert"><p>{st.error.message}</p><button type="button" className="sx-btn" onClick={st.reload}>Thử lại</button></div></div></Page>;
-  const View = !sub && PAGES[page];
-  if (!View) return <NotFound title="Không tìm thấy trang" />;
+  const View = sub ? item && SUBS[page] : PAGES[page];
+  const exists = page === 'tin' ? !!d.news : true;
+  if (!View || !exists) return <NotFound title="Không tìm thấy trang" />;
 
   const c = d.clinic;
   const nav = [{ key: '', href: clinicPath(code), label: 'Trang chủ' }];
   if (d.services.length) nav.push({ key: 'dich-vu', href: clinicPath(code, 'dich-vu'), label: 'Dịch vụ và giá' });
   if (d.people.length) nav.push({ key: 'bac-si', href: clinicPath(code, 'bac-si'), label: 'Người hành nghề' });
+  if (d.news) nav.push({ key: 'tin', href: clinicPath(code, 'tin'), label: 'Tin và ưu đãi' });
   if (d.branches.length) nav.push({ key: 'lien-he', href: clinicPath(code, 'lien-he'), label: 'Liên hệ' });
   return (
     <Page
@@ -54,7 +60,7 @@ export default function ClinicSite({ code, page, sub }) {
         </SiteFooter>
       )}
     >
-      <View d={d} code={code} />
+      <View d={d} code={code} item={item} />
     </Page>
   );
 }

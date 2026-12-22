@@ -14,6 +14,11 @@ const ENCRYPTED = [
   { table: 'patient_merges', cols: ['snapshot'] },   // bản chụp hồ sơ trước khi gộp (có SĐT, dị ứng)
   { table: 'patient_photos', cols: ['data_url'] },   // ảnh chân dung bệnh nhân
   { table: 'hr_attachments', cols: ['data'] },       // giấy tờ nhân viên (CCCD, bằng cấp, giấy khám sức khỏe)
+  // hồ sơ nhân viên (Đợt 9): SĐT, email, địa chỉ, tài khoản ngân hàng, liên hệ khẩn cấp, số BHXH, mã số thuế; băm để tìm / kiểm trùng
+  { table: 'hr_employees', cols: ['phone', 'email', 'address', 'bank_account', 'emergency_contact', 'si_no', 'tax_code'],
+    hash: { phone: 'phone_hash', email: { col: 'email_hash', fn: 'em_hash' }, tax_code: { col: 'tax_code_hash', fn: 'bl_hash' } } },
+  { table: 'hr_employee_history', cols: ['old_value', 'new_value'] },   // lịch sử sửa hồ sơ (giá trị cũ / mới có thể là dữ liệu trên)
+  { table: 'hr_profile_changes', cols: ['old_value', 'new_value'] },    // yêu cầu sửa hồ sơ chờ duyệt
   // khóa bí mật 2FA; SĐT và email đăng nhập (bản mã + băm để tìm: phone_hash = ph_hash(SĐT), email_hash = em_hash(email chữ thường))
   { table: 'users', cols: ['totp_secret', 'phone_enc', 'email'], hash: { phone_enc: 'phone_hash', email: { col: 'email_hash', fn: 'em_hash' } } },
   { table: 'deliveries', cols: ['recipient_phone', 'address'], hash: { recipient_phone: 'recipient_phone_hash' } },
@@ -40,6 +45,7 @@ function openDb(file, opts = {}) {
   db.function('enc_field', (v) => Cx.encField(v));
   db.function('ph_hash', (v) => Cx.phoneHash(v));
   db.function('em_hash', (v) => Cx.emailHash(v));
+  db.function('bl_hash', (v) => (v == null || v === '' ? null : Cx.blindHash(Cx.decField(v))));   // băm có khóa của chuỗi (vd. mã số thuế) để kiểm trùng khi cột đã mã hóa
   const h = {
     raw: db,
     crypto: Cx,

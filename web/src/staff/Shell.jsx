@@ -16,6 +16,7 @@ import { AskHost, Empty, Item, Sheet, Spinner, ask } from './ui.js';
 import { appsFor, appOfScreen } from './apps.js';
 import OutboxBanner from '../ui/OutboxBanner.jsx';
 import { bind as bindOutbox, clearMine, useOutbox } from '../lib/outbox.js';
+import { clearAll as clearImgQueue, countAll as countImgQueue } from './cd/upq.js';
 import { syncPushOwner, pauseBeforeLogout } from './pushOwner.js';
 
 const mods = new Map();
@@ -58,15 +59,19 @@ export default function Shell({ me, reload, onLogout }) {
   const box = useOutbox();
   const pendingRef = useRef(0);
   pendingRef.current = box.pending;
+  const imgq = me.user.kind === 'partner' && me.user.partner_type === 'imaging';   // hàng chờ ảnh CĐHA (cd/upq.js) chỉ có ở đối tác CĐHA
   const logout = useCallback(async () => {
     const n = pendingRef.current;
-    if (n) {
-      if (!(await ask(`Còn ${n} việc chưa gửi. Đăng xuất sẽ xóa chúng.`, { title: 'Còn việc chưa gửi', ok: 'Đăng xuất', cancel: 'Ở lại' }))) return;
-      await clearMine();   // nháp y khoa không nằm lại trên máy dùng chung
+    const files = imgq ? await countImgQueue().catch(() => 0) : 0;
+    if (n || files) {
+      const what = [n ? `${n} việc` : '', files ? `${files} tệp ảnh` : ''].filter(Boolean).join(' và ');
+      if (!(await ask(`Còn ${what} chưa gửi. Đăng xuất sẽ xóa chúng.`, { title: 'Còn việc chưa gửi', ok: 'Đăng xuất', cancel: 'Ở lại' }))) return;
+      if (n) await clearMine();   // nháp y khoa không nằm lại trên máy dùng chung
     }
+    if (imgq) await clearImgQueue().catch(() => {});   // ảnh chờ gửi (đã mã hóa) cũng không nằm lại trên máy dùng chung
     await pauseBeforeLogout();   // máy dùng chung: người đã đăng xuất không còn nhận tin đẩy trên máy này
     onLogout();
-  }, [onLogout]);
+  }, [onLogout, imgq]);
   // Thông báo đẩy theo đúng người đang đăng nhập (xem pushOwner.js).
   useEffect(() => { syncPushOwner(me).catch(() => {}); }, [me.user.id, clinicCode]);   // eslint-disable-line react-hooks/exhaustive-deps
   const setApp = useCallback((k) => { const a = apps.find((x) => x.key === k); if (!a) return; setStored(k); setPick(false); go(a.tabs[0].key); }, [apps, setStored]);
@@ -86,6 +91,7 @@ export default function Shell({ me, reload, onLogout }) {
             <span><b>{app ? app.label : 'Nhân viên'}</b> · {me.tenant?.code || ''} · {me.user.full_name}</span>
             <Icon name="chevron-down" size={16} />
           </button>
+          <a className="st-help" href={`/api/platform/public/guide/go${app ? '?app=' + encodeURIComponent('m:' + app.key) : ''}`} target="_blank" rel="noopener" aria-label="Hướng dẫn" title="Hướng dẫn"><b aria-hidden="true">?</b></a>
           <OutboxBanner />
           <main className="pa-main" data-screen={key}>
             {missing ? <Empty icon="info" title="Chưa có màn hình này" text={`Màn hình "${key}" đang được xây dựng.`} />

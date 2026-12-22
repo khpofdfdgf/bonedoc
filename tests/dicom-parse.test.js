@@ -231,7 +231,7 @@ test('DV: JPEG baseline đóng gói (giải bằng trình duyệt); JPEG 2000 b�
   assert.equal(d.ok, true); assert.equal(d.kind, 'bitmap'); assert.equal(d.frames.length, 2);
   if (typeof createImageBitmap !== 'function') await assert.rejects(d.frames[0], /trình duyệt/i);   // Node không có createImageBitmap
   const j = P.decodeFrames(ab(build({ ts: TSX.J2K, rows: 4, cols: 4, bits: 16, encapsulated: [Buffer.alloc(32)] })));
-  assert.equal(j.ok, false); assert.match(j.error, /JPEG 2000/); assert.match(j.error, /chưa xem được trên trình duyệt/); assert.match(j.error, /phần mềm DICOM/);
+  assert.equal(j.ok, false); assert.match(j.error, /JPEG 2000/); assert.match(j.error, /chưa xem được trên trình duyệt/); assert.match(j.error, /phần mềm chuyên dụng/);
   const h = P.readDicomHeader(ab(build({ ts: TSX.J2K, rows: 4, cols: 4, bits: 16, encapsulated: [Buffer.alloc(32)] })));
   assert.equal(h.ok, true); assert.equal(h.tags.rows, 4);   // đọc thẻ vẫn được dù không giải được ảnh
 });

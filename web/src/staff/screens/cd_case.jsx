@@ -74,7 +74,7 @@ function Body({ o, reload }) {
               {o.status !== 'in_progress' ? <Btn icon="camera" busy={beginning} onClick={onBegin} data-cd="begin">Bắt đầu chụp</Btn> : null}
             </div>
             {o.status === 'in_progress'
-              ? <Upload orderId={o.id} onChange={reload} />
+              ? <Upload orderId={o.id} orderCode={o.code} onChange={reload} />
               : <p className="pa-muted cd-small">Bấm "Bắt đầu chụp" khi người bệnh đã đúng chỗ để tải ảnh lên.</p>}
           </div>
         </Section>

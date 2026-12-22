@@ -117,6 +117,26 @@ Chưa cấu hình thì mô phỏng (không gửi thật). Muốn gửi thật: c
 - Người bệnh tự ngừng nhận tin khuyến mãi ở Tài khoản > Tin khuyến mãi; bật lại tại phòng khám.
 - Thiết kế: `docs/WAVE8_BRIEF.md`; mô-đun: `docs/modules/patient.md`, `docs/modules/email.md`; rà soát bảo mật `docs/wave8/REVIEW.md`.
 
+## Trang SEO, hướng dẫn sử dụng, cấu hình (Đợt 9)
+
+| Phần | Ở đâu | Ghi chú |
+|---|---|---|
+| Trang phần mềm | `/phan-mem/tinh-nang[/<nhóm>]`, `/phan-mem/giai-phap/<loại>`, `/phan-mem/hoi-dap`, `/phan-mem/bai-viet[/<bài>]` | Bài viết soạn ở `/platform` mục "Bài viết" (3 bài mẫu: xóa trước khi chạy thật) |
+| Trang phòng khám | `/pk/<MÃ>/dich-vu/<dịch vụ>`, `/bac-si/<người>`, `/tin[/<tin>]` | Tab "SEO và tìm kiếm" trong trình soạn; slug cũ chuyển 301 |
+| Hướng dẫn sử dụng | `/huong-dan[/<nhóm>[/<bài>]]` | Bài Markdown ở `docs/guide/` (định dạng: `docs/guide/README.md`); nút "?" ở mọi app mở đúng bài |
+| Khảo sát | `/khao-sat/<MÃ>/<mã phiếu>` | Dùng một lần, hết hạn 14 ngày, không cho máy tìm kiếm |
+| Thiết lập phòng khám | menu "Thiết lập phòng khám" (`adm_setup`) | 19 việc có trạng thái; thẻ "Còn N việc thiết lập" trên Tổng quan |
+| Cấu hình hệ thống | `/platform` mục "Cấu hình hệ thống" | Đạt / Thiếu / Cảnh báo cho từng biến và dịch vụ; sửa thông tin công ty ngay trên trang |
+| Sao lưu tự động | trang Sao lưu (chỉ chủ) | Mỗi giờ hoặc mỗi ngày, giữ N bản; lỗi hoặc quá hạn thì cảnh báo, email, thông báo đẩy |
+| PDF | Hợp đồng LĐ, phiếu lương (sau khi chốt kỳ) | `core/pdf.js` tự viết, phông Be Vietnam Pro (OFL) ở `assets/fonts/` |
+
+- Máy chủ trả sẵn nội dung chính của trang công khai (máy tìm kiếm và người tắt JavaScript đọc được), JSON-LD, sitemap có `lastmod`.
+- Bộ chạy định kỳ trong máy chủ (`platform/modules/sched.js`) mỗi 5 phút: sao lưu tự động, gửi báo cáo theo lịch. `SCHED_OFF=1` tắt.
+- Triển khai: `deploy/` (`.env.example`, Caddy, nginx, systemd, dịch vụ Windows, chép bản sao lưu ra ngoài máy) và `docs/VAN_HANH.md`.
+- Bác sĩ đọc phim của đối tác CĐHA chỉ ký được ca thuộc phạm vi hành nghề đã khai (trang Người dùng, nút "Phạm vi đọc phim").
+- Máy chủ không khởi động nếu khóa chủ không khớp dữ liệu (không tự tạo khóa mới đè lên).
+- Thiết kế: `docs/WAVE9_BRIEF.md`; mô-đun: `docs/modules/guide.md`, `docs/modules/blog.md`, `docs/modules/pdf.md`, `docs/modules/site.md`, `docs/modules/marketing.md`.
+
 ## Giao diện React (`web/`)
 
 PowerShell chặn `npm.ps1`, nên gõ `npm.cmd` thay cho `npm`.
@@ -187,6 +207,12 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | Zalo OA chatbot | `modules/zalobot.js` | `docs/modules/zalobot.md` |
 | Thông báo đẩy (Web Push, nguồn tin theo vai trò) | `modules/push.js`, `modules/push/`, `platform/modules/patient_push.js` | `docs/modules/push.md` |
 | App điện thoại: điều dưỡng, dược sĩ (mã vạch thuốc), quản lý (việc chờ duyệt) | `modules/m_dd.js`, `modules/m_ds.js`, `modules/m_ql.js` | `docs/modules/m_ds.md`, `docs/modules/m_ql.md` |
+| Thiết lập phòng khám, cài đặt có kiểu | `modules/setup.js`, `modules/setup/` | `docs/guide/quan-tri/thiet-lap-phong-kham.md` |
+| Hướng dẫn sử dụng `/huong-dan` | `platform/modules/guide.js`, `platform/modules/guide/` | `docs/modules/guide.md` |
+| Bài viết, trang phần mềm | `platform/modules/blog.js`, `platform/modules/marketing/` | `docs/modules/blog.md`, `docs/modules/marketing.md` |
+| Cấu hình hệ thống, thông tin công ty | `platform/modules/readiness.js` | `docs/guide/van-hanh/cau-hinh-he-thong.md` |
+| Bộ chạy định kỳ | `platform/modules/sched.js` | `docs/modules/admin.md` |
+| PDF tiếng Việt | `core/pdf.js` | `docs/modules/pdf.md` |
 
 ## Biến môi trường khi chạy thật
 
@@ -223,6 +249,9 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `EMAIL_DAILY_MAX`, `EMAIL_OTP_DAILY_MAX`, `EMAIL_TENANT_DAILY_MAX`, `EMAIL_ADDR_10MIN_MAX`, `EMAIL_ADDR_DAY_MAX` | Giới hạn gửi (mặc định 2000 / ngày, 1000 mã / ngày, 500 / phòng khám / ngày, 5 / địa chỉ / 10 phút, 20 / địa chỉ / ngày) |
 | `DEV_OTP=1` | CHỈ máy thử / demo: trả mã OTP mô phỏng trong phản hồi để đăng nhập thử. Luôn bị bỏ qua khi chạy thật |
 | `TRIAL_REQUIRE_OTP=1` | Bắt buộc mã SMS khi đăng ký dùng thử cả khi SMS đang mô phỏng (mặc định chỉ bắt buộc khi có nhà cung cấp thật) |
+| `SCHED_OFF=1` | Tắt bộ chạy định kỳ (sao lưu tự động, báo cáo theo lịch). Chỉ dùng khi kiểm thử |
+
+Danh sách đầy đủ có giải thích: `deploy/.env.example`. Kiểm nhanh khi chạy: `/platform` mục "Cấu hình hệ thống".
 
 Bắt buộc đặt máy chủ sau HTTPS (nginx, Caddy, IIS...). Không mở cổng Node trực tiếp ra Internet.
 

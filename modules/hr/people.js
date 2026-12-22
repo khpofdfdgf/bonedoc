@@ -325,7 +325,7 @@ module.exports = {
       if (p.status !== 'pending') fail(409, 'Yêu cầu đã được xử lý');
       if (e.user_id === q.user.id) fail(403, 'Không tự duyệt thay đổi hồ sơ của chính mình');
       const ok = q.body.approve !== false;
-      if (ok && p.field === 'tax_code' && p.new_value && db.get('SELECT 1 FROM hr_employees WHERE tax_code = ? AND id <> ?', p.new_value, e.id)) fail(409, 'Mã số thuế đã tồn tại');
+      if (ok && p.field === 'tax_code' && p.new_value && db.get('SELECT 1 FROM hr_employees WHERE tax_code_hash = bl_hash(?) AND id <> ?', p.new_value, e.id)) fail(409, 'Mã số thuế đã tồn tại');
       db.tx(() => {
         db.run('UPDATE hr_profile_changes SET status = ?, decided_by = ?, decided_at = CURRENT_TIMESTAMP, note = ? WHERE id = ?', ok ? 'approved' : 'rejected', q.user.id, q.body.note || null, p.id);
         if (ok) { db.run(`UPDATE hr_employees SET ${p.field} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, p.new_value, e.id);

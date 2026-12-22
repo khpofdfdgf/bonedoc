@@ -14,7 +14,10 @@ const CONFIG_KEYS = {
   kcb_code: 'Mã cơ sở KCB (BHYT)', timezone: 'Múi giờ', currency: 'Tiền tệ', rounding: 'Quy tắc làm tròn',
   lock_period_days: 'Số ngày khóa sổ', print_header: 'Đầu trang mẫu in', print_footer: 'Chân trang mẫu in',
   alert_email: 'Email nhận cảnh báo sao lưu', alert_zalo_phone: 'SĐT Zalo nhận cảnh báo', backup_rpo_hours: 'Mục tiêu RPO (giờ)', backup_rto_hours: 'Mục tiêu RTO (giờ)', expiry_warn_days: 'Cảnh báo lô thuốc sắp hết hạn (ngày)',
+  // Đợt 9 (nhóm CH): khóa thêm, giữ nguyên các khóa cũ ở trên. Kiểu và giới hạn từng khóa: modules/setup/config-schema.js
+  clinic_website: 'Trang web phòng khám', clinic_open_time: 'Giờ mở cửa', clinic_close_time: 'Giờ đóng cửa',
 };
+const CONFIG_SCHEMA = require('./setup/config-schema');
 const DSR_TYPES = { view: 'Xem dữ liệu', export: 'Sao chép/xuất dữ liệu', rectify: 'Chỉnh sửa', withdraw_consent: 'Rút đồng ý tiếp thị', delete: 'Xóa dữ liệu' };
 const RECTIFY_FIELDS = ['full_name', 'dob', 'gender', 'phone', 'email', 'address', 'ethnicity', 'nationality', 'occupation',
   'guardian_name', 'guardian_phone', 'guardian_relation'];
@@ -335,15 +338,23 @@ module.exports = {
     // ================= Cấu hình =================
     r.get('/api/adm/config', ['admin', 'manager'], () => {
       const rows = Object.fromEntries(db.all('SELECT key, value FROM adm_config').map(x => [x.key, x.value]));
-      return { keys: CONFIG_KEYS, values: rows };
+      return { keys: CONFIG_KEYS, values: rows, fields: CONFIG_SCHEMA.describe(CONFIG_KEYS) };
     });
     r.put('/api/adm/config', ['owner'], (q) => {
-      const before = {}, after = {};
+      // Kiểm TẤT CẢ trước, rồi mới ghi (một ô sai thì không ghi ô nào). Ô không đổi so với giá trị đang lưu thì không kiểm lại (giữ giá trị cũ).
+      const stored = Object.fromEntries(db.all('SELECT key, value FROM adm_config').map(x => [x.key, x.value]));
+      const next = {};
       for (const [k, v] of Object.entries(q.body)) {
-        if (!CONFIG_KEYS[k]) fail(400, `Khóa cấu hình không hợp lệ: ${k}`);
-        const s = v == null ? '' : String(v);
-        if (s.length > 500) fail(400, `Giá trị quá dài: ${k}`);
-        before[k] = db.get('SELECT value FROM adm_config WHERE key = ?', k)?.value ?? null; after[k] = s;
+        if (!CONFIG_KEYS[k]) fail(400, `Khóa cấu hình không hợp lệ: ${k}`, { field: k });
+        const raw = v == null ? '' : v;
+        if (String(raw) === (stored[k] ?? '')) { next[k] = stored[k] ?? ''; continue; }
+        try { next[k] = CONFIG_SCHEMA.validate(k, raw, CONFIG_KEYS[k]); } catch (e) { if (e.isConfigError) fail(400, e.message, { field: k }); throw e; }
+      }
+      const cc = CONFIG_SCHEMA.crossCheck((k) => (k in next ? next[k] : stored[k] ?? ''));
+      if (cc && cc.field in next) fail(400, cc.message, { field: cc.field });
+      const before = {}, after = {};
+      for (const [k, s] of Object.entries(next)) {
+        before[k] = stored[k] ?? null; after[k] = s;
         db.run(`INSERT INTO adm_config(key, value, updated_by, updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`, k, s, q.user.id);
       }
@@ -718,7 +729,7 @@ module.exports = {
         .sort((a, b) => b.filename.localeCompare(a.filename));
     });
 
-    X = ext.routes(r, ctx, { MGR, CONFIG_KEYS, backupDir, backupKey, BACKUP_MAGIC, sha256File });
+    X = ext.routes(r, ctx, { MGR, CONFIG_KEYS, CONFIG_SCHEMA, backupDir, backupKey, BACKUP_MAGIC, sha256File });
     const H2 = { MGR, alert: X.alert };
     reports.routes(r, ctx, H2);
     integrations.routes(r, ctx, H2);

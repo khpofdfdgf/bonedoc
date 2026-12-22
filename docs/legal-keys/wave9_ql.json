@@ -1,0 +1,10 @@
+{
+  "_note": "Khóa chờ luật sư xác nhận cho nhóm QL (Đợt 9). Mã dùng giá trị mặc định ghi dưới đây; chưa tự khẳng định tính hợp pháp.",
+  "keys": [
+    { "path": "survey.token_days", "default": 14, "used_in": "modules/crm/ext.js SURVEY_TOKEN_DAYS", "meaning": "Số ngày phiếu khảo sát công khai còn dùng được; cần xác nhận thời hạn lưu liên kết hợp lý" },
+    { "path": "survey.free_text_sensitive", "default": true, "used_in": "modules/crm/ext.js saveSurvey", "meaning": "Câu trả lời tự do có thể chứa dữ liệu sức khỏe nên mã hóa khi lưu; cần xác nhận cách phân loại và thời hạn lưu theo Luật 91/2025/QH15, NĐ 356/2025/NĐ-CP" },
+    { "path": "survey.invite_consent", "default": "care_message", "used_in": "modules/crm/ext.js queueSurvey", "meaning": "Mời khảo sát được coi là tin chăm sóc (không cần đồng ý tiếp thị, vẫn tôn trọng từ chối / DNC); cần luật sư xác nhận không bị coi là quảng cáo" },
+    { "path": "reports.file_keep_days", "default": 30, "used_in": "modules/admin/reports.js FILE_KEEP_DAYS", "meaning": "Số ngày lưu tệp báo cáo tạo sẵn trong phần mềm (QL-20 / KT-28)" },
+    { "path": "backup.auto_keep_default", "default": 7, "used_in": "modules/admin/ext.js adm_backup_schedule.keep_n", "meaning": "Số bản sao lưu tự động giữ lại mặc định; thời hạn lưu bản sao lưu chứa dữ liệu bệnh án cần đối chiếu quy định lưu trữ hồ sơ" }
+  ]
+}

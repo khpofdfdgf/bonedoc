@@ -8,6 +8,9 @@ import s from './imaging.module.css';
 
 const PART = 1048576, PART_PAR = 4, FILE_PAR = 5;
 const JUNK = /(^|\/)(dicomdir|\.ds_store|thumbs\.db)$|\.(txt|xml|html?|exe|dll|ini|log|json|csv|zip|jar|js|css|db)$/i;
+// Ảnh HEIC (iPhone) chưa nhận: báo ngay trên máy, cùng lời với app /m (staff/cd/lib.js). Máy chủ cũng chặn.
+const HEIC = /\.(heic|heif)$/i;
+const HEIC_MSG = 'Ảnh HEIC chưa nhận. Trên iPhone: Cài đặt > Camera > Định dạng > Tương thích nhất, hoặc chọn ảnh JPEG';
 
 const makeSem = (n) => {
   let active = 0; const waiting = [];
@@ -78,6 +81,7 @@ export default function Uploader({ orderId, onChange, disabled }) {
       const it = { key: `${Date.now()}-${items.current.length}-${Math.random()}`, file: f, name: f.name, path, size: f.size, kind: kindOf(f.name), status: 'queued', done: 0, error: null };
       if (!f.size) Object.assign(it, { status: 'skipped', error: 'Tệp rỗng' });
       else if (JUNK.test(path)) Object.assign(it, { status: 'skipped', error: 'Không phải tệp ảnh, đã bỏ qua' });
+      else if (HEIC.test(f.name) || /^image\/hei[cf]/i.test(f.type || '')) Object.assign(it, { status: 'skipped', error: HEIC_MSG });
       else if (it.kind === 'dicom' && (await f.slice(128, 132).text()) !== 'DICM') Object.assign(it, { status: 'skipped', error: 'Không phải tệp DICOM (thiếu chữ ký DICM), đã bỏ qua' });
       items.current.push(it); fresh.push(it);
     }

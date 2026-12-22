@@ -203,8 +203,12 @@ module.exports = async ({ B, step, shot, login, sleep }) => {
     const href = must(await B.ev("(document.querySelector('[data-page=hr_payroll] a[href*=\"/print\"]') || {}).getAttribute('href')"), 'không có liên kết phiếu');
     const r = await B.ev(`fetch(${q(href)}, { headers: { 'X-Requested-With': 'clinic' } }).then(r => r.status)`);
     must(r === 200, 'in phiếu trả ' + r);
+    // Đợt 9: tải PDF phiếu lương của chính mình (kỳ đã chốt)
+    const pdfHref = must(await B.ev("(document.querySelector('[data-page=hr_payroll] a[href*=\"/pdf\"]') || {}).getAttribute('href')"), 'không có liên kết tải PDF');
+    const pdf = await B.ev(`fetch(${q(pdfHref)}, { headers: { 'X-Requested-With': 'clinic' } }).then(async r => ({ s: r.status, t: r.headers.get('content-type'), h: String.fromCharCode(...new Uint8Array(await r.arrayBuffer()).slice(0, 5)) }))`);
+    must(pdf.s === 200 && /application\/pdf/.test(pdf.t) && pdf.h === '%PDF-', 'tải PDF phiếu lương: ' + JSON.stringify(pdf));
     await shot('nhan-vien-phieu-luong');
-    return 'in phiếu ' + href + ' -> 200';
+    return 'in phiếu ' + href + ' -> 200; PDF ' + pdfHref + ' -> ' + pdf.t;
   });
   // ---- KPI ----
   await login('nhansu_kv1');

@@ -41,6 +41,12 @@ export default function Me({ me }) {
           </div>
         </Section>
       )}
+      {me.user.kind !== 'partner' && (<Section title="Nhân sự">
+        <div className="pa-list">
+          <Item icon="timer" title="Chấm công" sub="Quét mã QR tại quầy, xem công gần đây" href="#me_attendance" />
+          <Item icon="receipt" title="Phiếu lương, hợp đồng" sub="Tải PDF của chính mình" href="#me_payslips" />
+        </div>
+      </Section>)}
       <Section title="Trên máy này">
         <div className="pa-list">
           <Toggle label="Thông báo đẩy" sub={push === 'unsupported' ? 'Trình duyệt chưa hỗ trợ (iPhone: cài app vào màn hình chính trước)' : push === 'denied' ? 'Đã bị chặn trong cài đặt trình duyệt' : 'Kết quả nguy kịch, việc mới cần làm'}

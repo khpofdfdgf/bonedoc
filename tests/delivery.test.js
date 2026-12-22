@@ -18,6 +18,8 @@ const mk = (o = {}) => t.db.run(`INSERT INTO deliveries(code, branch_id, source_
 const deliverBody = (otp, extra = {}) => ({ photo: JPEG(), signature: PNG, recipient_name: 'Nguyễn Thị B', relation: 'Vợ/chồng', otp, notice_ack: true, lat: 10.77, lng: 106.7, ...extra });
 const failBody = (extra = {}) => ({ reason: 'absent', photo: JPEG(), note: 'Không có người', ...extra });
 const status = (id) => t.db.get('SELECT status FROM deliveries WHERE id = ?', id).status;
+// Bệnh án của lượt khám đã ký (chữ ký nội bộ) thì đơn thuốc của lượt đó được coi là đã ký (GT-24).
+const signVisit = (visit, pat) => { const e = t.db.run("INSERT INTO clinical_encounters(visit_id, patient_id, status, signed_at) VALUES (?,?,'signed','2026-01-01T00:00:00')", visit, pat).id; t.db.run("INSERT INTO clinical_signatures(encounter_id, signed_by, hash) VALUES (?,1,'x')", e); return e; };
 let dispatcher, manager, ship1, ship2;
 
 before(async () => {
@@ -283,6 +285,7 @@ test('phạm vi khu vực: điều phối và người giao', async () => {
 test('quy tắc pháp lý: thuốc kiểm soát đặc biệt, đơn hết hạn, bảo quản lạnh, niêm phong', async () => {
   const pat = t.db.run("INSERT INTO patients(code, full_name) VALUES ('BNGT1', 'Bệnh nhân giao thuốc')").id;
   const visit = t.db.run("INSERT INTO visits(code, patient_id) VALUES ('LKGT1', ?)", pat).id;
+  signVisit(visit, pat);
   const drug = (code, cls) => t.db.run('INSERT INTO drugs(code, name, active_ingredient, unit, control_class) VALUES (?,?,?,?,?)', code, 'Thuốc ' + code, 'hoạt chất', 'viên', cls).id;
   const rx = (code, issued, type = 'normal', st = 'dispensed') => t.db.run('INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, rx_type, issued_at, status) VALUES (?,?,?,?,?,?,?)', code, visit, pat, 1, type, issued, st).id;
   const item = (p, d) => t.db.run('INSERT INTO prescription_items(prescription_id, drug_id, quantity, unit) VALUES (?,?,1,?)', p, d, 'viên');
@@ -320,7 +323,7 @@ test('quy tắc pháp lý: thuốc kiểm soát đặc biệt, đơn hết hạn
   assert.ok(!('items' in mineView) && mineView.delivery.has_seal === 1 && !('seal_code' in mineView.delivery));   // người giao không thấy tên thuốc, mã niêm phong
   assert.equal((await ship1.post(`/api/delivery/${dC}/pickup`, { seal_code: 'SAI', cold_ack: true })).data.field, 'seal_code');
   assert.equal((await ship1.post(`/api/delivery/${dC}/pickup`, { seal_code: 'seal-77' })).data.field, 'cold_ack');
-  assert.equal((await ship1.post(`/api/delivery/${dC}/pickup`, { seal_code: 'seal-77', cold_ack: true })).status, 200);
+  assert.equal((await ship1.post(`/api/delivery/${dC}/pickup`, { seal_code: 'seal-77', cold_ack: true, temp_c: 5 })).status, 200);
   // thuốc KSĐB phát hiện qua dịch vụ dược cho nguồn không phải đơn thuốc
   svc().pharmacy = { deliveryControlClasses: () => ['psychotropic'] };
   assert.equal((await dispatcher.post(`/api/delivery/${mk({ source_type: 'retail' })}/assign`, { user_id: ship1.userId })).status, 409);

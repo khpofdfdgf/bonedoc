@@ -1,15 +1,18 @@
 // Khung chung của trang web phần mềm: đầu trang, chân trang có thông tin đơn vị (API công khai /company).
 import { Page, SiteHeader, SiteFooter, useTitle } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
-import { softwarePath, GETAPP_PATH, clinicPath } from '../common/route.js';
+import { softwarePath, guidePath, GETAPP_PATH, clinicPath } from '../common/route.js';
 import './software.css';
 
 export const BRAND = 'Bonedoc';
 export const SAMPLE_CLINIC = clinicPath('PK001');
 const NAV = [
   { key: '', href: softwarePath(), label: 'Giới thiệu' },
+  { key: 'tinh-nang', href: softwarePath('tinh-nang'), label: 'Tính năng' },
+  { key: 'giai-phap', href: softwarePath('giai-phap'), label: 'Giải pháp' },
   { key: 'bang-gia', href: softwarePath('bang-gia'), label: 'Bảng giá' },
-  { key: 'bao-mat', href: softwarePath('bao-mat'), label: 'Bảo mật dữ liệu' },
+  { key: 'bai-viet', href: softwarePath('bai-viet'), label: 'Bài viết' },
+  { key: 'huong-dan', href: guidePath(), label: 'Hướng dẫn' },
 ];
 
 function Company() {
@@ -37,6 +40,7 @@ export function Frame({ current, title, children }) {
       header={<SiteHeader brand={BRAND} href={softwarePath()} nav={NAV} current={current} cta={{ href: softwarePath('dung-thu'), label: 'Dùng thử' }} />}
       footer={(
         <SiteFooter links={[
+          { href: softwarePath('hoi-dap'), label: 'Hỏi đáp' }, { href: guidePath(), label: 'Hướng dẫn sử dụng' },
           { href: softwarePath('dieu-khoan'), label: 'Điều khoản sử dụng' }, { href: softwarePath('bao-mat'), label: 'Chính sách dữ liệu cá nhân' },
           { href: GETAPP_PATH, label: 'Tải app người bệnh' }, { href: SAMPLE_CLINIC, label: 'Xem trang phòng khám mẫu' },
         ]}><Company /></SiteFooter>

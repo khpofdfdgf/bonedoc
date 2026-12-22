@@ -33,12 +33,17 @@ function migrate(db) {
   CREATE TABLE IF NOT EXISTS adm_alerts(
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'high', message TEXT NOT NULL, channels TEXT, delivery TEXT,
     dedupe_key TEXT UNIQUE, created_at TEXT DEFAULT CURRENT_TIMESTAMP, acked_at TEXT, acked_by INTEGER);
+  -- Lịch sao lưu tự động (QL-24, Đợt 9): một dòng; mặc định TẮT (dòng chưa có = tắt).
+  CREATE TABLE IF NOT EXISTS adm_backup_schedule(
+    id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'daily', hour INTEGER NOT NULL DEFAULT 2, keep_n INTEGER NOT NULL DEFAULT 7,
+    updated_by INTEGER, updated_at TEXT, last_key TEXT, last_run_at TEXT, last_ok_at TEXT, last_error TEXT);
   `);
+  if (!db.all('PRAGMA table_info(adm_backups)').some(c => c.name === 'auto')) db.exec('ALTER TABLE adm_backups ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');   // 1 = sao lưu theo lịch (được xóa khi quá số bản giữ)
 }
 
 function routes(r, ctx, H) {
   const { db, fail } = ctx;
-  const { MGR, CONFIG_KEYS, backupDir, backupKey, BACKUP_MAGIC, sha256File } = H;
+  const { MGR, CONFIG_KEYS, CONFIG_SCHEMA, backupDir, backupKey, BACKUP_MAGIC, sha256File } = H;
   const cfgNum = (k, d) => Number(db.get('SELECT value FROM adm_config WHERE key = ?', k)?.value) || d;
 
   // ================= Cảnh báo cho quản trị (mock email/Zalo; cần đăng ký nhà cung cấp thật) =================
@@ -62,7 +67,7 @@ function routes(r, ctx, H) {
     const q = quarterOf(), drill = db.get('SELECT * FROM adm_restore_drills WHERE quarter = ? AND ok = 1 ORDER BY id DESC LIMIT 1', q);
     return { rpo_target_hours: rpo, rto_target_hours: rto, last_backup_at: last?.created_at ?? null, last_backup_age_hours: ageH, rpo_ok: ageH !== null && ageH <= rpo,
       quarter: q, drill_done: !!drill, last_drill: db.get('SELECT * FROM adm_restore_drills ORDER BY id DESC LIMIT 1') ?? null, open_alerts: db.get('SELECT COUNT(*) AS n FROM adm_alerts WHERE acked_at IS NULL').n,
-      note: 'RPO ≤ 1 giờ cần lịch sao lưu tự động hằng giờ (cron/Task Scheduler gọi POST /api/adm/backups/check hoặc /api/adm/backups) và bản sao ngoài site; chưa có PITR.' };
+      note: 'RPO ≤ 1 giờ cần bật lịch sao lưu mỗi giờ (mục Lịch sao lưu tự động) và bản sao ngoài site; chưa có PITR.' };
   });
   // Gọi theo lịch (mỗi giờ): quá hạn RPO thì tạo cảnh báo (mỗi giờ một lần), quá quý chưa diễn tập thì cảnh báo.
   r.post('/api/adm/backups/check', ['owner'], (q) => {
@@ -112,6 +117,115 @@ function routes(r, ctx, H) {
   });
   r.get('/api/adm/backups/drills', ['owner'], () => db.all('SELECT * FROM adm_restore_drills ORDER BY id DESC LIMIT 100'));
 
+  // ================= Sao lưu theo lịch (QL-24, Đợt 9) =================
+  // Phòng khám chỉ được mở khi có yêu cầu, nên nền tảng gọi ctx.services.backup.runDue() định kỳ (platform/modules/sched.js).
+  // Mặc định TẮT (kể cả dữ liệu cũ). Mỗi giờ / mỗi ngày lúc giờ chọn; giữ N bản tự động gần nhất (bản tay không bị xóa).
+  // Dùng cùng định dạng và khóa với sao lưu tay (admin.js createBackup): CLINIC_BACKUP_KEY, AES-256-GCM.
+  const MODES = ['hourly', 'daily'];
+  const sched = () => { db.run('INSERT OR IGNORE INTO adm_backup_schedule(id) VALUES (1)'); return db.get('SELECT * FROM adm_backup_schedule WHERE id = 1'); };
+  const sysAudit = (action, entity, id, detail) => { try { db.run('INSERT INTO audit_log(action, entity, entity_id, detail) VALUES (?,?,?,?)', action, entity, id == null ? null : String(id), JSON.stringify(detail ?? null)); } catch { /* nhật ký lỗi không được làm hỏng sao lưu */ } };
+  const stamp = (d = new Date()) => `${localDate(d).replace(/-/g, '')}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const dbMs = (s) => Date.parse(String(s).replace(' ', 'T') + 'Z');
+  const fileOk = (name, sha, key) => {   // đọc lại tệp: băm khớp, giải mã được, đúng tiêu đề SQLite
+    const buf = fs.readFileSync(path.join(backupDir(), name));
+    if (sha && crypto.createHash('sha256').update(buf).digest('hex') !== sha) return false;
+    if (!buf.subarray(0, BACKUP_MAGIC.length).equals(BACKUP_MAGIC)) return false;
+    const o = BACKUP_MAGIC.length, d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(o, o + 12));
+    d.setAAD(BACKUP_MAGIC); d.setAuthTag(buf.subarray(o + 12, o + 28));
+    return Buffer.concat([d.update(buf.subarray(o + 28)), d.final()]).subarray(0, 15).toString('latin1') === 'SQLite format 3';
+  };
+  function makeAutoBackup() {
+    const key = backupKey(), dir = backupDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const base = `backup-${stamp()}-${crypto.randomBytes(3).toString('hex')}`, filename = `${base}.enc`, full = path.join(dir, filename), tmp = path.join(dir, `${base}.plain.tmp`);
+    let enc;
+    try {
+      db.run('VACUUM INTO ?', tmp);
+      const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
+      c.setAAD(BACKUP_MAGIC);
+      const ct = Buffer.concat([c.update(fs.readFileSync(tmp)), c.final()]);
+      enc = Buffer.concat([BACKUP_MAGIC, iv, c.getAuthTag(), ct]);
+      fs.writeFileSync(full, enc, { mode: 0o600 });
+    } finally { try { fs.rmSync(tmp, { force: true }); } catch { /* kiểm ở dưới */ } }
+    if (fs.existsSync(tmp)) { try { fs.rmSync(full, { force: true }); } catch { /* */ } throw new Error('Không xóa được tệp tạm không mã hóa; đã hủy bản sao lưu'); }
+    const sha = crypto.createHash('sha256').update(enc).digest('hex');
+    const { id } = db.run('INSERT INTO adm_backups(filename, size_bytes, created_by, sha256, encrypted, auto) VALUES (?,?,NULL,?,1,1)', filename, enc.length, sha);
+    sysAudit('backup', 'database', filename, { size: enc.length, sha256: sha, encrypted: true, auto: true });
+    return { id, filename, sha, key };
+  }
+  const prune = (keep) => {
+    let n = 0;
+    for (const b of db.all('SELECT id, filename FROM adm_backups WHERE auto = 1 ORDER BY id DESC LIMIT -1 OFFSET ?', keep)) {
+      if (/^backup-[0-9-]+-[0-9a-f]{6}\.enc$/.test(b.filename)) { try { fs.rmSync(path.join(backupDir(), b.filename), { force: true }); } catch { continue; } }
+      db.run('DELETE FROM adm_backups WHERE id = ?', b.id); n++;
+    }
+    return n;
+  };
+  const clinicLabel = () => db.get("SELECT value FROM settings WHERE key = 'clinic_name'")?.value || ctx.tenant?.name || 'Phòng khám';
+  const vnTime = (d) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(d);
+  // Báo sự cố sao lưu: cảnh báo trong phần mềm + email backup_alert cho chủ + thông báo đẩy trung tính. Mỗi loại sự cố một lần mỗi ngày (khóa dedupe).
+  function notifyProblem(kind, problem, message, now) {
+    const id = alert(kind, message, { dedupe: `sched:${kind}:${localDate(now)}` });
+    if (!id) return null;
+    const owners = db.all("SELECT id, email FROM users WHERE kind = 'owner' AND active = 1");
+    const mail = ctx.platform?.services?.email, sent = [];
+    for (const o of owners) {
+      if (!mail || !o.email) continue;
+      try { mail.send({ to: o.email, template: 'backup_alert', vars: { clinic: clinicLabel(), problem, time: vnTime(now) } }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `backup:${kind}:${localDate(now)}` }); sent.push(o.id); }
+      catch { /* cổng email chưa có / quá hạn mức: không làm hỏng sao lưu */ }
+    }
+    try { Promise.resolve(ctx.services.push?.toUsers(owners.map(o => o.id), { kind: 'backup', title: 'Sao lưu', body: 'Có cảnh báo về sao lưu. Mở phần mềm để xem.', ref: '#adm_backup' })).catch(() => {}); } catch { /* chưa bật thông báo đẩy */ }
+    sysAudit('backup_alert', 'database', kind, { problem, emailed: sent.length });
+    return id;
+  }
+  // Giờ chạy: mỗi giờ -> mỗi giờ một lần; mỗi ngày -> một lần sau giờ chọn (chạy bù nếu máy chủ tắt đúng giờ). Mỗi mốc chỉ thử MỘT lần (lỗi thì cảnh báo, thử lại ở mốc sau).
+  function backupRunDue(now = new Date()) {
+    const s = sched(), out = { enabled: !!s.enabled, ran: false, ok: null, pruned: 0, alerts: [] };
+    if (!s.enabled) return out;
+    const key = s.mode === 'hourly' ? `h:${localDate(now)}T${pad(now.getHours())}` : `d:${localDate(now)}`;
+    if ((s.mode === 'hourly' || now.getHours() >= s.hour) && s.last_key !== key
+      && db.run('UPDATE adm_backup_schedule SET last_key = ?, last_run_at = ? WHERE id = 1 AND last_key IS ?', key, now.toISOString(), s.last_key).changes) {
+      out.ran = true;
+      try {
+        const b = makeAutoBackup();
+        if (!fileOk(b.filename, b.sha, b.key)) { out.ok = false; db.run('UPDATE adm_backup_schedule SET last_error = ? WHERE id = 1', 'kiểm tra bản sao lưu lỗi'); const a = notifyProblem('backup_verify_failed', 'kiểm tra bản sao lưu lỗi', `Bản sao lưu tự động ${b.filename} không giải mã / đối chiếu được`, now); if (a) out.alerts.push(a); }
+        else { out.ok = true; db.run('UPDATE adm_backup_schedule SET last_ok_at = ?, last_error = NULL WHERE id = 1', now.toISOString()); }
+        out.pruned = prune(s.keep_n);
+      } catch (e) {
+        out.ok = false; const msg = String(e?.message || e).slice(0, 200);
+        db.run('UPDATE adm_backup_schedule SET last_error = ? WHERE id = 1', msg);
+        const a = notifyProblem('backup_failed', 'sao lưu lỗi', `Sao lưu tự động thất bại: ${msg}`, now); if (a) out.alerts.push(a);
+      }
+    }
+    // Quá hạn: bản gần nhất (hoặc lúc bật lịch, nếu chưa có bản nào) cũ hơn 2 giờ (mỗi giờ) / 26 giờ (mỗi ngày).
+    const last = db.get('SELECT created_at FROM adm_backups ORDER BY id DESC LIMIT 1')?.created_at, since = Math.max(last ? dbMs(last) : 0, s.updated_at ? dbMs(s.updated_at) : 0);
+    if (since && now.getTime() - since > (s.mode === 'hourly' ? 2 : 26) * 3600e3) {
+      const a = notifyProblem('backup_overdue', 'quá hạn sao lưu', `Chưa có bản sao lưu mới từ ${last ?? 'lúc bật lịch'} (lịch ${s.mode === 'hourly' ? 'mỗi giờ' : `mỗi ngày lúc ${s.hour} giờ`})`, now);
+      if (a) out.alerts.push(a);
+    }
+    return out;
+  }
+  ctx.services.backup = { runDue: backupRunDue };
+  const schedView = () => {
+    const s = sched(), auto = db.all('SELECT filename FROM adm_backups WHERE auto = 1 ORDER BY id DESC LIMIT 100').map(x => x.filename);
+    return { enabled: !!s.enabled, mode: s.mode, hour: s.hour, keep_n: s.keep_n, last_run_at: s.last_run_at, last_ok_at: s.last_ok_at, last_error: s.last_error, updated_at: s.updated_at, auto_files: auto,
+      key_configured: /^[0-9a-fA-F]{64}$/.test(process.env.CLINIC_BACKUP_KEY || ''),
+      owner_email: !!db.get("SELECT 1 FROM users WHERE kind = 'owner' AND active = 1 AND email IS NOT NULL AND email <> ''"), email_gate: !!ctx.platform?.services?.email,
+      note: 'Máy chủ tự sao lưu theo lịch (không cần Task Scheduler). Máy chủ phải đang chạy; quá hạn hoặc lỗi sẽ có cảnh báo và email cho chủ phòng khám.' };
+  };
+  r.get('/api/adm/backups/schedule', ['owner'], () => schedView());
+  r.put('/api/adm/backups/schedule', ['owner'], (q) => {
+    const b = q.body || {}, old = sched();
+    const enabled = b.enabled === undefined ? old.enabled : (b.enabled ? 1 : 0), mode = b.mode ?? old.mode, hour = Number(b.hour ?? old.hour), keep = Number(b.keep_n ?? old.keep_n);
+    if (!MODES.includes(mode)) fail(400, 'Chu kỳ phải là mỗi giờ (hourly) hoặc mỗi ngày (daily)', { field: 'mode' });
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) fail(400, 'Giờ sao lưu phải từ 0 đến 23', { field: 'hour' });
+    if (!Number.isInteger(keep) || keep < 1 || keep > 90) fail(400, 'Số bản giữ lại phải từ 1 đến 90', { field: 'keep_n' });
+    if (enabled) backupKey();   // bật lịch mà chưa có khóa sao lưu: từ chối ngay, không đợi tới giờ mới báo lỗi
+    // Đổi lịch hoặc bật lại thì tính lại mốc (updated_at dùng để xét quá hạn) và cho phép chạy mốc hiện tại.
+    db.run("UPDATE adm_backup_schedule SET enabled = ?, mode = ?, hour = ?, keep_n = ?, updated_by = ?, updated_at = datetime('now'), last_key = CASE WHEN ? = 1 AND enabled = 0 THEN NULL ELSE last_key END WHERE id = 1", enabled, mode, hour, keep, q.user.id, enabled);
+    q.audit('backup_schedule', 'database', null, { enabled: !!enabled, mode, hour, keep_n: keep }); return schedView();
+  });
+
   // ================= Cấu hình theo chi nhánh + xem trước mẫu in (QL-25) =================
   const branchOf = (q) => { const id = q.query.branch_id ?? q.body?.branch_id; if (id == null || id === '') return null; const b = db.get('SELECT * FROM branches WHERE id = ?', Number(id)); if (!b) fail(404, 'Không thấy chi nhánh'); return b; };
   const effective = (branchId) => {
@@ -123,11 +237,13 @@ function routes(r, ctx, H) {
   r.put('/api/adm/config/branch/:id', ['admin'], (q) => {   // ghi đè cấu hình cho một chi nhánh; value = null/'' để bỏ ghi đè
     const b = db.get('SELECT id FROM branches WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy chi nhánh');
     if (!q.scope.canAdminBranch(b.id)) fail(403, 'Chi nhánh này không thuộc khu vực bạn quản trị');
-    const before = {}, after = {};
-    for (const [k, v] of Object.entries(q.body)) {
+    const before = {}, after = {}, next = {};
+    // Kiểm hết các ô trước khi ghi (cùng bộ kiểm kiểu với PUT /api/adm/config, modules/setup/config-schema.js); '' = bỏ ghi đè
+    for (const [k, v] of Object.entries(q.body || {})) {
       if (!CONFIG_KEYS[k]) fail(400, `Khóa cấu hình không hợp lệ: ${k}`);
-      const s = v == null ? '' : String(v);
-      if (s.length > 500) fail(400, `Giá trị quá dài: ${k}`);
+      try { next[k] = v == null ? '' : CONFIG_SCHEMA.validate(k, v, CONFIG_KEYS[k]); } catch (e) { if (e.isConfigError) fail(400, e.message, { field: k }); throw e; }
+    }
+    for (const [k, s] of Object.entries(next)) {
       before[k] = db.get('SELECT value FROM adm_config_branch WHERE branch_id = ? AND key = ?', b.id, k)?.value ?? null;
       if (s === '') db.run('DELETE FROM adm_config_branch WHERE branch_id = ? AND key = ?', b.id, k);
       else db.run(`INSERT INTO adm_config_branch(branch_id, key, value, updated_by, updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)

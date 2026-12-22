@@ -21,7 +21,7 @@ export default function DlDispatch() {
   const columns = [
     { key: 'code', label: 'Mã', render: (x) => <><b>{x.code}</b>{x.requires_cold && <> <Tag>Lạnh</Tag></>}</> },
     { key: 'who', label: 'Người nhận / địa chỉ', render: (x) => <>{x.recipient_name || ''} <span className="muted">{x.recipient_phone || ''}</span><br /><span className="muted">{x.address || ''}</span></> },
-    { key: 'status', label: 'Trạng thái', render: (x) => <><DlTag status={x.status} />{x.overdue && <> <Tag tone="bad">Quá hạn</Tag></>}</> },
+    { key: 'status', label: 'Trạng thái', render: (x) => <><DlTag status={x.status} />{x.overdue && <> <Tag tone="bad">Quá hạn</Tag></>}{x.cold?.alerts?.length > 0 && <> <Tag tone="bad">Cảnh báo lạnh</Tag></>}</> },
     { key: 'shipper', label: 'Người giao', render: (x) => x.shipper_name || (x.carrier_partner_id ? 'Đối tác #' + x.carrier_partner_id : '—') },
     { key: 'cod', label: 'Thu hộ', num: true, render: (x) => (x.cod_amount ? money(x.cod_amount) : '') },
     { key: 'fee', label: 'Phí', num: true, render: (x) => money(x.fee) },
@@ -38,6 +38,7 @@ export default function DlDispatch() {
           <Stat label="Thất bại chờ xử lý" value={n('failed')} />
           <Stat label="Giao hôm nay" value={stats.data.delivered_today} />
           <Stat label="Giữ lạnh đang giao" value={stats.data.cold_active} />
+          <Stat label="Cảnh báo hàng lạnh" value={<span style={stats.data.cold_alerts ? { color: 'var(--bad)' } : undefined}>{stats.data.cold_alerts || 0}</span>} />
         </Stats>
       )}
       <form className="toolbar" onSubmit={(e) => { e.preventDefault(); setFlt((f) => ({ ...f, q: text.trim() })); }}>
@@ -135,6 +136,15 @@ function DetailBody({ r, id, onClose, reload, openProof }) {
       </div>
       {r.blocks.map((b, i) => <div key={'b' + i} className="card warn" style={{ marginTop: 10 }}>{b.message}</div>)}
       {r.warnings.map((w, i) => <div key={'w' + i} className="card" style={{ marginTop: 10, background: 'var(--brand-soft)' }}><Icon name="alert-triangle" size={16} /> {w.message}</div>)}
+      {d.cold && (
+        <div className="card" style={{ marginTop: 10 }} data-dl="cold">
+          <b>Hàng lạnh {d.cold.min}-{d.cold.max} °C</b> (vận chuyển tối đa {d.cold.max_hours} giờ).{' '}
+          Nhiệt độ lúc nhận: {d.cold.temp_pickup != null ? `${d.cold.temp_pickup} °C` : 'chưa ghi'}
+          {d.cold.temp_pickup_reason ? ` (${d.cold.temp_pickup_reason})` : ''}. Lúc giao: {d.cold.temp_deliver != null ? `${d.cold.temp_deliver} °C` : 'chưa ghi'}
+          {d.cold.temp_deliver_reason ? ` (${d.cold.temp_deliver_reason})` : ''}.
+        </div>
+      )}
+      {(r.cold_alerts || []).map((a, i) => <div key={'c' + i} className="card warn" style={{ marginTop: 10 }} data-dl="cold-alert"><Icon name="alert-triangle" size={16} /> {a.message}{a.reason ? `. Lý do người giao ghi: ${a.reason}` : ''}</div>)}
       {canAssign && (
         <FormGrid style={{ marginTop: 12 }}>
           <Field label="Người giao">

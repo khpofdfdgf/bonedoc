@@ -1,4 +1,5 @@
-// Mô-đun nền tảng "marketing" (Đợt 6, nhóm PM): trang web phần mềm /phan-mem (giới thiệu, bảng giá, dùng thử, bảo mật, điều khoản),
+// Mô-đun nền tảng "marketing" (Đợt 6, nhóm PM; mở rộng Đợt 9): trang web phần mềm /phan-mem (giới thiệu, tính năng, giải pháp, hỏi đáp, bảng giá,
+// bài viết, dùng thử, bảo mật, điều khoản; nội dung ở marketing/*, bài viết do blog.js),
 // API công khai (gói đang bán, thông tin đơn vị, đăng ký dùng thử) và API admin hệ thống xử lý đăng ký. Xem docs/modules/marketing.md.
 // Bảng ở data/platform.db, tiền tố mk_. SĐT, email, họ tên, lời nhắn mã hóa bằng khóa chủ (pctx.PC).
 const { rateLimiter } = require('../../core/app');
@@ -11,13 +12,7 @@ const SETTABLE = ['new', 'contacted', 'rejected'];   // 'created' chỉ đặt q
 const PHONE_RE = /^0(3|5|7|8|9)\d{8}$/;               // di động Việt Nam 10 số
 // Phần trước @ chỉ chữ, số, . _ + - (không ? & = để liên kết mailto: không mang sẵn tiêu đề / nội dung thư)
 const EMAIL_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}$/;
-const PAGES = {
-  '': { title: 'Bonedoc - Phần mềm quản lý phòng khám nhiều cơ sở', description: 'Phần mềm quản lý phòng khám nhiều cơ sở: tiếp đón, đặt lịch, khám bệnh, kê đơn, xét nghiệm, chẩn đoán hình ảnh, nhà thuốc, thu ngân, BHYT, hóa đơn điện tử, app cho người bệnh và nhân viên.' },
-  'bang-gia': { title: 'Bảng giá phần mềm quản lý phòng khám - Bonedoc', description: 'Các gói thuê bao Bonedoc: tính năng, số khu vực, số tài khoản và giá theo tháng, theo năm. Có gói dùng thử.' },
-  'dung-thu': { title: 'Đăng ký dùng thử Bonedoc', description: 'Để lại thông tin để dùng thử phần mềm quản lý phòng khám Bonedoc. Chúng tôi liên hệ lại và tạo phòng khám dùng thử cho bạn.' },
-  'bao-mat': { title: 'Chính sách xử lý dữ liệu cá nhân - Bonedoc', description: 'Bonedoc thu thập, dùng và lưu dữ liệu cá nhân từ biểu mẫu đăng ký dùng thử như thế nào. Bản nháp, chờ luật sư duyệt.' },
-  'dieu-khoan': { title: 'Điều khoản sử dụng - Bonedoc', description: 'Điều khoản sử dụng trang web và dịch vụ dùng thử Bonedoc. Bản nháp, chờ luật sư duyệt.' },
-};
+const { createPages } = require('./marketing/pages');
 const UPDATING = 'Đang cập nhật';
 
 function migrate(pdb) {
@@ -59,21 +54,19 @@ function routes(pr, pctx) {
   };
 
   // ---------- Trang web /phan-mem/* (SEO) ----------
-  pctx.site.register('software', {
-    meta: ({ page, sub }) => {
-      if (sub) return null;   // /phan-mem/<trang>/<mục> (Đợt 9): chỉ các trang có mục con mới nhận (tính năng, giải pháp, bài viết)
-      const m = Object.prototype.hasOwnProperty.call(PAGES, page) ? PAGES[page] : null;
-      if (!m) return null;
-      const out = { ...m };
-      if (page === '') out.jsonld = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Bonedoc', applicationCategory: 'HealthApplication', operatingSystem: 'Web, Android, iOS (PWA)', description: m.description };
-      return out;
-    },
-    urls: () => Object.keys(PAGES).map((k) => (k ? '/phan-mem/' + k : '/phan-mem')),
-  });
-
-  // ---------- API công khai ----------
-  // Gói đang bán (không gồm gói dùng thử: dùng thử có trang riêng), kèm nhãn tính năng tiếng Việt.
-  pr.get('/api/platform/public/plans', pr.PUBLIC, () => {
+  // Thông tin đơn vị: ưu tiên dịch vụ cấu hình công ty (pctx.services.company.get(), nhóm CH, có thể chưa có), thiếu thì khóa pháp lý platform.company_*.
+  // Giá trị rỗng = null (nơi dùng tự ghi "Đang cập nhật").
+  const companyInfo = () => {
+    let s = null;
+    try { s = pctx.services.company?.get?.() || null; } catch { s = null; }
+    const pick = (k, ...alt) => {
+      for (const n of [k, ...alt]) { const v = s && typeof s[n] === 'string' ? s[n].trim() : ''; if (v && v !== UPDATING) return v; }
+      const v = String(LG('company_' + k, '') ?? '').trim();
+      return v || null;
+    };
+    return { name: pick('name'), tax_code: pick('tax_code', 'taxCode', 'mst'), address: pick('address'), phone: pick('phone'), email: pick('email'), ecommerce_notice: pick('ecommerce_notice') };
+  };
+  const publicPlans = () => {
     const rows = pdb.all("SELECT * FROM plans WHERE active = 1 AND code <> 'trial' ORDER BY sort, code");
     const trial = planOf('trial');
     return {
@@ -85,12 +78,23 @@ function routes(pr, pctx) {
       trial: trial?.active ? { name: trial.name, max_regions: trial.max_regions, max_users: trial.max_users, max_partners: trial.max_partners } : null,
       trial_days: 30,
     };
-  });
+  };
+  const pages = createPages({ publicPlans, company: companyInfo, blog: () => pctx.services.blog, consentVersion, retentionDays });
+  pctx.site.register('software', { meta: pages.meta, urls: pages.urls });
+
+  // ---------- API công khai ----------
+  // Gói đang bán (không gồm gói dùng thử: dùng thử có trang riêng), kèm nhãn tính năng tiếng Việt.
+  pr.get('/api/platform/public/plans', pr.PUBLIC, () => publicPlans());
+  // Nội dung trang tính năng, giải pháp, hỏi đáp cho giao diện (cùng nguồn với trang dựng sẵn; HTML đã qua core/md.js)
+  pr.get('/api/platform/public/software/features', pr.PUBLIC, () => pages.api.features());
+  pr.get('/api/platform/public/software/features/:slug', pr.PUBLIC, (q) => pages.api.feature(q.params.slug) || fail(404, 'Không thấy nhóm tính năng'));
+  pr.get('/api/platform/public/software/solutions', pr.PUBLIC, () => pages.api.solutions());
+  pr.get('/api/platform/public/software/solutions/:slug', pr.PUBLIC, (q) => pages.api.solution(q.params.slug) || fail(404, 'Không thấy giải pháp'));
+  pr.get('/api/platform/public/software/faq', pr.PUBLIC, () => pages.api.faq());
 
   // Thông tin đơn vị cho chân trang (khóa pháp lý platform.company_*). Thiếu thì "Đang cập nhật": cần thông tin doanh nghiệp thật.
   pr.get('/api/platform/public/company', pr.PUBLIC, () => {
-    const g = (k) => { const v = String(LG('company_' + k, '') ?? '').trim(); return v || null; };
-    const f = { name: g('name'), tax_code: g('tax_code'), address: g('address'), phone: g('phone'), email: g('email'), ecommerce_notice: g('ecommerce_notice') };
+    const f = companyInfo();
     return { ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v || UPDATING])), complete: Object.values(f).every(Boolean), consent_version: consentVersion(), retention_days: retentionDays(), otp_required: otpRequired() };
   });
 

@@ -37,6 +37,7 @@ async function world() {
   w.staffA = await partner(t, { partner_type: 'imaging', partner_id: w.pA, partner_role: 'staff' });
   w.docA = await partner(t, { partner_type: 'imaging', partner_id: w.pA, partner_role: 'doctor', practice_license_no: 'CCHN-A-001', full_name: 'BS. Lê Minh' });
   w.doc2A = await partner(t, { partner_type: 'imaging', partner_id: w.pA, partner_role: 'doctor', practice_license_no: 'CCHN-A-002', full_name: 'BS. Hoàng Nam' });
+  for (const d of [w.docA, w.doc2A]) assert.equal((await t.admin.put('/api/imaging/reader-scopes/' + d.userId, { modalities: ['ALL'] })).status, 200);   // Đợt 9: phạm vi hành nghề
   w.file = (orderId, kind, status = 'ready') => db.run('INSERT INTO img_ext_files(order_id, kind, name, size, parts, status, sha256) VALUES (?,?,?,?,?,?,?)', orderId, kind, `${kind}.bin`, 10, 1, status, crypto.createHash('sha256').update(kind + orderId).digest('hex')).id;
   w.mk = async ({ pdf = false } = {}) => {
     const v = db.run("INSERT INTO visits(code, patient_id, doctor_id, status) VALUES (?,?,?,'examining')", 'V-SI' + (++w.n) + Math.random().toString(36).slice(2, 6), w.pat, w.doctor.userId).id;
@@ -144,6 +145,7 @@ test('A2: tài khoản đối tác bắt buộc partner_id hợp lệ, đúng lo
     t.db.run('UPDATE users SET branch_id = ? WHERE id = ?', br.data.id, row.id);   // tài khoản đối tác nằm trong khu vực của admin KV2
     for (const patch of [{ partner_id: img }, { partner_role: 'doctor', practice_license_no: 'C9' }, { practice_license_no: 'C9' }, { license_expires_at: '2030-01-01' }, { password: 'Passw0rd123!x' }, { active: true }])
       assert.equal((await kv2.put('/api/users/' + row.id, patch)).status, 403, JSON.stringify(patch));
+    assert.equal((await kv2.put('/api/imaging/reader-scopes/' + row.id, { modalities: ['ALL'] })).status, 403, 'Đợt 9: phạm vi hành nghề cũng chỉ admin toàn phòng khám đổi');
     // đổi partner_id: kiểm lại danh bạ; đổi định danh hủy phiên đang mở
     const pc = t.client(); await pc.post('/api/auth/login', { username: ok.data.username ?? t.db.get('SELECT username u FROM users WHERE id = ?', row.id).u, password: 'Passw0rd123' });
     assert.ok(t.db.get('SELECT COUNT(*) n FROM sessions WHERE user_id = ?', row.id).n > 0);

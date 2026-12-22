@@ -1,10 +1,11 @@
 // API Giao thuốc. Vòng đời: packed -> assigned -> in_transit -> delivered | failed -> (assigned lại | returned); packed/assigned -> cancelled.
+const crypto = require('node:crypto');
 const L = require('./lib');
 const { patientIds } = require('../pa/common');
 
 const DISPATCH = ['perm:delivery.dispatch'];
 const ACTORS = ['shipper', 'partner'];
-const SHIP_COLS = 'd.id, d.code, d.branch_id, d.status, d.source_type, d.source_id, d.recipient_name, d.recipient_phone, d.address, d.note, d.courier_note, d.cod_amount, d.fee, d.requires_cold, d.assigned_to, d.carrier_partner_id, d.attempts, d.scheduled_at, d.picked_at, d.delivered_at, d.created_at, d.updated_at';
+const SHIP_COLS = 'd.id, d.code, d.branch_id, d.status, d.source_type, d.source_id, d.recipient_name, d.recipient_phone, d.address, d.note, d.courier_note, d.cod_amount, d.fee, d.requires_cold, d.assigned_to, d.carrier_partner_id, d.attempts, d.scheduled_at, d.picked_at, d.delivered_at, d.created_at, d.updated_at, d.temp_pickup, d.temp_pickup_reason, d.temp_deliver, d.temp_deliver_reason';
 
 module.exports = function routes(r, ctx) {
   const { services } = ctx;   // db theo yêu cầu lấy từ q.db; ctx.db chỉ dùng cho timer
@@ -23,6 +24,7 @@ module.exports = function routes(r, ctx) {
     const photos = ctx.db.all('SELECT id FROM delivery_proofs WHERE legal_hold = 0 AND photo IS NOT NULL AND at < ?', ago(cfg.photo_retention_days));
     const sigs = ctx.db.all('SELECT id FROM delivery_proofs WHERE legal_hold = 0 AND signature IS NOT NULL AND at < ?', ago(cfg.signature_retention_days));
     const gps = ctx.db.all('SELECT id FROM delivery_proofs WHERE lat IS NOT NULL AND at < ?', ago(cfg.gps_retention_days));
+    ctx.db.run('DELETE FROM delivery_client_refs WHERE at < ?', ago(30));   // client_ref chỉ cần nhớ đủ lâu để chống bấm trùng / gửi lại
     if (!photos.length && !sigs.length && !gps.length) return 0;
     ctx.db.tx(() => {
       for (const p of photos) ctx.db.run('UPDATE delivery_proofs SET photo = NULL, purged_at = ? WHERE id = ?', at, p.id);
@@ -67,7 +69,7 @@ module.exports = function routes(r, ctx) {
   const GENERIC_BLOCK = { code: 'not_deliverable', message: 'Đơn không giao được, liên hệ điều phối' };
   const blocksFor = (w, blocks) => (w.dispatch || !blocks.length ? blocks : [GENERIC_BLOCK]);
   // Sự kiện người giao được thấy kèm chi tiết; còn lại (lý do hủy, hoàn, phí, giữ ảnh...) là lời tự do của điều phối nên ẩn chi tiết.
-  const ACTOR_EVENTS = new Set(['assign', 'reassign', 'redeliver', 'pickup', 'delivered', 'failed', 'otp_resend', 'otp_reset', 'otp_wrong', 'otp_locked', 'otp_failed', 'cod_submitted']);
+  const ACTOR_EVENTS = new Set(['assign', 'reassign', 'redeliver', 'pickup', 'delivered', 'failed', 'otp_resend', 'otp_reset', 'otp_wrong', 'otp_locked', 'otp_failed', 'cod_submitted', 'cold_temp']);
   const move = (q, d, from, to, sets = {}) => {
     const cols = Object.keys(sets);
     const res = q.db.run(`UPDATE deliveries SET status = ?, updated_at = ?${cols.map(c => `, ${c} = ?`).join('')} WHERE id = ? AND status IN (${from.map(() => '?').join(',')})`,
@@ -75,7 +77,54 @@ module.exports = function routes(r, ctx) {
     if (!res.changes) q.fail(409, 'Trạng thái đơn vừa thay đổi, hãy tải lại');
   };
   const reason = (q, v, field = 'reason') => { const s = String(v ?? '').trim(); if (s.length < 3) q.fail(400, 'Cần ghi lý do', { field }); return s.slice(0, 500); };
+  const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;   // ngày có thật (không nhận 2026-02-31, 2026-13-01)
+  const dayAdd = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
+
+  // client_ref (app người giao): cùng người dùng, cùng client_ref, cùng thao tác + nội dung -> trả lại kết quả cũ (có replayed: true), không làm lại.
+  // Khác thao tác / đơn / nội dung -> 409. Chỉ kết quả thành công được lưu, nên lỗi (ví dụ mã sai) vẫn thử lại được bằng cùng client_ref.
+  // shortcut: ghi kết quả sau khi xử lý xong chứ không cùng giao dịch với thao tác; chỉ ảnh hưởng khi tiến trình dừng giữa hai lệnh, lúc đó bản gửi lại gặp 409 trạng thái như cũ.
+  const REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
+  function once(q, d, action, run) {
+    const ref = q.body?.client_ref;
+    if (ref === undefined || ref === null || ref === '') return run();
+    if (typeof ref !== 'string' || !REF_RE.test(ref)) q.fail(400, 'client_ref không hợp lệ (8-64 ký tự: chữ, số, gạch nối, gạch dưới)', { field: 'client_ref' });
+    const { client_ref, ...rest } = q.body;
+    const hash = crypto.createHash('sha256').update(JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]))).digest('hex');
+    const old = q.db.get('SELECT action, delivery_id, body_hash, response FROM delivery_client_refs WHERE user_id = ? AND client_ref = ?', q.user.id, String(ref));
+    if (old) {
+      if (old.action !== action || old.delivery_id !== d.id || old.body_hash !== hash) q.fail(409, 'client_ref này đã dùng cho thao tác khác hoặc nội dung khác. Mỗi lần bấm mới cần client_ref mới', { field: 'client_ref', conflict: true });
+      return { ...JSON.parse(old.response), replayed: true };
+    }
+    const res = run();
+    q.db.run('INSERT INTO delivery_client_refs(user_id, client_ref, action, delivery_id, body_hash, response, at) VALUES (?,?,?,?,?,?,?)', q.user.id, String(ref), action, d.id, hash, JSON.stringify(res), L.localIso());
+    return res;
+  }
+  // GT-25: nhiệt độ lúc nhận / lúc giao của đơn cần lạnh. Trả null với đơn không cần lạnh (bỏ qua trường nhiệt độ).
+  function coldReading(q, d, when) {
+    if (!d.requires_cold) return null;
+    const b = q.body, label = when === 'pickup' ? 'lúc nhận hàng' : 'lúc giao hàng';
+    if (b.temp_c === undefined || b.temp_c === null || String(b.temp_c).trim() === '') q.fail(400, `Đơn cần bảo quản lạnh: nhập nhiệt độ ${label} (°C)`, { field: 'temp_c' });
+    const temp = L.parseTemp(q.fail, b.temp_c, 'temp_c');
+    let why = null;
+    if (L.tempOut(temp)) {
+      why = String(b.temp_reason ?? '').trim();
+      if (why.length < 3) q.fail(400, `Nhiệt độ ${temp} °C ngoài khoảng ${L.COLD_MIN}-${L.COLD_MAX} °C: ghi lý do (ví dụ mở thùng lâu, đá hết lạnh)`, { field: 'temp_reason', out_of_range: true });
+      why = why.slice(0, 300);
+    }
+    return { temp, why, out: !!why, label };
+  }
+  // Ghi sự kiện nhiệt độ; ngoài khoảng thì thêm sự kiện cảnh báo cho điều phối và nhật ký. Trả danh sách cảnh báo cho người giao.
+  function logCold(q, d, when, c) {
+    ev(q, d, 'cold_temp', { detail: { when, temp: c.temp, out: c.out, reason: c.why } });
+    if (!c.out) return [];
+    ev(q, d, 'cold_alert', { detail: { kind: 'temp_out', when, temp: c.temp, reason: c.why } });
+    q.audit('delivery.cold_alert', 'delivery', d.id, { when, temp: c.temp, reason: c.why });
+    return [{ code: 'cold_temp_out', message: `Nhiệt độ ${c.label} ${c.temp} °C ngoài khoảng ${L.COLD_MIN}-${L.COLD_MAX} °C. Đã báo điều phối` }];
+  }
   const view = (d, cfg, forActor, dispatch = false) => ({
+    cold: d.requires_cold ? { min: L.COLD_MIN, max: L.COLD_MAX, max_hours: cfg.cold_max_hours, temp_pickup: d.temp_pickup ?? null, temp_deliver: d.temp_deliver ?? null,
+      ...(dispatch ? { temp_pickup_reason: d.temp_pickup_reason ?? null, temp_deliver_reason: d.temp_deliver_reason ?? null } : {}),
+      alerts: L.coldAlerts(d, cfg).map(a => (dispatch ? a : { code: a.code, message: a.message })) } : null,
     id: d.id, code: d.code, branch_id: d.branch_id, status: d.status, source_type: d.source_type, recipient_name: d.recipient_name,
     recipient_phone: forActor ? d.recipient_phone : L.maskPhone(d.recipient_phone), address: d.address,
     // Đơn thuốc: người giao chỉ nhận courier_note do dược sĩ/điều phối đặt (không lộ ghi chú tự do). Đơn đối tác giữ note.
@@ -192,7 +241,8 @@ module.exports = function routes(r, ctx) {
   // ======================= Cấu hình, phí =======================
   r.get('/api/delivery/config/public', ACTORS, (q) => {
     const c = cfgOf(q);
-    return { photo_retention_days: c.photo_retention_days, max_attempts: c.max_attempts, require_signature: c.require_signature, capture_gps: c.capture_gps,
+    return { cold_min: L.COLD_MIN, cold_max: L.COLD_MAX, cold_max_hours: c.cold_max_hours,
+      photo_retention_days: c.photo_retention_days, max_attempts: c.max_attempts, require_signature: c.require_signature, capture_gps: c.capture_gps,
       photo_guidance: 'Chụp gói hàng tại nơi nhận (cửa, địa điểm giao). Không chụp mặt người nhận nếu không cần. Người nhận từ chối chụp thì chọn "Người nhận từ chối chụp": cần mã nhận hàng và chữ ký.',
       fail_reasons: L.FAIL_REASONS, relations: L.RELATIONS,
       notice: `Ảnh gói hàng chỉ dùng để xác nhận đã giao thuốc, không bắt buộc chụp mặt người nhận. Chỉ người giao, điều phối và quản lý xem được, được mã hóa khi lưu và tự xóa sau ${c.photo_retention_days} ngày. Hãy báo cho người nhận trước khi chụp.` };
@@ -214,7 +264,9 @@ module.exports = function routes(r, ctx) {
         if (['max_attempts', 'otp_max_wrong', 'otp_ttl_minutes', 'photo_retention_days'].includes(k) && n < 1) q.fail(400, `${k} phải từ 1 trở lên`, { field: k });
         const cur = cfgOf(q);
         if (k === 'photo_retention_days' && (n < cur.photo_retention_days_min || n > cur.photo_retention_days_max)) q.fail(400, `Thời hạn lưu ảnh phải từ ${cur.photo_retention_days_min} đến ${cur.photo_retention_days_max} ngày (khóa pháp lý)`, { field: k });
-        if (['capture_gps', 'require_signature'].includes(k) && n > 1) q.fail(400, `${k} chỉ nhận 0 hoặc 1`, { field: k });
+        if (k === 'cold_max_hours' && (n < 1 || n > 72)) q.fail(400, 'Thời gian vận chuyển tối đa của hàng lạnh phải từ 1 đến 72 giờ', { field: k });
+        if (k === 'prescription_valid_days' && (n < 1 || n > 365)) q.fail(400, 'Số ngày hiệu lực của đơn thuốc phải từ 1 đến 365', { field: k });
+        if (['capture_gps', 'require_signature', 'require_signed_rx'].includes(k) && n > 1) q.fail(400, `${k} chỉ nhận 0 hoặc 1`, { field: k });
         q.db.run('INSERT INTO delivery_config(key, value, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
           k, String(n), q.user.id, L.localIso());
         saved[k] = n;
@@ -290,7 +342,7 @@ module.exports = function routes(r, ctx) {
     const cfg = cfgOf(q), rows = listRows(q), by = {};
     for (const x of rows) by[x.status] = (by[x.status] || 0) + 1;
     const today = L.localIso().slice(0, 10);
-    return { by_status: by, overdue: rows.filter(x => L.overdueOf(x, cfg)).length, cold_active: rows.filter(x => x.requires_cold && L.ACTIVE.includes(x.status)).length,
+    return { by_status: by, cold_alerts: rows.filter(x => L.coldAlerts(x, cfg).length).length, overdue: rows.filter(x => L.overdueOf(x, cfg)).length, cold_active: rows.filter(x => x.requires_cold && L.ACTIVE.includes(x.status)).length,
       delivered_today: rows.filter(x => x.status === 'delivered' && String(x.delivered_at || '').startsWith(today)).length, to_assign: by.packed || 0 };
   });
   r.get('/api/delivery/shippers', DISPATCH, (q) => {
@@ -329,12 +381,22 @@ module.exports = function routes(r, ctx) {
   // ======================= Người giao / đối tác vận chuyển =======================
   const mine = (q) => {
     const u = q.user, cfg = cfgOf(q), today = L.localIso().slice(0, 10);
-    let rows;
-    if (u.kind === 'partner') {
-      if (!isLogistics(u)) q.fail(403, 'Chỉ tài khoản đối tác vận chuyển dùng được cổng này');
-      rows = q.db.all(`SELECT ${SHIP_COLS} FROM deliveries d WHERE d.carrier_partner_id = ? ORDER BY d.id DESC LIMIT 300`, u.partner_id);
-    } else rows = q.db.all(`SELECT ${SHIP_COLS} FROM deliveries d WHERE d.assigned_to = ? ORDER BY d.id DESC LIMIT 300`, u.id);
-    return rows.filter(x => L.ACTIVE.includes(x.status) || x.status === 'failed' || String(x.updated_at || '').startsWith(today)).map(x => view(x, cfg, true));
+    if (u.kind === 'partner' && !isLogistics(u)) q.fail(403, 'Chỉ tài khoản đối tác vận chuyển dùng được cổng này');
+    // from / to (YYYY-MM-DD, tối đa 31 ngày): lấy đơn có cập nhật trong khoảng đó, mọi trạng thái. Không gửi: đơn đang làm + đơn cập nhật hôm nay.
+    const ranged = q.query.from !== undefined || q.query.to !== undefined;
+    let from, to;
+    if (ranged) {
+      to = String(q.query.to ?? today);
+      if (!isDay(to)) q.fail(400, 'Ngày kết thúc (to) không hợp lệ, dạng YYYY-MM-DD', { field: 'to' });
+      from = String(q.query.from ?? dayAdd(to, -30));
+      if (!isDay(from)) q.fail(400, 'Ngày bắt đầu (from) không hợp lệ, dạng YYYY-MM-DD', { field: 'from' });
+      if (from > to) q.fail(400, 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc', { field: 'from' });
+      if (dayAdd(from, 30) < to) q.fail(400, 'Khoảng ngày tối đa 31 ngày', { field: 'to' });
+    }
+    const who = u.kind === 'partner' ? ['d.carrier_partner_id', u.partner_id] : ['d.assigned_to', u.id];
+    const rows = q.db.all(`SELECT ${SHIP_COLS} FROM deliveries d WHERE ${who[0]} = ?${ranged ? ' AND substr(COALESCE(d.updated_at, d.created_at), 1, 10) BETWEEN ? AND ?' : ''} ORDER BY d.id DESC LIMIT 300`,
+      who[1], ...(ranged ? [from, to] : []));
+    return (ranged ? rows : rows.filter(x => L.ACTIVE.includes(x.status) || x.status === 'failed' || String(x.updated_at || '').startsWith(today))).map(x => view(x, cfg, true));
   };
   r.get('/api/delivery/mine', ACTORS, mine);
   r.get('/api/delivery/portal/orders', ['partner'], mine);
@@ -445,6 +507,7 @@ module.exports = function routes(r, ctx) {
       can: { dispatch: w.dispatch, actor: w.actor, view_proof: (w.dispatch && q.user.can('delivery.proof_view')) || (w.actor && q.user.kind !== 'partner') },
     };
     if (w.dispatch) {
+      out.cold_alerts = L.coldAlerts(d, cfg);
       out.items = chk.items.map(i => ({ name: i.name, quantity: i.quantity, unit: i.unit, control_class: i.control_class }));
       out.otp = q.db.get('SELECT wrong, wrong_total, sends, channel, to_masked, issued_at, expires_at FROM delivery_otp WHERE delivery_id = ?', d.id) || null;
       if (out.otp) out.otp.locked = out.otp.wrong >= cfg.otp_max_wrong || out.otp.wrong_total >= cfg.otp_max_wrong_total;
@@ -508,6 +571,9 @@ module.exports = function routes(r, ctx) {
   });
   r.post('/api/delivery/:id/pickup', ACTORS, (q) => {
     const d = load(q, q.params.id); mustActor(q, d);
+    return once(q, d, 'pickup', () => pickup(q, d));
+  });
+  const pickup = (q, d) => {
     const cfg = cfgOf(q);
     if (d.status !== 'assigned') q.fail(409, 'Đơn chưa ở trạng thái chờ nhận hàng');
     if ((d.attempts || 0) >= cfg.max_attempts) q.fail(409, 'Đã hết số lần giao, đơn phải hoàn về kho');
@@ -515,20 +581,24 @@ module.exports = function routes(r, ctx) {
     if (chk.blocks.length) q.fail(409, GENERIC_BLOCK.message, { blocks: [GENERIC_BLOCK] });
     if (d.seal_code && String(q.body.seal_code || '').trim().toUpperCase() !== String(d.seal_code).toUpperCase()) q.fail(400, 'Mã niêm phong trên gói không khớp', { field: 'seal_code' });
     if (d.requires_cold && !q.body.cold_ack) q.fail(400, 'Xác nhận đã có thùng giữ lạnh cho đơn này', { field: 'cold_ack' });
+    const cold = coldReading(q, d, 'pickup');   // GT-25: bắt buộc với đơn lạnh; ngoài 2-8 °C thì phải có lý do
     // Số người nhận không hợp lệ: báo trước khi đổi trạng thái (nhận hàng xong mà mã không gửi được thì người nhận không có mã).
     if (smsGw() && !viaApp(q, d) && recipientPhone(q, d) && !L.validMobile(recipientPhone(q, d))) q.fail(409, 'Số điện thoại người nhận không hợp lệ nên không gửi được mã nhận hàng. Cần điều phối sửa số điện thoại người nhận trước khi nhận hàng', { field: 'recipient_phone' });
-    let send;
+    let send, coldWarn = [];
     q.db.tx(() => {
-      move(q, d, ['assigned'], 'in_transit', { picked_at: L.localIso(), attempts: (d.attempts || 0) + 1 });
+      // Lượt giao mới: xóa nhiệt độ cũ của lần giao trước.
+      move(q, d, ['assigned'], 'in_transit', { picked_at: L.localIso(), attempts: (d.attempts || 0) + 1,
+        ...(d.requires_cold ? { temp_pickup: cold.temp, temp_pickup_reason: cold.why, temp_deliver: null, temp_deliver_reason: null } : {}) });
       send = issueOtp(q, d, cfg, 'fresh');
       ev(q, d, 'pickup', { from: 'assigned', to: 'in_transit', detail: { attempt: (d.attempts || 0) + 1, cold: !!d.requires_cold } });
+      if (cold) coldWarn = logCold(q, d, 'pickup', cold);
     });
     const sent = send();
     q.audit('delivery.pickup', 'delivery', d.id, { attempt: (d.attempts || 0) + 1 });
     // Nhận hàng đã ghi; mã gửi lỗi (cổng SMS chưa cấu hình / quá giới hạn) thì báo rõ để gọi lại mã, không lộ mã.
     if (sent.ok === false) ev(q, d, 'otp_failed', { detail: { status: sent.status } });
-    return { ok: true, status: 'in_transit', attempt: (d.attempts || 0) + 1, warnings: chk.warnings, ...(sent.ok === false ? { otp_sent: false, otp_error: sent.error } : {}) };
-  });
+    return { ok: true, status: 'in_transit', attempt: (d.attempts || 0) + 1, warnings: [...chk.warnings, ...coldWarn], ...(sent.ok === false ? { otp_sent: false, otp_error: sent.error } : {}) };
+  };
 
   // Tọa độ chỉ nhận khi delivery.capture_gps bật, một lần lúc xác nhận; tắt thì bỏ qua dù máy khách có gửi.
   const common = (q, d, cfg) => {
@@ -537,6 +607,9 @@ module.exports = function routes(r, ctx) {
   };
   r.post('/api/delivery/:id/deliver', ACTORS, (q) => {
     const d = load(q, q.params.id); mustActor(q, d);
+    return once(q, d, 'deliver', () => deliver(q, d));
+  });
+  const deliver = (q, d) => {
     if (d.status !== 'in_transit') q.fail(409, 'Đơn không ở trạng thái đang giao');
     const b = q.body, cfg = cfgOf(q), c = common(q, d, cfg);
     const name = String(b.recipient_name || '').trim(), rel = String(b.relation || '').trim();
@@ -548,10 +621,12 @@ module.exports = function routes(r, ctx) {
     const sig = L.checkImage(q.fail, b.signature, { field: 'signature', label: 'Chữ ký người nhận', max: L.SIGNATURE_MAX, png: true, required: refused || !!cfg.require_signature });
     if (!refused && !b.notice_ack) q.fail(400, 'Cần báo cho người nhận về việc chụp ảnh (mục đích, thời hạn lưu) và xác nhận', { field: 'notice_ack' });
     if (!/^\d{6}$/.test(String(b.otp || '').trim())) q.fail(400, 'Nhập mã nhận hàng 6 số', { field: 'otp' });
+    const cold = coldReading(q, d, 'deliver');   // GT-25: kiểm trước khi thử mã để nhập thiếu nhiệt độ không làm tốn lần thử mã
     const o = q.db.get('SELECT * FROM delivery_otp WHERE delivery_id = ?', d.id);
     if (!o || !d.otp_hash) q.fail(409, 'Chưa có mã nhận hàng, hãy gửi lại mã', { field: 'otp' });
     if (o.wrong >= cfg.otp_max_wrong || o.wrong_total >= cfg.otp_max_wrong_total) q.fail(423, 'Mã nhận hàng bị khóa do nhập sai nhiều lần. Liên hệ điều phối để gửi mã mới', { field: 'otp', locked: true });
-    if (o.expires_at < L.localIso()) q.fail(409, 'Mã nhận hàng đã hết hạn, hãy gửi lại mã', { field: 'otp', expired: true });
+    // Mã hết hạn: trả lời riêng, không tính là nhập sai và không cho biết mã đúng hay sai. Vẫn 409 (đơn còn đang giao, app không xếp hàng).
+    if (o.expires_at < L.localIso()) q.fail(409, 'Mã đã hết hạn. Bấm Gửi lại mã.', { field: 'otp', expired: true, code: 'otp_expired' });
     if (!L.sameHash(d.otp_hash, L.otpHash(q.crypto, d.id, b.otp))) {
       q.db.run('UPDATE delivery_otp SET wrong = wrong + 1, wrong_total = wrong_total + 1 WHERE delivery_id = ?', d.id);
       const left = Math.max(0, Math.min(cfg.otp_max_wrong - o.wrong, cfg.otp_max_wrong_total - o.wrong_total) - 1);
@@ -560,8 +635,17 @@ module.exports = function routes(r, ctx) {
       q.fail(400, left ? `Mã nhận hàng không đúng. Còn ${left} lần thử` : 'Mã không đúng và đã bị khóa. Liên hệ điều phối', { field: 'otp', remaining: left, locked: !left });
     }
     const at = L.localIso();
+    let coldWarn = [];
     const proof = q.db.tx(() => {
-      move(q, d, ['in_transit'], 'delivered', { delivered_at: at });
+      move(q, d, ['in_transit'], 'delivered', { delivered_at: at, ...(cold ? { temp_deliver: cold.temp, temp_deliver_reason: cold.why } : {}) });
+      if (cold) {
+        coldWarn = logCold(q, d, 'deliver', cold);
+        const mins = L.transitMinutes({ picked_at: d.picked_at, delivered_at: at });
+        if (mins != null && mins > cfg.cold_max_hours * 60) {   // quá thời gian vận chuyển tối đa: cảnh báo điều phối, không chặn việc giao
+          ev(q, d, 'cold_alert', { detail: { kind: 'transit_over', minutes: mins, max_hours: cfg.cold_max_hours } });
+          coldWarn.push({ code: 'cold_transit_over', message: `Vận chuyển ${Math.floor(mins / 60)} giờ ${mins % 60} phút, quá ${cfg.cold_max_hours} giờ cho hàng lạnh. Đã báo điều phối` });
+        }
+      }
       const { id } = q.db.run(`INSERT INTO delivery_proofs(delivery_id, kind, photo, signature, recipient_name, relation, lat, lng, otp_ok, reason, note, by_user, at) VALUES (?, 'delivered', ?,?,?,?,?,?, 1, ?,?,?,?)`,
         d.id, photo, sig, name, rel, c.lat, c.lng, refused ? 'photo_refused' : null, refused ? (c.note || 'Người nhận từ chối chụp') : c.note, q.user.id, at);
       if ((d.cod_amount || 0) > 0) q.db.run('INSERT INTO delivery_cod(delivery_id, collector_id, amount, collected_at) VALUES (?,?,?,?)', d.id, q.user.id, d.cod_amount, at);
@@ -569,10 +653,13 @@ module.exports = function routes(r, ctx) {
       return id;
     });
     q.audit('delivery.deliver', 'delivery', d.id, { proof_id: proof, cod: d.cod_amount || 0 });
-    return { ok: true, status: 'delivered', proof_id: proof, cod_collected: d.cod_amount || 0 };
-  });
+    return { ok: true, status: 'delivered', proof_id: proof, cod_collected: d.cod_amount || 0, ...(coldWarn.length ? { warnings: coldWarn } : {}) };
+  };
   r.post('/api/delivery/:id/fail', ACTORS, (q) => {
     const d = load(q, q.params.id); mustActor(q, d);
+    return once(q, d, 'fail', () => fail(q, d));
+  });
+  const fail = (q, d) => {
     if (d.status !== 'in_transit') q.fail(409, 'Đơn không ở trạng thái đang giao');
     const b = q.body, cfg = cfgOf(q), c = common(q, d, cfg);
     if (!L.FAIL_REASONS[b.reason]) q.fail(400, 'Chọn lý do giao không thành công', { field: 'reason' });
@@ -588,5 +675,5 @@ module.exports = function routes(r, ctx) {
     });
     q.audit('delivery.fail', 'delivery', d.id, { reason: b.reason, attempts_left: left });
     return { ok: true, status: 'failed', proof_id: proof, attempts_left: left };
-  });
+  };
 };

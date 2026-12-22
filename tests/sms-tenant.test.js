@@ -375,7 +375,7 @@ test('sms-tenant: CRM tin chăm sóc chỉ theo mẫu; khảo sát có liên k�
     d = await dispatch();
     assert.equal(d.data.sent >= 1, true, JSON.stringify(d.data));
     const st = texts(fp, from).find((x) => /danh gia/.test(x));
-    assert.match(st, /^PK Sao Mai moi ban danh gia chat luong dich vu tai: https:\/\/pk\.example\.vn\/khao-sat\/[0-9a-f]{36}\?clinic=PKS$/);
+    assert.match(st, /^PK Sao Mai moi ban danh gia chat luong dich vu tai: https:\/\/pk\.example\.vn\/khao-sat\/PKS\/[A-Za-z0-9_-]{32}$/);   // Đợt 9: /khao-sat/<MÃ>/<mã phiếu>
     assert.ok(!/Khach|da kham/.test(st), 'không tên người, không nói đã khám');
 
     // --- M5: tin chăm sóc tôn trọng từ chối nhận / DNC ở mọi kênh

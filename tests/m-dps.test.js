@@ -36,6 +36,7 @@ async function world() {
   w.doc2A = await partner(t, { partner_type: 'imaging', partner_id: w.pA, partner_role: 'doctor', practice_license_no: 'CCHN-A-002', full_name: 'BS. Hoàng Nam' });
   w.docB = await partner(t, { partner_type: 'imaging', partner_id: w.pB, partner_role: 'doctor', practice_license_no: 'CCHN-B-001' });
   w.staffB = await partner(t, { partner_type: 'imaging', partner_id: w.pB, partner_role: 'staff' });
+  for (const d of [w.docA, w.doc2A, w.docB]) assert.equal((await t.admin.put('/api/imaging/reader-scopes/' + d.userId, { modalities: ['ALL'] })).status, 200);   // Đợt 9: phạm vi hành nghề trước khi ký
   w.n = 0;
   // Ca mới: chỉ định -> phòng khám gửi đối tác A; images = số tệp DICOM sẵn sàng thêm vào
   w.mk = async ({ images = 1, pdf = false, priority = 'routine', partner_id = w.pA } = {}) => {

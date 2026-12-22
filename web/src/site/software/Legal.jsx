@@ -1,7 +1,8 @@
 // Điều khoản sử dụng và chính sách xử lý dữ liệu cá nhân. BẢN NHÁP, chờ luật sư duyệt (docs/legal-keys/wave6_marketing.json).
-import { Section } from '../common/Layout.jsx';
+
 import { useJSON } from '../common/api.js';
 import { softwarePath } from '../common/route.js';
+import { H1Section as Section } from './content.jsx';
 import { Frame } from './frame.jsx';
 
 function Draft({ version }) {

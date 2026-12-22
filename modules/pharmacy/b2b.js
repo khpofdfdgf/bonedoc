@@ -306,7 +306,21 @@ function routes(r, ctx) {
   }, F);
   r.get('/api/ph/portal/invoices', ['partner'], (q) => {
     const p = me(q);
-    return db.all("SELECT code, total, packed_at, invoice_status, invoice_no FROM ph_b2b_orders WHERE partner_id = ? AND status IN ('packed','returned') ORDER BY id DESC LIMIT 200", p.id);
+    return db.all("SELECT code, total, packed_at, invoice_status, invoice_no FROM ph_b2b_orders WHERE partner_id = ? AND status IN ('packed','returned') ORDER BY id DESC LIMIT 200", p.id)
+      .map(o => ({ ...o, has_file: invoiceOf(p.id, o.code)?.xml ? 1 : 0 }));
+  }, F);
+  // Tệp hóa đơn điện tử (XML) của đơn: chỉ đối tác của đơn tải được. Đơn của đối tác khác, đơn không có: 404 (không phân biệt được hai trường hợp).
+  const invoiceOf = (partnerId, code) => {
+    try {
+      return db.get(`SELECT i.id, i.symbol, i.number, i.xml FROM ph_b2b_orders o JOIN fin_invoices i ON i.source = 'partner_order' AND i.source_id = o.id AND i.kind = 'original' AND i.state = 'issued'
+        WHERE o.partner_id = ? AND o.code = ? ORDER BY i.id DESC LIMIT 1`, partnerId, String(code));
+    } catch { return null; }   // chưa có module tài chính
+  };
+  r.get('/api/ph/portal/invoices/:code/file', ['partner'], (q) => {
+    const p = me(q), inv = invoiceOf(p.id, q.params.code);
+    if (!inv?.xml) q.fail(404, 'Không thấy tệp hóa đơn');
+    q.audit('invoice_download', 'ph_b2b_order', null, { code: String(q.params.code).slice(0, 40), invoice: inv.id });
+    return q.file(inv.xml, 'application/xml; charset=utf-8', `HD-${String(inv.symbol).replace(/[^\w-]/g, '')}-${String(inv.number).replace(/[^\w-]/g, '')}.xml`);
   }, F);
 
   // ================= PHÍA NHÂN VIÊN =================

@@ -41,3 +41,22 @@ Họ tên, SĐT, email, lời nhắn mã hóa bằng khóa chủ (`pctx.PC`). `p
 
 ## Thời hạn lưu
 Đăng ký có trạng thái khác `created` bị xóa sau `platform.trial_retention_days` (mặc định 90) ngày kể từ lúc gửi. Đăng ký đã tạo phòng khám được giữ. Các khóa khác và việc cần luật sư: xem `docs/legal-keys/wave6_marketing.json`.
+
+## Đợt 9: trang phần mềm mở rộng (nhóm PM)
+
+Trang công khai mới: `/phan-mem/tinh-nang[/<nhóm>]`, `/phan-mem/giai-phap[/<loại>]`, `/phan-mem/hoi-dap`, `/phan-mem/bai-viet[/<slug>]` (bài viết: xem `docs/modules/blog.md`).
+Mọi trang có `body` dựng sẵn (`ssrPage`), JSON-LD `BreadcrumbList`; hỏi đáp có `FAQPage`; trang chủ có `SoftwareApplication`; `Organization` chỉ khi có đủ tên và mã số thuế.
+Thông tin công ty: `pctx.services.company?.get?.()` (nhóm CH, trường name, tax_code, address, phone, email, ecommerce_notice), thiếu thì khóa pháp lý `platform.company_*`; dịch vụ lỗi thì dùng khóa.
+
+Tệp nội dung (`platform/modules/marketing/`): `pages.js` (dựng trang, sitemap, dữ liệu API), `spec.js` (nhóm tính năng), `needs.js` (điều cần nhà cung cấp theo mã tính năng),
+`features-a|b|c.js` (lời giới thiệu từng nhóm, Markdown), `solutions.js`, `faq.js`, `spec-snapshot.json`.
+
+Nhóm tính năng (slug): tiep-don, kham-benh, xet-nghiem-cdha, nha-thuoc, tai-chinh, nhan-su-luong, cham-soc-khach-hang, quan-tri, giao-thuoc, app-nguoi-benh, doi-tac, app-nhan-vien, trang-web, tin-nhan-sms-email.
+Giải pháp: da-khoa, chuyen-khoa, nha-khoa, chan-doan-hinh-anh, chuoi-nhieu-chi-nhanh, nha-thuoc-giao-thuoc.
+
+Danh sách tính năng đọc `docs/spec/01..14.json` lúc chạy (giữ 10 phút); không có thư mục docs thì dùng `spec-snapshot.json`.
+Làm mới bản chụp: chạy trong thư mục gốc `node -e "const fs=require('fs');const o=[];for(let i=1;i<=14;i++){for(const x of JSON.parse(fs.readFileSync('docs/spec/'+String(i).padStart(2,'0')+'.json','utf8')).features)o.push([x.id,x.name,x.status==='done'?'d':x.status==='partial'?'p':'x'])}fs.writeFileSync('platform/modules/marketing/spec-snapshot.json',JSON.stringify(o))"`.
+Tính năng `partial` hoặc chạy mô phỏng cần bên ngoài: thêm câu vào `needs.js` (mã -> chữ). Không có câu thì trang ghi "đang hoàn thiện".
+
+API công khai thêm: `GET /api/platform/public/software/features[/<slug>]`, `/solutions[/<slug>]`, `/faq` (giao diện React dùng).
+Sitemap giữ 10 phút (core/site-html.js): bài mới xuất bản có thể chậm tới 10 phút mới vào sitemap.

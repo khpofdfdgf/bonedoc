@@ -31,10 +31,13 @@ const DEFAULTS = {
   capture_gps: 0,                // mặc định TẮT; bật thì chỉ lấy tọa độ một lần lúc xác nhận
   photo_required: 1,
   require_pharmacist_release: true, require_valid_rx: true,
-  prescription_valid_days: 5,
+  prescription_valid_days: 5,   // GT-24: số ngày hiệu lực của đơn thuốc kể từ ngày kê; chỉnh ở "Phí và cấu hình giao". Khóa pháp lý delivery.prescription_valid_days: chờ xác nhận
+  require_signed_rx: 1,         // GT-24: chỉ giao đơn thuốc đã được bác sĩ ký (bệnh án đã ký)
+  cold_max_hours: 4,            // GT-25: thời gian vận chuyển tối đa của đơn cần lạnh (giờ), quá thì cảnh báo điều phối. Khóa pháp lý delivery.cold_max_hours: chờ xác nhận
   blocked_control_classes: ['narcotic', 'psychotropic', 'precursor', 'radioactive', 'toxic', 'special_control'],   // luôn chặn; khóa pháp lý chỉ thêm vào
 };
-const NUMERIC = ['max_attempts', 'otp_max_wrong', 'otp_ttl_minutes', 'otp_max_sends', 'overdue_hours', 'free_over', 'default_fee', 'require_signature', 'photo_retention_days', 'capture_gps'];
+const NUMERIC = ['max_attempts', 'otp_max_wrong', 'otp_ttl_minutes', 'otp_max_sends', 'overdue_hours', 'free_over', 'default_fee', 'require_signature', 'photo_retention_days', 'capture_gps', 'prescription_valid_days', 'require_signed_rx', 'cold_max_hours'];
+const COLD_MIN = 2, COLD_MAX = 8;   // khoảng bảo quản lạnh (°C)
 
 function legalOf(legal) {
   const l = typeof legal?.get === 'function' ? legal.get() : legal;
@@ -50,6 +53,7 @@ function config(db, legal) {
   for (const r of db.all('SELECT key, value FROM delivery_config')) if (NUMERIC.includes(r.key)) c[r.key] = Number(r.value);
   c.photo_retention_days = Math.max(c.photo_retention_days_min, Math.min(c.photo_retention_days_max, c.photo_retention_days));
   c.capture_gps = c.capture_gps && c.capture_gps !== 'false' ? 1 : 0;
+  c.require_signed_rx = c.require_signed_rx && c.require_signed_rx !== 'false' ? 1 : 0;
   return c;
 }
 
@@ -65,6 +69,35 @@ function overdueOf(d, cfg, now = new Date()) {
   if (!ACTIVE.includes(d.status)) return false;
   if (d.scheduled_at) return new Date(d.scheduled_at) < now;
   return d.created_at ? now - utcToDate(d.created_at) > cfg.overdue_hours * 3600e3 : false;
+}
+
+// ---- Chuỗi lạnh (GT-25)
+// Nhiệt độ °C: số, đúng một chữ số thập phân là nhiều nhất (4 hoặc 4.5 hoặc "4,5"), trong khoảng -40..60.
+function parseTemp(fail, v, field) {
+  const s = String(v ?? '').trim().replace(',', '.');
+  if (!/^-?\d{1,2}(\.\d)?$/.test(s)) fail(400, 'Nhập nhiệt độ bằng °C, tối đa một chữ số thập phân (ví dụ 5.5)', { field });
+  const n = Number(s);
+  if (n < -40 || n > 60) fail(400, 'Nhiệt độ ngoài khoảng đo được (-40 đến 60 °C), kiểm tra lại số liệu', { field });
+  return n;
+}
+const tempOut = (n) => n < COLD_MIN || n > COLD_MAX;
+// Thời gian đã vận chuyển (phút) của đơn lạnh: từ lúc nhận hàng đến lúc giao (hoặc đến bây giờ khi còn đang giao).
+function transitMinutes(d, now = new Date()) {
+  if (!d.picked_at) return null;
+  const end = d.delivered_at ? new Date(d.delivered_at) : now;
+  return Math.max(0, Math.round((end - new Date(d.picked_at)) / 60000));
+}
+// Cảnh báo chuỗi lạnh của một đơn (cho điều phối): nhiệt độ ngoài 2-8 °C, quá thời gian vận chuyển.
+function coldAlerts(d, cfg, now = new Date()) {
+  if (!d.requires_cold) return [];
+  const out = [];
+  for (const [k, label] of [['pickup', 'lúc nhận'], ['deliver', 'lúc giao']]) {
+    const t = d['temp_' + k];
+    if (t != null && tempOut(t)) out.push({ code: 'cold_temp_out', when: k, temp: t, reason: d['temp_' + k + '_reason'] || null, message: `Nhiệt độ ${label} ${t} °C, ngoài khoảng ${COLD_MIN}-${COLD_MAX} °C` });
+  }
+  const m = transitMinutes(d, now);
+  if (m != null && m > cfg.cold_max_hours * 60 && ['in_transit', 'delivered'].includes(d.status)) out.push({ code: 'cold_transit_over', minutes: m, message: `Vận chuyển ${Math.floor(m / 60)} giờ ${m % 60} phút, quá ${cfg.cold_max_hours} giờ cho phép với hàng lạnh` });
+  return out;
 }
 
 // ---- Ảnh: data URL base64, kiểm tra kiểu, chữ ký tệp (magic bytes) và dung lượng.
@@ -133,26 +166,51 @@ function legalCheck(q, ctx, d, cfg) {
   let items = [];
   const blocked = new Set([...DEFAULTS.blocked_control_classes, ...[].concat(legalOf(ctx.legal).blocked_control_classes || [])]);   // chỉ thêm, không bớt
   const classes = new Set();
-  if (d.source_type === 'prescription' && d.source_id) {
-    const rx = q.db.get('SELECT id, code, rx_type, issued_at, status FROM prescriptions WHERE id = ?', d.source_id);
-    if (rx) {
+  let unknown = false;   // không biết thành phần thuốc: chặn an toàn (GT-23)
+  if (d.source_type === 'prescription') {
+    const rx = d.source_id ? q.db.get('SELECT id, code, rx_type, issued_at, status FROM prescriptions WHERE id = ?', d.source_id) : null;
+    if (!rx) unknown = true;
+    else {
       // Chỉ giao thuốc kê đơn từ đơn đã được dược sĩ xuất (delivery.require_pharmacist_release).
       if (cfg.require_pharmacist_release !== false && !['dispensed', 'partially_dispensed'].includes(rx.status)) blocks.push({ code: 'not_dispensed', message: `Đơn thuốc ${rx.code} chưa được dược sĩ xuất thuốc, không giao được` });
       items = q.db.all(`SELECT pi.quantity, pi.unit, dr.name, dr.control_class FROM prescription_items pi
         JOIN drugs dr ON dr.id = pi.drug_id WHERE pi.prescription_id = ? ORDER BY pi.id`, rx.id);
+      if (!items.length) unknown = true;
       for (const it of items) classes.add(it.control_class);
       if (['narcotic', 'psychotropic'].includes(rx.rx_type)) classes.add(rx.rx_type);
+      // GT-24: đơn phải đã được bác sĩ ký. Đọc qua dịch vụ chỉ đọc của khám bệnh; không có dịch vụ thì không biết nên chặn.
+      if (cfg.require_signed_rx) {
+        let sg = null;
+        try { sg = ctx.services.clinicalSign?.isSigned?.({ kind: 'prescription', id: rx.id }) ?? null; } catch { sg = null; }
+        if (!sg) blocks.push({ code: 'rx_sign_unknown', message: `Không kiểm tra được chữ ký của đơn thuốc ${rx.code}, nên chưa giao. Báo quản trị hệ thống` });
+        else if (!sg.signed) blocks.push({ code: 'rx_unsigned', message: `Đơn thuốc ${rx.code} chưa được bác sĩ ký (bệnh án chưa ký), không giao được. Nhờ bác sĩ ký bệnh án rồi gán lại` });
+      }
       const issued = utcToDate(rx.issued_at);
       const expires = new Date(issued.getFullYear(), issued.getMonth(), issued.getDate() + Number(cfg.prescription_valid_days) + 1);
       if (cfg.require_valid_rx !== false && new Date() >= expires) blocks.push({ code: 'rx_expired', message: `Đơn thuốc ${rx.code} đã quá hạn giá trị (${cfg.prescription_valid_days} ngày kể từ ngày kê)` });
     }
   }
-  try { for (const c of ctx.services.pharmacy?.deliveryControlClasses?.(q, d) || []) classes.add(c); } catch { /* dược chưa hỗ trợ */ }
+  // Đơn của đối tác mua thuốc: đọc thuốc trong đơn. Bán lẻ: hỏi dược qua ctx.services.pharmacy.deliveryControlClasses (trả mảng, rỗng = biết là không có).
+  if (d.source_type === 'partner_order') {
+    try {
+      items = d.source_id ? q.db.all(`SELECT i.qty AS quantity, dr.unit, dr.name, dr.control_class FROM ph_b2b_order_items i
+        JOIN drugs dr ON dr.id = i.drug_id WHERE i.order_id = ? ORDER BY i.id`, d.source_id) : [];
+    } catch { items = []; }
+    if (!items.length) unknown = true;
+    for (const it of items) classes.add(it.control_class);
+  }
+  let svcKnown = false;
+  try {
+    const got = ctx.services.pharmacy?.deliveryControlClasses?.(q, d);
+    if (Array.isArray(got)) { svcKnown = true; for (const c of got) classes.add(c); }
+  } catch { /* dược chưa hỗ trợ */ }
+  if (d.source_type === 'retail' && !svcKnown) unknown = true;
+  if (unknown) blocks.push({ code: 'unknown_content', message: 'Không xác định được thuốc trong đơn nên chưa kiểm tra được thuốc kiểm soát đặc biệt. Chặn để an toàn: kiểm tra đơn gốc rồi báo quản trị hệ thống' });
   const hit = [...classes].filter(c => blocked.has(c));
   if (hit.length) blocks.push({ code: 'controlled_drug', message: 'Đơn có thuốc gây nghiện, hướng thần hoặc tiền chất: không được giao tận nơi, người bệnh đến nhận trực tiếp', classes: hit });
-  if (d.requires_cold) warnings.push({ code: 'cold_chain', message: 'Bảo quản lạnh (2-8 °C): dùng thùng giữ lạnh, giao ngay, không để dưới nắng' });
+  if (d.requires_cold) warnings.push({ code: 'cold_chain', message: `Bảo quản lạnh (${COLD_MIN}-${COLD_MAX} °C): dùng thùng giữ lạnh, ghi nhiệt độ lúc nhận và lúc giao, giao trong ${cfg.cold_max_hours} giờ, không để dưới nắng` });
   return { blocks, warnings, items };
 }
 
 module.exports = { ACTIVE, FAIL_REASONS, RELATIONS, PHOTO_MAX, SIGNATURE_MAX, DEFAULTS, NUMERIC, legalOf, config, localIso, addDays, utcToDate, maskPhone,
-  overdueOf, checkImage, coord, newCode, validMobile, otpHash, sameHash, makeMessenger, quoteFee, legalCheck };
+  COLD_MIN, COLD_MAX, parseTemp, tempOut, transitMinutes, coldAlerts, overdueOf, checkImage, coord, newCode, validMobile, otpHash, sameHash, makeMessenger, quoteFee, legalCheck };

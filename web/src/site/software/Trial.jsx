@@ -1,8 +1,9 @@
 // Đăng ký dùng thử. Gửi POST /api/platform/public/trial (bẫy bot 'website', đồng ý có phiên bản). Báo lỗi theo từng ô.
 import { useEffect, useRef, useState } from 'react';
-import { Section, Loading, ErrorBox } from '../common/Layout.jsx';
+import { Loading, ErrorBox } from '../common/Layout.jsx';
 import { useJSON, postJSON } from '../common/api.js';
 import { softwarePath, GETAPP_PATH } from '../common/route.js';
+import { H1Section as Section } from './content.jsx';
 import { Frame, SAMPLE_CLINIC } from './frame.jsx';
 
 const EMPTY = { full_name: '', clinic_name: '', phone: '', email: '', province: '', branches: '1', message: '', otp: '', consent: false, website: '' };

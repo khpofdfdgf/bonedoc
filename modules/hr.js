@@ -5,6 +5,7 @@ const timeX = require('./hr/time');
 const payX = require('./hr/pay');
 const extX = require('./hr/ext');
 const peopleX = require('./hr/people');
+const docsX = require('./hr/docs');
 
 const HR = ['hr', 'manager'];                       // quản lý nhân sự
 const VIEW = ['hr', 'manager', 'accountant'];       // xem hồ sơ/lương
@@ -124,7 +125,7 @@ module.exports = {
     addCol('hr_employees', 'resident', 'INTEGER DEFAULT 1');
     addCol('hr_overtime', 'consent_at', 'TEXT');
     addCol('hr_overtime', 'consent_by', 'INTEGER');
-    org.migrate(db); timeX.migrate(db); payX.migrate(db); extX.migrate(db); peopleX.migrate(db);
+    org.migrate(db); timeX.migrate(db); payX.migrate(db); extX.migrate(db); peopleX.migrate(db); docsX.migrate(db);
   },
 
   routes(r0, ctx) {
@@ -182,11 +183,12 @@ module.exports = {
 
     // ================= NS-01 Hồ sơ nhân viên =================
     r.get('/api/hr/employees', VIEW, (q) => {
-      const s = q.query.q ? `%${q.query.q}%` : null;
+      const s = q.query.q ? `%${q.query.q}%` : null, raw = q.query.q ? String(q.query.q).trim() : null;
       q.audit('list', 'hr_employee', null);
       const sc = q.scope.sql('branch_id', 'staff'), rg = H.regionFilter(q, 'branch_id');
-      return db.all(`SELECT * FROM hr_employees WHERE ${sc.sql} AND (? IS NULL OR full_name LIKE ? OR code LIKE ? OR phone LIKE ? OR position LIKE ? OR department LIKE ?)
-        ${rg.sql ? 'AND ' + rg.sql : ''} ORDER BY id DESC LIMIT 500`, ...sc.params, s, s, s, s, s, s, ...rg.params).map(e => present(q, e));
+      // SĐT đã mã hóa (Đợt 9): tìm theo băm, chỉ khớp SĐT đầy đủ (như tìm bệnh nhân)
+      return db.all(`SELECT * FROM hr_employees WHERE ${sc.sql} AND (? IS NULL OR full_name LIKE ? OR code LIKE ? OR phone_hash = ph_hash(?) OR position LIKE ? OR department LIKE ?)
+        ${rg.sql ? 'AND ' + rg.sql : ''} ORDER BY id DESC LIMIT 500`, ...sc.params, s, s, s, raw, s, s, ...rg.params).map(e => present(q, e));
     });
     r.get('/api/hr/me', r.ANY, (q) => {
       const e = myEmp(q); if (!e) return { employee: null };
@@ -215,7 +217,7 @@ module.exports = {
       if (!/^\d{9,12}$/.test(String(b.national_id))) fail(400, 'CCCD phải gồm 9-12 chữ số');
       const hash = C.blindHash(b.national_id);
       if (db.get('SELECT 1 FROM hr_employees WHERE national_id_hash = ?', hash)) fail(409, 'CCCD đã tồn tại trong hồ sơ nhân viên');
-      if (b.tax_code && db.get('SELECT 1 FROM hr_employees WHERE tax_code = ?', b.tax_code)) fail(409, 'Mã số thuế đã tồn tại');
+      if (b.tax_code && db.get('SELECT 1 FROM hr_employees WHERE tax_code_hash = bl_hash(?)', b.tax_code)) fail(409, 'Mã số thuế đã tồn tại');
       if (b.user_id && !db.get('SELECT 1 FROM users WHERE id = ?', b.user_id)) fail(400, 'Tài khoản người dùng không tồn tại');
       if (b.user_id && db.get('SELECT 1 FROM hr_employees WHERE user_id = ?', b.user_id)) fail(409, 'Tài khoản đã liên kết nhân viên khác');
       if (b.status && !EMP_STATUS.includes(b.status)) fail(400, 'Trạng thái không hợp lệ');
@@ -252,7 +254,7 @@ module.exports = {
         if (db.get('SELECT 1 FROM hr_employees WHERE user_id = ? AND id <> ?', Number(b.user_id), e.id)) fail(409, 'Tài khoản đã liên kết nhân viên khác');
       }
       if (b.resident !== undefined) b.resident = (b.resident === false || b.resident === 0 || b.resident === '0' || b.resident === 'false') ? 0 : 1;
-      if (b.tax_code && b.tax_code !== e.tax_code && db.get('SELECT 1 FROM hr_employees WHERE tax_code = ? AND id <> ?', b.tax_code, e.id)) fail(409, 'Mã số thuế đã tồn tại');
+      if (b.tax_code && b.tax_code !== e.tax_code && db.get('SELECT 1 FROM hr_employees WHERE tax_code_hash = bl_hash(?) AND id <> ?', b.tax_code, e.id)) fail(409, 'Mã số thuế đã tồn tại');
       if (b.national_id !== undefined) {
         if (!/^\d{9,12}$/.test(String(b.national_id))) fail(400, 'CCCD phải gồm 9-12 chữ số');
         const h = C.blindHash(b.national_id);
@@ -725,7 +727,7 @@ ${(d.warnings || []).length ? `<p class="warn noprint">Lưu ý: ${esc(d.warnings
       if (!q.scope.regions('staff').includes(rid)) fail(403, 'Khu vực ngoài phạm vi của bạn');
       return { sql: `COALESCE((SELECT region_id FROM branches WHERE id = ${col}), 1) = ?`, params: [rid] };
     };
-    org.routes(r, ctx, H); timeX.routes(r, ctx, H); payX.routes(r, ctx, H); extX.routes(r, ctx, H); peopleX.routes(r, ctx, H);
+    org.routes(r, ctx, H); timeX.routes(r, ctx, H); payX.routes(r, ctx, H); extX.routes(r, ctx, H); peopleX.routes(r, ctx, H); docsX.routes(r, ctx, H);
     // Dịch vụ cho module khác (riêng từng phòng khám): tiếp đón gọi trước khi đặt hẹn với bác sĩ.
     ctx.services.hrSchedule = { canBook: (doctorId, startAt, endAt) => {
       if (!doctorId || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(startAt || ''))) return { ok: false, reason: 'Thiếu bác sĩ hoặc giờ hẹn' };

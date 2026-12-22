@@ -137,8 +137,21 @@ test('GH: buildFailBody và gom thu hộ theo ngày', async () => {
 // ---------------------------------------------------------------- nguồn tin đẩy + máy chủ
 
 let t, dispatcher, ship1, ship2, n = 0;
-const mk = (o = {}) => t.db.run(`INSERT INTO deliveries(code, branch_id, source_type, recipient_name, recipient_phone, address, cod_amount, fee, status, requires_cold, seal_code)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?)`, 'GHM' + (++n) + '-' + Date.now(), 1, o.source_type ?? 'other', 'Nguyễn Văn A', '0912345678', '12 Lê Lợi, Quận 1', o.cod ?? 0, 15000, o.status ?? 'packed', 0, null).id;
+const mk = (o = {}) => t.db.run(`INSERT INTO deliveries(code, branch_id, source_type, source_id, recipient_name, recipient_phone, address, cod_amount, fee, status, requires_cold, seal_code)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, 'GHM' + (++n) + '-' + Date.now(), 1, o.source_type ?? 'other', o.source_id ?? null, 'Nguyễn Văn A', '0912345678', '12 Lê Lợi, Quận 1', o.cod ?? 0, 15000, o.status ?? 'packed', o.cold ? 1 : 0, null).id;
+// Đơn thuốc hợp lệ để giao: đã xuất, còn hạn, thuốc thường, bệnh án của lượt khám đã ký (GT-24).
+let rxSeq = 0;
+const goodRx = () => {
+  const k = 'GM' + (++rxSeq) + Date.now() % 100000;
+  const pat = t.db.run('INSERT INTO patients(code, full_name) VALUES (?, ?)', 'BN' + k, 'Bệnh nhân ' + k).id;
+  const visit = t.db.run('INSERT INTO visits(code, patient_id) VALUES (?, ?)', 'LK' + k, pat).id;
+  const e = t.db.run("INSERT INTO clinical_encounters(visit_id, patient_id, status, signed_at) VALUES (?,?,'signed','2026-01-01T00:00:00')", visit, pat).id;
+  t.db.run("INSERT INTO clinical_signatures(encounter_id, signed_by, hash) VALUES (?,1,'x')", e);
+  const drug = t.db.run("INSERT INTO drugs(code, name, active_ingredient, unit, control_class) VALUES (?, 'Thuốc thường', 'x', 'viên', 'normal')", 'D' + k).id;
+  const rx = t.db.run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, rx_type, issued_at, status) VALUES (?,?,?,1,'normal',?, 'dispensed')", 'RX' + k, visit, pat, new Date().toISOString().replace('T', ' ').slice(0, 19)).id;
+  t.db.run("INSERT INTO prescription_items(prescription_id, drug_id, quantity, unit) VALUES (?,?,1,'viên')", rx, drug);
+  return rx;
+};
 const status = (id) => t.db.get('SELECT status FROM deliveries WHERE id = ?', id).status;
 const lastCode = (id) => /(\d{6})/.exec(t.app.ctx.services.delivery.mockOutbox().filter((x) => x.delivery_id === id).pop().text)[1];
 const deliverBody = (otp, extra = {}) => ({ photo: JPEG(), signature: PNG, recipient_name: 'Nguyễn Thị B', relation: 'Con', otp, notice_ack: true, ...extra });
@@ -225,7 +238,7 @@ test('GH: gh_assigned: nhân viên theo assigned_to, đối tác theo carrier_pa
 
 test('GH: đối tác vận chuyển chỉ thấy đơn của mình; người giao không thấy tên thuốc/chẩn đoán', async () => {
   const a = await mkPartner('gh_vc_x', 'logistics', 711), b = await mkPartner('gh_vc_y', 'logistics', 712), buyer = await mkPartner('gh_buyer_y', 'buyer', 711);
-  const mine = mk({ source_type: 'prescription' }), other = mk();
+  const mine = mk({ source_type: 'prescription', source_id: goodRx() }), other = mk();
   await dispatcher.post(`/api/delivery/${mine}/assign`, { carrier_partner_id: 711 });
   await dispatcher.post(`/api/delivery/${other}/assign`, { carrier_partner_id: 712 });
   assert.deepEqual((await a.get('/api/delivery/mine')).data.map((x) => x.id), [mine]);
@@ -288,4 +301,23 @@ test('GH: thu hộ và nộp tiền: nộp trùng một đơn bị 409, nộp th
   assert.equal((await ship2.get('/api/delivery/cod')).data.pending, 0);
   assert.equal((await ship2.post('/api/delivery/cod/handover', {})).status, 409, 'không còn gì để nộp');
   assert.ok(!(await ship1.get('/api/delivery/cod')).data.rows.some((r) => ids.includes(r.delivery_id)));
+});
+
+test('GH9: nhiệt độ hàng lạnh và client_ref ở phần thuần của app', async () => {
+  const C = await imp('staff/gh/core.js');
+  assert.deepEqual([C.COLD_MIN, C.COLD_MAX], [2, 8]);
+  assert.deepEqual(C.parseTemp('5,5'), { ok: true, value: 5.5 });
+  for (const bad of ['', 'abc', '5.55', '99', '-50']) assert.equal(C.parseTemp(bad).ok, false, bad);
+  assert.deepEqual(C.coldFields({ temp: '5' }), { ok: true, body: { temp_c: 5 } });
+  assert.equal(C.coldFields({ temp: '12' }).field, 'temp_reason');
+  assert.deepEqual(C.coldFields({ temp: '12', tempReason: ' Mở thùng lâu ' }).body, { temp_c: 12, temp_reason: 'Mở thùng lâu' });
+  const ref = C.newClientRef();
+  assert.match(ref, /^[A-Za-z0-9_-]{8,64}$/);
+  assert.notEqual(ref, C.newClientRef());
+  const base = { otp: '123456', name: 'Nguyễn Thị B', relation: 'Bản thân', photo: JPEG(), ack: true };
+  assert.equal(C.buildDeliverBody({ ...base, cold: true }, CFG).field, 'temp_c');
+  const b = C.buildDeliverBody({ ...base, cold: true, temp: '4.5', clientRef: ref }, CFG);
+  assert.equal(b.body.temp_c, 4.5); assert.equal(b.body.client_ref, ref);
+  assert.equal('temp_c' in C.buildDeliverBody(base, CFG).body, false, 'đơn thường không gửi nhiệt độ');
+  assert.equal(C.buildFailBody({ reason: 'absent', photo: JPEG(), clientRef: ref }, CFG).body.client_ref, ref);
 });

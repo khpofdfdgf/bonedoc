@@ -143,6 +143,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Phòng & thiết bị (`queue_rooms`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | Kiosk & màn hình TV (`queue_kiosks`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | Nhập/xuất hồ sơ (`patients_import`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `reception.import_patients`, `reception.export_patients` |
+| Thiết lập phòng khám (`adm_setup`) | setup |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
 | Trang web phòng khám (`site_editor`) | site |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
 | Thuê bao & thanh toán (`sub_billing`) | subscription | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Zalo OA & chatbot (`zalo_bot`) | zalobot |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
@@ -167,6 +168,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/adm/backups/:id/verify` | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api/adm/backups/check` | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/adm/backups/drills` | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/adm/backups/schedule` | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| PUT | `/api/adm/backups/schedule` | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/adm/backups/status` | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api/adm/bhyt/check-card` |  | [x] | [x] |  |  |  | [x] |  | [x] |  |  |  |  |  |
 | GET | `/api/adm/bhyt/claims` |  |  | [x] |  |  |  |  |  | [x] | [x] |  |  |  |  |
@@ -231,6 +234,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/adm/privacy/transfers` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api/adm/privacy/transfers/:id/decision` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/adm/report-datasets` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/adm/report-runs/:id/file` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| GET | `/api/adm/report-runs/mine` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/adm/report-schedules` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api/adm/report-schedules` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | DELETE | `/api/adm/report-schedules/:id` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
@@ -730,6 +735,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/hr/contracts` |  |  | [x] |  |  |  |  |  |  |  | [x] |  |  |  |
 | GET | `/api/hr/contracts/:id/appendices` |  |  | [x] |  |  |  |  |  |  | [x] | [x] |  |  | quyền hạn `hr.salary.view` |
 | POST | `/api/hr/contracts/:id/appendices` |  |  | [x] |  |  |  |  |  |  |  | [x] |  |  |  |
+| GET | `/api/hr/contracts/:id/pdf` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/contracts/:id/print` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/hr/contracts/:id/terminate` |  |  | [x] |  |  |  |  |  |  |  | [x] |  |  |  |
 | GET | `/api/hr/courses` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
@@ -848,6 +854,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/hr/payslips/:id` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/hr/payslips/:id/complaints` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/lines` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| GET | `/api/hr/payslips/:id/pdf` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/print` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/protected` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/mine` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
@@ -925,6 +932,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/imaging/ptl/files/:id/download` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | PUT | `/api/imaging/ptl/files/:id/parts/:n` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/lookup` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/my-scope` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/orders` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/orders/:id` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | POST | `/api/imaging/ptl/orders/:id/files` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
@@ -936,6 +944,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/imaging/ptl/stats` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/templates` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/worklist` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/reader-scopes` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
+| PUT | `/api/imaging/reader-scopes/:id` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/imaging/reconcile` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 
 ### /api/legal/
@@ -1169,6 +1179,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/ph/portal/catalog` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/ph/portal/debt` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/ph/portal/invoices` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/ph/portal/invoices/:code/file` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/ph/portal/orders` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | POST | `/api/ph/portal/orders` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/ph/portal/orders/:id` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
@@ -1249,6 +1260,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/public/reception/display` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/site` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/site/media/:id` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
+| GET | `/api/public/survey/:token` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
+| POST | `/api/public/survey/:token` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/track/:token` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 
 ### /api/push/
@@ -1377,6 +1390,14 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | GET | `/api/scope/me` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+
+### /api/setup/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GET | `/api/setup/summary` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/setup/tasks` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
+| PUT | `/api/setup/tasks/:key/hidden` |  | [x] |  |  |  |  |  |  |  |  |  |  |  |  |
 
 ### /api/site/
 

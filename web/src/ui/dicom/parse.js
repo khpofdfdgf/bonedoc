@@ -8,7 +8,9 @@
 // Hỗ trợ: Implicit/Explicit VR Little Endian, Explicit VR Big Endian, chuỗi độ dài không xác định (SQ), 8/16 bit có/không dấu,
 // BitsStored, MONOCHROME1/2, RGB (cả planar), YBR_FULL, nhiều khung, RLE Lossless, JPEG baseline/extended (1.2.840.10008.1.2.4.50/51).
 // Các định dạng nén khác -> thông báo tiếng Việt, không treo. Mọi vòng lặp đều chặn biên bộ nhớ và có giới hạn số phần tử/độ sâu.
-// shortcut: không hỗ trợ Deflated (1.2.840.10008.1.2.1.99), JPEG lossless/JPEG-LS/JPEG 2000, PALETTE COLOR, 32 bit; nâng cấp khi có nhu cầu.
+// Deflated (1.2.840.10008.1.2.1.99): gọi `await inflateDeflated(buf)` trước (DecompressionStream('deflate-raw')), rồi đưa kết quả vào decodeFrames.
+// JPEG Lossless (.57, .70): bộ giải tự viết ở jpeg-lossless.js (1-4 kênh, 2-16 bit).
+// shortcut: không hỗ trợ JPEG-LS / JPEG 2000, PALETTE COLOR, 32 bit; nâng cấp khi có nhu cầu.
 
 export const TS = {
   IMPLICIT: '1.2.840.10008.1.2',
@@ -18,12 +20,13 @@ export const TS = {
   RLE: '1.2.840.10008.1.2.5',
   JPEG_BASELINE: '1.2.840.10008.1.2.4.50',
   JPEG_EXTENDED: '1.2.840.10008.1.2.4.51',
+  JPEG_LOSSLESS: '1.2.840.10008.1.2.4.57',
+  JPEG_LOSSLESS_SV1: '1.2.840.10008.1.2.4.70',
 };
+import { decodeJpegLossless } from './jpeg-lossless.js';
 
 const TS_NAMES = {
   '1.2.840.10008.1.2.1.99': 'Deflate',
-  '1.2.840.10008.1.2.4.57': 'JPEG Lossless',
-  '1.2.840.10008.1.2.4.70': 'JPEG Lossless (SV1)',
   '1.2.840.10008.1.2.4.80': 'JPEG-LS Lossless',
   '1.2.840.10008.1.2.4.81': 'JPEG-LS Near-lossless',
   '1.2.840.10008.1.2.4.90': 'JPEG 2000 Lossless',
@@ -34,7 +37,7 @@ const TS_NAMES = {
   '1.2.840.10008.1.2.4.102': 'MPEG-4 AVC/H.264',
   '1.2.840.10008.1.2.4.201': 'HTJ2K',
 };
-const unsupportedMsg = (ts) => `Định dạng nén ${TS_NAMES[ts] || 'lạ'} (${ts}) chưa xem được trên trình duyệt, tải về mở bằng phần mềm DICOM.`;
+const unsupportedMsg = (ts) => `Định dạng nén ${TS_NAMES[ts] || 'lạ'} (${ts}) chưa xem được trên trình duyệt. Tải tệp để xem bằng phần mềm chuyên dụng.`;
 
 const UNDEF = 0xFFFFFFFF;
 const LONG_VR = new Set(['OB', 'OW', 'OF', 'OD', 'OL', 'OV', 'SQ', 'UN', 'UT', 'UC', 'UR']);
@@ -152,6 +155,46 @@ function readFragments(S, p, le) {
   return { frags, bot, truncated };
 }
 
+const INFLATED = new WeakSet();   // ArrayBuffer đã giải Deflate bởi inflateDeflated
+const MAX_INFLATED = 512 * 1024 * 1024;
+
+// Tệp Deflated Explicit VR LE: giữ nhóm 0002, giải nén phần còn lại; trả ArrayBuffer mới (hoặc chính đầu vào nếu không phải Deflated).
+// Ném Error(tiếng Việt) khi trình duyệt không có DecompressionStream('deflate-raw') hoặc dữ liệu hỏng / giải ra quá lớn.
+export async function inflateDeflated(input) {
+  const ab = toArrayBuffer(input);
+  if (!ab) return input;
+  const u8 = new Uint8Array(ab);
+  if (u8.length < 140 || u8[128] !== 0x44 || u8[129] !== 0x49 || u8[130] !== 0x43 || u8[131] !== 0x4D) return ab;
+  const dv = new DataView(ab);
+  let p = 132, ts = '';
+  while (p + 8 <= u8.length && dv.getUint16(p, true) === 2) {
+    const el = readElem({ dv, u8, n: u8.length }, p, true, true);
+    if (!el || el.len === UNDEF || el.len > u8.length - el.vo) return ab;
+    if (el.tag === 0x00020010) ts = latin1(u8, el.vo, el.len);
+    p = el.vo + el.len;
+  }
+  if (ts !== TS.DEFLATE) return ab;
+  if (typeof DecompressionStream !== 'function') throw new Error(unsupportedMsg(ts));
+  let out;
+  try {
+    const rd = new Blob([u8.subarray(p)]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    const chunks = []; let total = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_INFLATED) { await rd.cancel(); throw new Error('big'); }
+      chunks.push(value);
+    }
+    out = new Uint8Array(p + total);
+    out.set(u8.subarray(0, p), 0);
+    let o = p;
+    for (const c of chunks) { out.set(c, o); o += c.length; }
+  } catch { throw new Error('Tệp DICOM nén Deflate bị hỏng hoặc quá lớn, không giải nén được.'); }
+  INFLATED.add(out.buffer);
+  return out.buffer;
+}
+
 function parse(input) {
   const ab = toArrayBuffer(input);
   if (!ab) return { ok: false, error: 'Không phải tệp DICOM hợp lệ.' };
@@ -167,7 +210,7 @@ function parse(input) {
     if (el.tag === 0x00020010) ts = latin1(u8, el.vo, el.len);
     p = el.vo + el.len;
   }
-  if (ts === TS.DEFLATE) return { ok: false, error: unsupportedMsg(ts), transferSyntax: ts };
+  if (ts === TS.DEFLATE && !INFLATED.has(ab)) return { ok: false, error: 'Tệp DICOM nén Deflate: cần giải nén trước (inflateDeflated), hoặc trình duyệt chưa hỗ trợ giải nén. Tải tệp để xem bằng phần mềm chuyên dụng.', transferSyntax: ts };
   const explicit = ts !== TS.IMPLICIT, le = ts !== TS.EXPLICIT_BE;
   const tags = {};
   let pixel = null;
@@ -364,7 +407,7 @@ function decode(input) {
   const u8 = h.u8;
 
   if (!px.encapsulated) {
-    if (ts !== TS.IMPLICIT && ts !== TS.EXPLICIT_LE && ts !== TS.EXPLICIT_BE) return fail(unsupportedMsg(ts));
+    if (ts !== TS.IMPLICIT && ts !== TS.EXPLICIT_LE && ts !== TS.EXPLICIT_BE && ts !== TS.DEFLATE) return fail(unsupportedMsg(ts));
     if (px.truncated || px.len < fb * nFrames) return fail('Dữ liệu điểm ảnh bị cắt ngắn (tệp chưa tải đủ hoặc bị hỏng).');
     const planar = t.planarConfiguration === 1;
     const make = (i) => {
@@ -396,6 +439,19 @@ function decode(input) {
     });
     // Giải thử khung đầu để báo lỗi sớm khi tệp RLE hỏng
     try { void frames[0]; } catch { return fail('Dữ liệu RLE trong tệp DICOM bị hỏng.'); }
+    return { ...base, kind: samples === 3 ? 'rgb' : 'mono', frames };
+  }
+  if (ts === TS.JPEG_LOSSLESS || ts === TS.JPEG_LOSSLESS_SV1) {
+    const frames = lazyFrames(nFrames, (i) => {
+      const d = decodeJpegLossless(concat(u8, ff[i]));
+      if (d.rows !== rows || d.cols !== cols || d.comps !== samples) throw new Error('JPEG Lossless không khớp kích thước ảnh DICOM.');
+      if (ba === 8 && d.precision > 8) throw new Error('JPEG Lossless không khớp độ sâu bit của ảnh DICOM.');
+      let bytes;
+      if (ba === 8) bytes = d.data instanceof Uint8Array ? d.data : Uint8Array.from(d.data);
+      else { bytes = new Uint8Array(d.data.length * 2); const v = new DataView(bytes.buffer); for (let k = 0; k < d.data.length; k++) v.setUint16(2 * k, d.data[k], true); }
+      return samples === 3 ? toRgb(bytes, n, false, ybr) : toMono(bytes, n, ba, signed, bitsStored, true);
+    });
+    try { void frames[0]; } catch (e) { return fail(e?.message || 'Dữ liệu JPEG Lossless trong tệp DICOM bị hỏng.'); }
     return { ...base, kind: samples === 3 ? 'rgb' : 'mono', frames };
   }
   return fail(unsupportedMsg(ts));

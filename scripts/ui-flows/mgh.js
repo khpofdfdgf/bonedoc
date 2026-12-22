@@ -119,6 +119,13 @@ module.exports = async ({ B, base, step, shot, login }) => {
     await tapToast(screen('gh_order') + ' button', 'Đã nhận hàng, bắt đầu giao', /giữ lạnh/);
 
     await check('[data-gh="pickup"]', 'thùng giữ lạnh');
+    // GT-25: nhiệt độ lúc nhận bắt buộc với đơn lạnh; ngoài 2-8 °C thì hiện cảnh báo và bắt ghi lý do
+    await tapToast(screen('gh_order') + ' button', 'Đã nhận hàng, bắt đầu giao', /nhiệt độ/i);
+    await B.type('[data-gh="pickup"] input[name="temp_c"]', '12');
+    need(await B.waitFor("document.querySelector('[data-gh=\"cold-out\"]')", 5000), 'ngoài 2-8 °C phải hiện cảnh báo');
+    await tapToast(screen('gh_order') + ' button', 'Đã nhận hàng, bắt đầu giao', /lý do/i);
+    await B.type('[data-gh="pickup"] input[name="temp_reason"]', 'Mở thùng lâu ở cửa hàng');
+    await shot('3a-nhiet-do-ngoai-khoang');
     await offline(true);
     try {
       await tapToast(screen('gh_order') + ' button', 'Đã nhận hàng, bắt đầu giao', /Cần có mạng/);
@@ -145,6 +152,8 @@ module.exports = async ({ B, base, step, shot, login }) => {
     await ST.open(B, base, 'gh_order', { id: G.A.id });
     await B.waitFor("document.querySelector('[data-gh=\"deliver\"]')", 15000);
     await B.type('[data-gh="deliver"] .pa-otp', otp);
+    await tapToast('[data-gh-submit="deliver"]', '', /nhiệt độ/i);   // đơn lạnh: nhiệt độ lúc giao bắt buộc (GT-25)
+    await B.type('[data-gh="deliver"] input[name="temp_c"]', '5.5');
     await tapToast('[data-gh-submit="deliver"]', '', /ảnh/i);
 
     const info = await putPhoto('photo');
@@ -174,6 +183,16 @@ module.exports = async ({ B, base, step, shot, login }) => {
     const bytes = Buffer.from(String(p.photo).split(',')[1], 'base64').length;
     need(bytes <= 1 << 20, 'ảnh lưu quá 1 MB: ' + bytes);
     return `ảnh ${Math.round(bytes / 1024)} KB`;
+  });
+
+  await step('điều phối thấy nhiệt độ lúc nhận 12 °C (kèm lý do) + lúc giao 5.5 °C và cảnh báo hàng lạnh', async () => {
+    await ST.login(B, base, login, 'duocsi_kv1');
+    const d = (await ST.api(B, 'GET', `/api/delivery/${G.A.id}`)).data;
+    need(d.delivery.cold.temp_pickup === 12 && d.delivery.cold.temp_deliver === 5.5, 'nhiệt độ: ' + JSON.stringify(d.delivery.cold));
+    need(d.delivery.cold.temp_pickup_reason === 'Mở thùng lâu ở cửa hàng', 'thiếu lý do: ' + JSON.stringify(d.delivery.cold));
+    need(d.cold_alerts.some((a) => a.code === 'cold_temp_out' && a.when === 'pickup'), 'thiếu cảnh báo điều phối: ' + JSON.stringify(d.cold_alerts));
+    need(d.events.some((e) => e.event === 'cold_alert'), 'thiếu sự kiện cold_alert');
+    need((await ST.api(B, 'GET', '/api/delivery/stats')).data.cold_alerts >= 1, 'thống kê cảnh báo lạnh');
   });
 
   await step('Thu hộ: tiền chưa nộp 250.000, nộp tiền (hỏi lại), còn 0, có phiếu nộp', async () => {

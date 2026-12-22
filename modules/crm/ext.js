@@ -460,7 +460,7 @@ function routes(r, ctx, H) {
     { id: 'wait', type: 'csat', topic: 'wait', text: 'Thời gian chờ' }, { id: 'facility', type: 'csat', topic: 'facility', text: 'Cơ sở vật chất' },
     { id: 'comment', type: 'text', text: 'Ý kiến khác' }] };
   const activeForm = () => { const f = db.get('SELECT * FROM crm_survey_forms WHERE active = 1 ORDER BY id DESC LIMIT 1'); return f ? { id: f.id, title: f.title, questions: JSON.parse(f.questions) } : { id: null, ...DEFAULT_FORM }; };
-  const SURVEY_DELAY_MIN = 15, SURVEY_SLA_HOURS = 2, SURVEY_TOKEN_DAYS = 7;
+  const SURVEY_DELAY_MIN = 15, SURVEY_SLA_HOURS = 2, SURVEY_TOKEN_DAYS = 14;   // phiếu hết hạn sau 14 ngày
   r.get('/api/crm/survey-forms', CAMPAIGN_ROLES, () => ({ active: activeForm(), default: DEFAULT_FORM, history: db.all('SELECT id, title, active, created_at FROM crm_survey_forms ORDER BY id DESC LIMIT 20') }));
   r.put('/api/crm/survey-forms', MGR, (q) => {
     const b = q.body, qs = b.questions;
@@ -480,8 +480,8 @@ function routes(r, ctx, H) {
     q.audit('save', 'crm_survey_form', id, { questions: clean.length }); return { id };
   });
   // Lưu một khảo sát. Điểm NPS ≤ 6: tạo nhiệm vụ gọi lại cho quản lý (cảnh báo điểm thấp). Mỗi lượt khám chỉ một khảo sát (chỉ mục duy nhất).
-  function saveSurvey({ visit, answers, userId }) {
-    const form = activeForm(), nps = answers.nps;
+  function saveSurvey({ visit, answers, userId, form: formIn }) {
+    const form = formIn ?? activeForm(), nps = answers.nps;
     if (!Number.isInteger(nps) || nps < 0 || nps > 10) fail(400, 'Điểm NPS phải là số nguyên 0-10', { field: 'nps' });
     const csat = {}, extra = {};
     for (const x of form.questions) {
@@ -492,7 +492,7 @@ function routes(r, ctx, H) {
     if (db.get("SELECT 1 FROM crm_feedback WHERE kind = 'survey' AND visit_id = ?", visit.id)) fail(409, 'Lượt khám này đã có khảo sát');
     return db.tx(() => {
       const { id } = db.run("INSERT INTO crm_feedback(kind, patient_id, visit_id, nps, csat, comment, answers, created_by) VALUES ('survey',?,?,?,?,?,?,?)",
-        visit.patient_id, visit.id, nps, JSON.stringify(csat), answers.comment ? String(answers.comment).slice(0, 2000) : null, JSON.stringify(extra), userId ?? null);
+        visit.patient_id, visit.id, nps, JSON.stringify(csat), answers.comment ? db.crypto.encField(String(answers.comment).slice(0, 2000)) : null, db.crypto.encField(JSON.stringify(extra)), userId ?? null);   // câu trả lời tự do có thể chứa chuyện sức khỏe: mã hóa khi lưu (db.get / db.all tự giải mã)
       let alert = false;
       if (nps <= 6) { alert = true; db.run("INSERT INTO crm_tasks(patient_id, title, due_at, source, ref_id) VALUES (?,?,?, 'survey_low', ?)", visit.patient_id, `Gọi lại khách điểm hài lòng thấp (NPS ${nps})`, localIso(addDays(new Date(), 1)), id); }
       return { id, alert };
@@ -500,32 +500,43 @@ function routes(r, ctx, H) {
   }
   const hashTok = (t) => crypto.createHash('sha256').update(t).digest('hex');
   // Xếp một tin khảo sát vào hàng đợi kèm liên kết một lần. Trả về { ok, reason } để báo cáo; không gửi nếu khách có khiếu nại đang xử lý (trừ khi quản lý cho phép).
+  // Kênh 'auto' (mặc định): theo kênh thông báo của phòng khám (reception.patient_channel): app_then_sms -> app trước, chưa có app thì SMS mẫu survey_invite
+  // (chuyển lúc gửi, xem surveyFallback); app_only -> app; sms_only -> SMS.
+  const PATIENT_CHANNELS = ['app_then_sms', 'app_only', 'sms_only'];
+  const patientChannel = () => { const v = setting('reception.patient_channel'); return PATIENT_CHANNELS.includes(v) ? v : 'app_then_sms'; };
+  const surveyFallback = (m) => (m.channel === 'app' && m.tpl === 'survey_invite' && /^survey:/.test(m.dedupe_key || '') && patientChannel() === 'app_then_sms' ? 'sms' : null);
+  const originOf = () => [setting('reception.public_url'), process.env.PUBLIC_URL].map(x => String(x || '').trim().replace(/\/+$/, '')).find(x => /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(x)) ?? '';
   function queueSurvey(v, p, channel, { allowOpenComplaint = false } = {}) {
     if (!allowOpenComplaint && db.get("SELECT 1 FROM crm_feedback WHERE kind = 'complaint' AND patient_id = ? AND status IN ('new','processing')", p.id)) return { ok: false, reason: 'complaint_open' };
+    const pc = patientChannel();
+    if (channel === 'auto') channel = pc === 'sms_only' ? 'sms' : 'app';
     const addr = (channel === 'app' ? 'app:' + p.id : channel === 'email' ? p.email : p.phone) || null;   // app: không cần SĐT (cùng addrOf của crm.js)
     if (!addr) return { ok: false, reason: 'no_contact' };
     if (db.get('SELECT 1 FROM crm_outbox WHERE dedupe_key = ?', `survey:${v.id}`)) return { ok: false, reason: 'duplicate' };
-    const token = crypto.randomBytes(18).toString('hex'), form = activeForm();
-    // Liên kết khảo sát: địa chỉ công khai (cài đặt reception.public_url hoặc PUBLIC_URL) + /khao-sat/<mã>. Qua cổng SMS thì phải là liên kết http(s) hợp lệ
+    // Mã phiếu: 24 byte ngẫu nhiên (192 bit) dạng base64url (32 ký tự); chỉ lưu băm SHA-256.
+    const token = crypto.randomBytes(24).toString('base64url'), form = activeForm();
+    // Liên kết khảo sát: địa chỉ công khai (cài đặt reception.public_url hoặc PUBLIC_URL) + /khao-sat/<MÃ phòng khám>/<mã phiếu>. Qua cổng SMS thì phải là liên kết http(s) hợp lệ
     // (mẫu survey_invite, không tên người, không nói đã khám); không dựng được thì không gửi SMS, các kênh khác vẫn gửi.
-    const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
-    const origin = [setting('reception.public_url'), process.env.PUBLIC_URL].map(x => String(x || '').trim().replace(/\/+$/, '')).find(x => ORIGIN.test(x)) ?? '';
+    const origin = originOf();
     const code = ctx.tenant?.code ?? ctx.platform?.code;
-    const link = `${origin}/khao-sat/${token}${code ? '?clinic=' + encodeURIComponent(code) : ''}`;
+    const link = `${origin}/khao-sat/${code ? code + '/' : ''}${token}`;
     const viaGate = channel === 'sms' && !!smsGw();
+    // Hàng app của kênh app_then_sms mang sẵn mẫu SMS (tpl, tpl_vars) để chuyển sang SMS khi người bệnh chưa dùng app; cần liên kết tuyệt đối.
+    const appFb = channel === 'app' && pc === 'app_then_sms' && !!origin && link.length <= 120;
     // Kênh app dùng liên kết tương đối (mở cùng gốc với app); SMS qua cổng thì phải có địa chỉ công khai (liên kết tương đối vô dụng trong tin SMS).
     // shortcut: SMS không qua cổng (mô phỏng, không có nền tảng) vẫn nhận liên kết tương đối như cũ; siết khi có nhà cung cấp SMS thật không qua cổng.
     if (viaGate && (!origin || link.length > 120)) return { ok: false, reason: 'no_link' };
     db.run('INSERT INTO crm_survey_tokens(token_hash, visit_id, patient_id, form_id, expires_at) VALUES (?,?,?,?,?)', hashTok(token), v.id, p.id, form.id, new Date(Date.now() + SURVEY_TOKEN_DAYS * 86400e3).toISOString());
-    const body = channel === 'sms' ? `${clinicName()} mời bạn đánh giá chất lượng dịch vụ tại: ${link}` : `Cảm ơn ${p.full_name} đã khám. Mời bạn đánh giá mức hài lòng (0-10): ${link}`;
+    // Nội dung trung tính: không tên người bệnh, không nói đã khám hay khám gì (thông báo hiện trên màn hình khóa / SMS).
+    const body = channel === 'sms' ? `${clinicName()} mời bạn đánh giá chất lượng dịch vụ tại: ${link}` : `${clinicName()} mời bạn đánh giá mức hài lòng (0-10): ${link}`;
     db.run(`INSERT INTO crm_outbox(patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl, tpl_vars) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      p.id, channel, 'care', addr, body, 'visit', v.id, localIso(), `survey:${v.id}`, viaGate ? 'survey_invite' : null, viaGate ? JSON.stringify({ link }) : null);
+      p.id, channel, 'care', addr, body, 'visit', v.id, localIso(), `survey:${v.id}`, viaGate || appFb ? 'survey_invite' : null, viaGate || appFb ? JSON.stringify({ link }) : null);
     return { ok: true, token };
   }
   // Quét lượt khám đã kết thúc và chưa có khảo sát: gửi sau SURVEY_DELAY_MIN phút (gọi bằng lịch hoặc bằng tay). Đánh dấu within_sla nếu gửi trong 2 giờ sau khi kết thúc.
   r.post('/api/crm/surveys/auto', CAMPAIGN_ROLES, (q) => {
     const now = new Date(), delay = Number.isInteger(q.body.delay_minutes) && q.body.delay_minutes >= 0 ? q.body.delay_minutes : SURVEY_DELAY_MIN;
-    const channel = CHANNELS.includes(q.body.channel) ? q.body.channel : 'sms';
+    const channel = q.body.channel === 'auto' || CHANNELS.includes(q.body.channel) ? q.body.channel : 'auto';
     const sc = q.scope.sql('v.branch_id', 'patients');
     const rows = db.all(`SELECT v.* FROM visits v WHERE v.status = 'done' AND COALESCE(v.finished_at, v.registered_at) <= ? AND COALESCE(v.finished_at, v.registered_at) >= ? AND ${sc.sql}
       AND NOT EXISTS (SELECT 1 FROM crm_feedback f WHERE f.kind = 'survey' AND f.visit_id = v.id) ORDER BY v.id LIMIT 500`,
@@ -542,21 +553,61 @@ function routes(r, ctx, H) {
     }
     q.audit('surveys_auto', 'crm_survey', null, out); return out;
   });
-  // Khách trả lời bằng liên kết (công khai, một lần, hết hạn sau 7 ngày). Trang điền cần trang tĩnh ở public/ của lõi; API này nhận câu trả lời.
-  const tokenRow = (t) => {
-    const row = db.get('SELECT * FROM crm_survey_tokens WHERE token_hash = ?', hashTok(String(t || '')));
-    if (!row || row.expires_at < new Date().toISOString()) fail(404, 'Liên kết khảo sát không hợp lệ hoặc đã hết hạn');
+  // Khách trả lời bằng liên kết (công khai, một lần, hết hạn sau 14 ngày). Trang điền: web/src/site/survey (/khao-sat/<MÃ>/<mã phiếu>); API công khai
+  // /api/public/survey/:token?clinic=<MÃ> (đường cũ /api/crm/survey/:token giữ nguyên, cùng xử lý). Lời đáp không có tên / SĐT người bệnh.
+  const ipOf = (q) => {
+    if (process.env.TRUST_PROXY === '1') { const xff = q.headers?.['x-forwarded-for']; if (xff) { const last = String(xff).split(',').map((s) => s.trim()).filter(Boolean).pop(); if (last) return last; } }
+    return q.ip;
+  };
+  const hits = new Map();   // giới hạn tần suất theo IP (trong bộ nhớ, cửa sổ 10 phút)
+  const hit = (key, max, peek = false) => {
+    const t = Date.now(), arr = (hits.get(key) || []).filter((x) => t - x < 600e3);
+    if (arr.length >= max) { hits.set(key, arr); return false; }
+    if (!peek) arr.push(t);
+    hits.set(key, arr); return true;
+  };
+  setInterval(() => { const t = Date.now(); for (const [k, a] of hits) { const f = a.filter((x) => t - x < 600e3); if (f.length) hits.set(k, f); else hits.delete(k); } }, 5 * 60e3).unref?.();
+  const TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
+  // Tra mã phiếu. Sai / hết hạn -> 404 (cùng một lời, không phân biệt); đã dùng -> 409. Đoán mã bị chặn sau 20 lần sai / 10 phút / IP.
+  const tokenRow = (t, q) => {
+    const ip = q ? ipOf(q) : 'internal';
+    if (!hit('svbad:' + ip, 20, true)) fail(429, 'Bạn thao tác quá nhanh, vui lòng thử lại sau');
+    const row = TOKEN_RE.test(String(t || '')) && db.get('SELECT * FROM crm_survey_tokens WHERE token_hash = ?', hashTok(String(t)));
+    if (!row || row.expires_at < new Date().toISOString()) { hit('svbad:' + ip, 20); fail(404, 'Liên kết khảo sát không hợp lệ hoặc đã hết hạn'); }
     if (row.used_at) fail(409, 'Liên kết này đã được dùng');
     return row;
   };
-  r.get('/api/crm/survey/:token', r.PUBLIC, (q) => { const row = tokenRow(q.params.token); const f = row.form_id ? db.get('SELECT * FROM crm_survey_forms WHERE id = ?', row.form_id) : null;
-    return f ? { title: f.title, questions: JSON.parse(f.questions) } : DEFAULT_FORM; });
-  r.post('/api/crm/survey/:token', r.PUBLIC, (q) => {
-    const row = tokenRow(q.params.token), visit = db.get('SELECT * FROM visits WHERE id = ?', row.visit_id) || fail(404, 'Không thấy lượt khám');
-    const res = saveSurvey({ visit, answers: q.body.answers || {}, userId: null });
-    db.run('UPDATE crm_survey_tokens SET used_at = ? WHERE token_hash = ?', new Date().toISOString(), row.token_hash);
-    return { ok: true, id: res.id };
-  });
+  const formOf = (row) => { const f = row.form_id ? db.get('SELECT * FROM crm_survey_forms WHERE id = ?', row.form_id) : null; return f ? { id: f.id, title: f.title, questions: JSON.parse(f.questions) } : { id: null, ...DEFAULT_FORM }; };
+  const surveyGet = (q) => {
+    if (!hit('svget:' + ipOf(q), 120)) fail(429, 'Bạn thao tác quá nhanh, vui lòng thử lại sau');
+    const f = formOf(tokenRow(q.params.token, q));
+    return { title: f.title, questions: f.questions.map(({ id, type, text }) => ({ id, type, text })) };   // chỉ câu hỏi: không có người bệnh, lượt khám, chủ đề CSAT
+  };
+  const surveyPost = (q) => {
+    if (!hit('svpost:' + ipOf(q), 30)) fail(429, 'Bạn thao tác quá nhanh, vui lòng thử lại sau');
+    const row = tokenRow(q.params.token, q), visit = db.get('SELECT * FROM visits WHERE id = ?', row.visit_id) || fail(404, 'Liên kết khảo sát không hợp lệ hoặc đã hết hạn');
+    const a = q.body?.answers;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) fail(400, 'Thiếu câu trả lời', { field: 'answers' });
+    // Dùng một lần, an toàn khi gửi đồng thời: chiếm mã bằng một lệnh UPDATE có điều kiện; lỗi nhập (400) thì giao dịch hoàn tác, mã còn dùng được.
+    const res = db.tx(() => {
+      if (!db.run('UPDATE crm_survey_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at >= ?', new Date().toISOString(), row.token_hash, new Date().toISOString()).changes) fail(409, 'Liên kết này đã được dùng');
+      return saveSurvey({ visit, answers: a, userId: null, form: formOf(row) });
+    });
+    return { ok: true };   // không trả mã phiếu khảo sát / người bệnh
+  };
+  r.get('/api/public/survey/:token', r.PUBLIC, surveyGet);
+  r.post('/api/public/survey/:token', r.PUBLIC, surveyPost);
+  r.get('/api/crm/survey/:token', r.PUBLIC, (q) => ({ ...surveyGet(q) }));
+  r.post('/api/crm/survey/:token', r.PUBLIC, (q) => ({ ...surveyPost(q) }));
+  // Cho core/site-html.js (trang /khao-sat/<MÃ>/<mã phiếu>): { title } khi phiếu còn dùng được, null khi sai mã / hết hạn / đã dùng (trang 404).
+  ctx.services.survey = {
+    publicMeta({ token } = {}) {
+      if (!TOKEN_RE.test(String(token || ''))) return null;
+      const row = db.get('SELECT * FROM crm_survey_tokens WHERE token_hash = ?', hashTok(String(token)));
+      if (!row || row.used_at || row.expires_at < new Date().toISOString()) return null;
+      return { title: formOf(row).title };
+    },
+  };
   // Báo cáo NPS/CSAT theo chi nhánh, bác sĩ, kỳ (tháng) trong phạm vi khu vực của người xem.
   r.get('/api/crm/surveys/report', CAMPAIGN_ROLES, (q) => {
     const from = q.query.from || '0000-01-01', to = q.query.to || '9999-12-31', sc = q.scope.sql('v.branch_id', 'patients');
@@ -679,7 +730,7 @@ function routes(r, ctx, H) {
   });
 
   return {
-    segmentRows, issueBirthdayVoucher, campaignSummary, saveSurvey, queueSurvey,
+    segmentRows, issueBirthdayVoucher, campaignSummary, saveSurvey, queueSurvey, surveyFallback,
     costOf: (channel) => COST_PER_MSG[channel] ?? 0,
     zaloEnsure,
     refreshSegment,

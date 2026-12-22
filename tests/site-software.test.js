@@ -255,3 +255,118 @@ test('trần chung: quá số đăng ký mỗi 24 giờ của cả hệ thống 
     assert.equal((await t.pub.post('/api/platform/public/trial', form({}, cv))).status, 200);
   } finally { await t.stop(); }
 });
+// ---------- Đợt 9, nhóm PM: trang tính năng, giải pháp, hỏi đáp; body dựng sẵn; JSON-LD ----------
+const spec = require('../platform/modules/marketing/spec');
+const SOLUTIONS = require('../platform/modules/marketing/solutions').map((s) => s.slug);
+const lds = (html) => [...String(html).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+const flat = (html) => lds(html).flat();
+const rootBody = (html) => /<div id="root">([\s\S]*?)<\/div><\/body>/.exec(html)?.[1] ?? '';
+const words = (html) => rootBody(html).replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+const GROUP_URLS = spec.GROUPS.map((g) => '/phan-mem/tinh-nang/' + g.slug);
+const SOL_URLS = SOLUTIONS.map((s) => '/phan-mem/giai-phap/' + s);
+const ALL = ['/phan-mem', '/phan-mem/bang-gia', '/phan-mem/dung-thu', '/phan-mem/bao-mat', '/phan-mem/dieu-khoan', '/phan-mem/tinh-nang', '/phan-mem/giai-phap', '/phan-mem/hoi-dap', '/phan-mem/bai-viet', ...GROUP_URLS, ...SOL_URLS];
+
+test('mọi trang phần mềm có body dựng sẵn: một h1, liên kết nội bộ, BreadcrumbList, JSON-LD không lọt thẻ script', async () => {
+  const t = await start();
+  try {
+    for (const url of ALL) {
+      const r = await t.pub.get(url);
+      assert.equal(r.status, 200, url);
+      const body = rootBody(r.data);
+      assert.ok(body.includes('class="sx-ssr"'), url + ': thiếu body dựng sẵn');
+      assert.equal((body.match(/<h1[ >]/g) || []).length, 1, url + ': phải có đúng một h1');
+      assert.ok((body.match(/href="\/(?:phan-mem|huong-dan)[^"]*"/g) || []).length >= 6, url + ': thiếu liên kết nội bộ');
+      const ld = flat(r.data);
+      assert.ok(ld.some((x) => x['@type'] === 'BreadcrumbList' && x.itemListElement.length >= 1), url + ': thiếu BreadcrumbList');
+      // số thẻ <script> = số khối JSON-LD (không có script nào khác, không có dữ liệu thoát ra ngoài khối)
+      assert.equal((r.data.match(/<script/g) || []).length, lds(r.data).length, url);
+      assert.ok(!/<script(?![^>]*ld\+json)/.test(body), url + ': body có script');
+    }
+    // vẫn là trang con lạ -> 404, không có body
+    for (const bad of ['/phan-mem/tinh-nang/khong-co', '/phan-mem/giai-phap/khong-co', '/phan-mem/hoi-dap/x', '/phan-mem/bai-viet/khong-co']) {
+      const r = await t.pub.get(bad);
+      assert.equal(r.status, 404, bad);
+      assert.ok(!r.data.includes('sx-ssr') && !r.data.includes('rel="canonical"'), bad);
+      assert.match(r.data, /noindex/);
+    }
+    for (const u of ['/phan-mem/tinh-nang/Tiep-Don', '/phan-mem/giai-phap/da-khoa/x']) assert.equal((await t.pub.get(u)).status, 404, u);   // địa chỉ không hợp lệ: không phải trang công khai
+  } finally { await t.stop(); }
+});
+
+test('trang tính năng: 14 nhóm, lời giới thiệu đủ dài, tính năng lấy từ spec, phần cần nhà cung cấp ghi rõ', async () => {
+  const t = await start();
+  try {
+    assert.equal(spec.GROUPS.length, 14);
+    const seen = new Set();
+    for (const g of spec.GROUPS) {
+      const r = await t.pub.get('/phan-mem/tinh-nang/' + g.slug);
+      assert.equal(r.status, 200, g.slug);
+      assert.ok(words(r.data) >= 300, `${g.slug}: ${words(r.data)} chữ`);
+      for (const f of spec.featuresOf(g.slug)) { assert.ok(!seen.has(f.id), 'mã trùng giữa hai nhóm: ' + f.id); seen.add(f.id); }
+      assert.ok(spec.featuresOf(g.slug).length > 0, g.slug + ' không có tính năng');
+      const feat = spec.featuresOf(g.slug)[0];
+      assert.ok(r.data.includes(feat.name.replace(/&/g, '&amp;')), g.slug + ' thiếu tên tính năng ' + feat.name);
+      assert.match(r.data, new RegExp(`<link rel="canonical" href="${t.base}/phan-mem/tinh-nang/${g.slug}">`));
+    }
+    // mọi tính năng done/partial trong spec nằm trong đúng một nhóm
+    const all = [...spec.load().values()].filter((f) => f.status !== 'other');
+    assert.deepEqual(all.map((f) => f.id).filter((id) => !seen.has(id)), [], 'tính năng chưa thuộc nhóm nào');
+    // SMS / email: nói rõ cần đăng ký với nhà cung cấp, không hứa gửi thật
+    const sms = (await t.pub.get('/phan-mem/tinh-nang/tin-nhan-sms-email')).data;
+    assert.match(sms, /đăng ký/);
+    assert.match(sms, /brandname/i);
+    assert.ok(!/chứng nhận ISO|HIPAA|máy chủ đặt tại/i.test(sms));
+    const idx = (await t.pub.get('/phan-mem/tinh-nang')).data;
+    for (const u of GROUP_URLS) assert.ok(idx.includes(`href="${u}"`), 'danh sách thiếu ' + u);
+  } finally { await t.stop(); }
+});
+
+test('trang giải pháp và hỏi đáp: 6 giải pháp, FAQPage 15-25 câu khớp nội dung hiển thị', async () => {
+  const t = await start();
+  try {
+    assert.equal(SOLUTIONS.length, 6);
+    for (const u of SOL_URLS) { const r = await t.pub.get(u); assert.equal(r.status, 200, u); assert.ok(words(r.data) >= 200, u); }
+    const r = await t.pub.get('/phan-mem/hoi-dap');
+    const faq = flat(r.data).find((x) => x['@type'] === 'FAQPage');
+    assert.ok(faq && faq.mainEntity.length >= 15 && faq.mainEntity.length <= 25, 'FAQPage');
+    for (const q of faq.mainEntity) {
+      assert.equal(q['@type'], 'Question'); assert.equal(q.acceptedAnswer['@type'], 'Answer');
+      assert.ok(rootBody(r.data).includes(q.name.replace(/&/g, '&amp;')), 'câu hỏi không có trong body: ' + q.name);
+    }
+    // hỏi đáp không nêu nơi đặt máy chủ, chứng nhận, khách hàng
+    assert.ok(!/ISO ?27001|HIPAA|đặt tại|khách hàng (đang|đã) dùng/i.test(JSON.stringify(faq)));
+  } finally { await t.stop(); }
+});
+
+test('Organization chỉ khi có tên và MST; dịch vụ company của nhóm CH được dùng khi có', async () => {
+  const t = await start();
+  try {
+    const orgs = async () => flat((await t.pub.get('/phan-mem')).data).filter((x) => x['@type'] === 'Organization');
+    assert.deepEqual(await orgs(), [], 'chưa có thông tin công ty thì không có Organization');
+    t.p.createTenant({ code: 'PKX', name: 'Phòng khám X', plan_code: 'pro', owner_username: 'chu', owner_password: 'Demo@12345' });
+    const svc = t.p.tenants.open('PKX').app.ctx.platform.services;
+    try {
+      svc.company = { get: () => ({ name: 'Công ty Thử Nghiệm', address: '1 Đường Thử, Hà Nội' }) };   // thiếu MST
+      assert.deepEqual(await orgs(), []);
+      svc.company = { get: () => ({ name: 'Công ty </script><b>Thử</b>', tax_code: '0123456789', phone: '0900000000', email: 'lien-he@example.vn' }) };
+      const o = await orgs();
+      assert.equal(o.length, 1);
+      assert.equal(o[0].taxID, '0123456789');
+      const c = (await t.pub.get('/api/platform/public/company')).data;
+      assert.equal(c.tax_code, '0123456789');
+      assert.equal(c.address, 'Đang cập nhật');
+      const html = (await t.pub.get('/phan-mem')).data;
+      assert.ok(!html.includes('</script><b>'), 'tên công ty làm hỏng JSON-LD');
+      svc.company = { get: () => { throw new Error('hỏng'); } };
+      assert.deepEqual(await orgs(), [], 'dịch vụ lỗi thì quay về như cũ');
+    } finally { delete svc.company; }
+  } finally { await t.stop(); }
+});
+
+test('sitemap có trang tính năng, giải pháp, hỏi đáp, danh sách bài viết', async () => {
+  const t = await start();
+  try {
+    const sm = (await t.pub.get('/sitemap.xml')).data;
+    for (const u of ['/phan-mem/tinh-nang', '/phan-mem/giai-phap', '/phan-mem/hoi-dap', '/phan-mem/bai-viet', ...GROUP_URLS, ...SOL_URLS]) assert.ok(sm.includes(`<loc>${t.base}${u}</loc>`), 'sitemap thiếu ' + u);
+  } finally { await t.stop(); }
+});

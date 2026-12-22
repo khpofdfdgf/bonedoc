@@ -100,7 +100,9 @@ async function main() {
       fs.rmSync(dataDir, { recursive: true, force: true });
       fs.mkdirSync(dataDir, { recursive: true });
       // PUSH_ALLOW_LOCAL: máy chủ tạm nhận đăng ký đẩy giả http://127.0.0.1 (kịch bản mwp); máy chủ thật không bao giờ bật.
-      const env = { ...process.env, DATA_DIR: dataDir, CLINIC_KEY: crypto.randomBytes(32).toString('hex'), NODE_ENV: 'development', DEV_OTP: '1', WEB_DIST: dist, DEMO_PASSWORD: PW, PUSH_ALLOW_LOCAL: '1' };
+      // SCHED_OFF: kịch bản không phụ thuộc giờ chạy của bộ định kỳ (platform/modules/sched.js). CLINIC_BACKUP_KEY: khóa sao lưu tạm, khác CLINIC_KEY.
+      const env = { ...process.env, DATA_DIR: dataDir, CLINIC_KEY: crypto.randomBytes(32).toString('hex'), NODE_ENV: 'development', DEV_OTP: '1', WEB_DIST: dist, DEMO_PASSWORD: PW, PUSH_ALLOW_LOCAL: '1',
+        SCHED_OFF: process.env.SCHED_OFF ?? '1', CLINIC_BACKUP_KEY: process.env.CLINIC_BACKUP_KEY || crypto.randomBytes(32).toString('hex') };
       delete env.HTTPS;
       const s = spawnSync(process.execPath, ['--no-warnings', path.join(ROOT, 'scripts', 'seed-platform-demo.js')], { cwd: ROOT, env, encoding: 'utf8' });
       if (s.status !== 0) { console.error('LỖI TẠO DỮ LIỆU MẪU\n' + s.stdout + s.stderr); process.exitCode = 2; return; }

@@ -56,7 +56,7 @@ export const STATUS = {
 export const EVENT = {
   assign: 'Được gán giao', reassign: 'Đổi người giao', redeliver: 'Cho giao lại', pickup: 'Nhận hàng, bắt đầu giao', delivered: 'Đã giao',
   failed: 'Giao không thành công', return: 'Hoàn về kho', cancel: 'Hủy đơn', otp_wrong: 'Nhập sai mã nhận hàng', otp_locked: 'Mã nhận hàng bị khóa',
-  otp_resend: 'Gửi lại mã nhận hàng', otp_reset: 'Điều phối gửi mã mới', fee: 'Tính lại phí giao', cod_submitted: 'Nộp tiền thu hộ',
+  cold_temp: 'Ghi nhiệt độ hàng lạnh', otp_resend: 'Gửi lại mã nhận hàng', otp_reset: 'Điều phối gửi mã mới', fee: 'Tính lại phí giao', cod_submitted: 'Nộp tiền thu hộ',
 };
 
 // Dữ liệu một đơn cho màn hình: chỉ lấy trường cần. Ghi chú của đơn thuốc (do bác sĩ/dược sĩ gõ tự do) bị bỏ để không lộ tên thuốc/chẩn đoán.
@@ -68,7 +68,7 @@ export function normalizeOrder(d) {
     note: String((x.source_type === 'prescription' ? x.courier_note : x.note) || '').trim(),   // đơn thuốc: chỉ ghi chú cho người giao (courier_note), không bao giờ note tự do
     cod: Math.max(0, Number(x.cod_amount) || 0), cold: !!x.requires_cold, hasSeal: !!x.has_seal, overdue: !!x.overdue,
     scheduled: x.scheduled_at || null, attempts: Number(x.attempts) || 0, maxAttempts: Number(x.max_attempts) || 0,
-    pickedAt: x.picked_at || null, deliveredAt: x.delivered_at || null, updatedAt: x.updated_at || null,
+    pickedAt: x.picked_at || null, coldInfo: x.cold || null, deliveredAt: x.delivered_at || null, updatedAt: x.updated_at || null,
   };
 }
 
@@ -99,6 +99,38 @@ export function whenShort(s) {
   return (m[4] ? `${m[4]}:${m[5]} ` : '') + `${m[3]}/${m[2]}`;
 }
 
+// ---------- Chuỗi lạnh (GT-25): khớp modules/delivery/lib.js (COLD_MIN, COLD_MAX, parseTemp) ----------
+export const COLD_MIN = 2;
+export const COLD_MAX = 8;
+// Nhiệt độ gõ vào ("5", "5.5", "5,5") -> { ok, value } hoặc { ok: false, message }. Tối đa một chữ số thập phân, -40..60 °C.
+export function parseTemp(text) {
+  const s = String(text ?? '').trim().replace(',', '.');
+  if (!s) return { ok: false, message: 'Nhập nhiệt độ (°C)' };
+  if (!/^-?\d{1,2}(\.\d)?$/.test(s)) return { ok: false, message: 'Nhiệt độ chỉ ghi tối đa một chữ số thập phân, ví dụ 5.5' };
+  const value = Number(s);
+  if (value < -40 || value > 60) return { ok: false, message: 'Nhiệt độ ngoài khoảng đo được (-40 đến 60 °C), kiểm tra lại số' };
+  return { ok: true, value };
+}
+export const tempOut = (v) => v < COLD_MIN || v > COLD_MAX;
+// Phần nhiệt độ của thân yêu cầu cho đơn lạnh: { ok, body } hoặc { ok: false, field, message }
+export function coldFields(f) {
+  const t = parseTemp(f.temp);
+  if (!t.ok) return { ok: false, field: 'temp_c', message: t.message };
+  const body = { temp_c: t.value };
+  if (tempOut(t.value)) {
+    const why = String(f.tempReason || '').trim();
+    if (why.length < 3) return { ok: false, field: 'temp_reason', message: `Nhiệt độ ${t.value} °C ngoài ${COLD_MIN}-${COLD_MAX} °C: ghi lý do` };
+    body.temp_reason = why.slice(0, 300);
+  }
+  return { ok: true, body };
+}
+// Mã chống bấm trùng cho một lần thao tác (8-64 ký tự chữ, số, gạch). Một form giữ một mã cho tới khi thành công.
+export function newClientRef() {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID().replace(/-/g, '');
+  return Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10).padEnd(8, '0')).join('');
+}
+
 // ---------- Thân yêu cầu (kiểm tra như máy chủ để báo lỗi sớm; máy chủ vẫn kiểm lại) ----------
 // f: { otp, name, relation, photo, refused, signature, ack, note, geo }  cfg: /api/delivery/config/public
 export function buildDeliverBody(f, cfg = {}) {
@@ -108,6 +140,8 @@ export function buildDeliverBody(f, cfg = {}) {
   if (!String(f.relation || '').trim()) return bad('relation', 'Chọn quan hệ với người bệnh');
   if (!/^\d{6}$/.test(String(f.otp || '').trim())) return bad('otp', 'Nhập mã nhận hàng 6 số (hỏi người nhận)');
   const refused = !!f.refused;
+  let cold = null;
+  if (f.cold) { cold = coldFields(f); if (!cold.ok) return bad(cold.field, cold.message); }
   if (!refused && !f.photo) return bad('photo', 'Chụp ảnh gói hàng bằng camera, hoặc chọn người nhận từ chối chụp');
   if (!refused && !f.ack) return bad('notice_ack', 'Cần báo cho người nhận về việc chụp ảnh và xác nhận');
   if ((refused || cfg.require_signature) && !f.signature) return bad('signature', refused ? 'Người nhận từ chối chụp: cần chữ ký' : 'Cần chữ ký người nhận');
@@ -116,6 +150,8 @@ export function buildDeliverBody(f, cfg = {}) {
   const body = { otp: String(f.otp).trim(), recipient_name: name, relation: String(f.relation), photo_refused: refused, notice_ack: !refused, signature: f.signature || null };
   if (!refused) body.photo = f.photo;
   if (f.note && String(f.note).trim()) body.note = String(f.note).trim().slice(0, 500);
+  if (cold) Object.assign(body, cold.body);
+  if (f.clientRef) body.client_ref = f.clientRef;
   if (f.geo && Number.isFinite(f.geo.lat) && Number.isFinite(f.geo.lng)) { body.lat = f.geo.lat; body.lng = f.geo.lng; }
   return { ok: true, body };
 }
@@ -127,6 +163,7 @@ export function buildFailBody(f, cfg = {}) {
   if (!f.photo) return bad('photo', 'Cần chụp ảnh hiện trường');
   if (dataUrlBytes(f.photo) > PHOTO_MAX) return bad('photo', 'Ảnh quá lớn');
   const body = { reason: f.reason, photo: f.photo };
+  if (f.clientRef) body.client_ref = f.clientRef;
   if (f.note && String(f.note).trim()) body.note = String(f.note).trim().slice(0, 500);
   if (f.geo && Number.isFinite(f.geo.lat) && Number.isFinite(f.geo.lng)) { body.lat = f.geo.lat; body.lng = f.geo.lng; }
   return { ok: true, body };

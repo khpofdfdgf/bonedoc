@@ -504,7 +504,7 @@ module.exports = {
     }
     // Tin lỗi / không gửi được qua kênh chính: xếp một tin dự phòng của chiến dịch (nếu có). Tin chăm sóc qua SMS vẫn phải theo mẫu.
     function queueFallback(m, now) {
-      const fb = m.campaign_id && db.get('SELECT fallback_channel FROM crm_campaigns WHERE id = ?', m.campaign_id)?.fallback_channel;
+      const fb = (m.campaign_id && db.get('SELECT fallback_channel FROM crm_campaigns WHERE id = ?', m.campaign_id)?.fallback_channel) || X.surveyFallback(m);   // phiếu khảo sát: chưa có app thì SMS mẫu survey_invite
       if (!fb || fb === m.channel || optedOut(m.patient_id, fb)) return;
       const p = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id), addr = addrOf(p, fb);
       const tpl = fb === 'sms' ? (m.tpl ?? (m.ref_type === 'rx' ? 'recall_remind' : null)) : null;
@@ -573,7 +573,7 @@ module.exports = {
       if (v.status !== 'done') fail(409, 'Chỉ gửi khảo sát sau khi lượt khám kết thúc');
       const p = getPatient(v.patient_id, q);
       const allow = !!(q.body.allow_open_complaint && q.user.roles.includes('manager'));
-      const channel = CHANNELS.includes(q.body.channel) ? q.body.channel : 'sms';
+      const channel = q.body.channel === 'auto' || CHANNELS.includes(q.body.channel) ? q.body.channel : 'auto';   // auto: theo kênh thông báo của phòng khám (app trước, SMS nếu chưa có app)
       const res = X.queueSurvey(v, p, channel, { allowOpenComplaint: allow });
       if (!res.ok) fail(res.reason === 'no_contact' ? 400 : 409, { complaint_open: 'Khách đang có khiếu nại chưa xử lý xong; cần quản lý cho phép', no_contact: 'Khách không có thông tin liên lạc cho kênh này', duplicate: 'Đã gửi khảo sát cho lượt khám này', no_link: 'Chưa có địa chỉ công khai hợp lệ (cài đặt reception.public_url hoặc biến PUBLIC_URL) nên không gửi được SMS khảo sát. Hãy chọn kênh khác hoặc cấu hình địa chỉ' }[res.reason]);
       q.audit('survey_send', 'visit', v.id); return { ok: true };

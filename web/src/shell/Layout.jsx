@@ -105,6 +105,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
             {t && STATUS[t.status] && <span className="role bad" title="Phòng khám quá hạn thanh toán"><Icon name="alert-triangle" size={14} /> {STATUS[t.status]}</span>}
             <span className="who-name"><Icon name="user" size={16} /><span>{me.user.full_name}</span></span>
             <span className="roles">{shown.map((r) => <span className="role" key={r}>{me.roles?.[r] || r}</span>)}</span>
+            <button id="hd" type="button" className="ghost btn-icon" data-href={`/api/platform/public/guide/go${item ? '?menu=' + encodeURIComponent(item.key) : ''}`} onClick={(e) => window.open(e.currentTarget.dataset.href, '_blank', 'noopener')} title="Hướng dẫn" aria-label="Hướng dẫn"><b aria-hidden="true">?</b></button>
             <button id="sec" type="button" className="ghost btn-icon" title="Bảo mật (2FA)" aria-label="Bảo mật (2FA)" onClick={() => open('2fa')}><Icon name="shield" /></button>
             {me.user.kind !== 'partner' && <button id="ct" type="button" className="ghost btn-icon" title="Email, số điện thoại đăng nhập" aria-label="Email, số điện thoại đăng nhập" onClick={() => open('contact')}><Icon name="id-card" /></button>}
             <button id="pw" type="button" className="ghost btn-icon" title="Đổi mật khẩu" aria-label="Đổi mật khẩu" onClick={() => open('password')}><Icon name="key" /></button>

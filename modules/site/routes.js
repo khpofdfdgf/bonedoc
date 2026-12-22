@@ -24,10 +24,14 @@ module.exports = function routes(r, ctx) {
   const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
   const mediaOkOf = (db) => (id) => !!db.get('SELECT 1 FROM site_media WHERE id = ?', id);
   // Đọc nội dung đã lưu qua bộ làm sạch (an toàn khi bản cũ thiếu trường hoặc tham số đổi). Ảnh đã xóa thì bỏ.
-  const load = (db, json) => {
-    const raw = parse(json) || L.emptyContent();
-    return L.sanitize(raw, L.limitsOf(legalNow()), () => true);
+  // Đường dẫn (slug) tự sinh cho dịch vụ đang hiện / người hành nghề / tin chưa có; đường dẫn đã lưu giữ nguyên.
+  const withSlugs = (db, c) => {
+    const hideCat = new Set(c.services.hide_categories), hideId = new Set(c.services.hide_ids);
+    const services = db.all('SELECT id, name, category FROM services WHERE active = 1 ORDER BY id').filter((s) => !hideCat.has(s.category || 'other') && !hideId.has(s.id));
+    const users = new Map(c.people.map((p) => [p.user_id, db.get('SELECT full_name FROM users WHERE id = ?', p.user_id)?.full_name]).filter(([, n]) => n));
+    return L.assignSlugs(c, { services, users });
   };
+  const load = (db, json) => withSlugs(db, L.sanitize(parse(json) || L.emptyContent(), L.limitsOf(legalNow()), () => true));
   const usersMap = (db, c) => new Map(c.people.map((p) => [p.user_id, B.liveUser(db, p.user_id)]).filter(([, u]) => u));
 
   // ---- Dịch vụ cho module khác / core/site-html.js
@@ -37,19 +41,19 @@ module.exports = function routes(r, ctx) {
     return { x, content: load(db, x.published) };
   }
   services.site = {
-    // -> { title, description, image, jsonld } hoặc null (chưa xuất bản, hoặc trang không có)
+    // -> { title, description, image, jsonld, body, noindex, verify, redirect, ogType... } hoặc null (chưa xuất bản / tạm gỡ, hoặc trang không có)
     publicMeta({ page = '', sub = '', origin } = {}) {
       const p = publishedOf(ctx.db);
       if (!p) return null;
       const data = B.publicData(ctx.db, p.content, { code: codeOf(), name: clinicName(ctx.db), version: p.x.published_version, at: p.x.published_at, lim: L.limitsOf(legalNow()) });
-      return B.metaOf(data, { page, sub, origin });
+      return B.metaOf(data, { page, sub, origin, old: B.oldSlugs(p.content, data), publishedAt: p.x.published_at });
     },
-    // -> ['', 'dich-vu', 'bac-si', 'lien-he'] các trang có nội dung; [] khi chưa xuất bản
+    // -> [{ loc: '' | 'dich-vu' | 'dich-vu/<slug>' | 'tin/<slug>' ..., lastmod }] trang có nội dung và cho máy tìm kiếm; [] khi chưa xuất bản
     sitemap() {
       const p = publishedOf(ctx.db);
       if (!p) return [];
       const data = B.publicData(ctx.db, p.content, { code: codeOf(), name: clinicName(ctx.db), version: 0, lim: L.limitsOf(legalNow()) });
-      return ['', 'dich-vu', 'bac-si', 'lien-he'].filter((pg) => B.metaOf(data, { page: pg, sub: '', origin: null }));
+      return B.sitemapOf(data, p.x.published_at);
     },
   };
 
@@ -79,7 +83,7 @@ module.exports = function routes(r, ctx) {
   r.get('/api/public/site/media/:id', r.PUBLIC, (q) => {
     guard(q, 'media', 600);
     const p = publishedOf(q.db), id = L.intId(q.params.id);
-    if (!p || !id || !B.publicMediaIds(p.content, q.db).has(id)) q.fail(404, 'Không thấy ảnh');
+    if (!p || !id || !B.publicMediaIds(p.content, q.db, L.limitsOf(q.legal)).has(id)) q.fail(404, 'Không thấy ảnh');
     const m = q.db.get('SELECT mime, data FROM site_media WHERE id = ?', id);
     if (!m) q.fail(404, 'Không thấy ảnh');
     // nội dung ảnh theo id không đổi (PUT chỉ đổi mô tả); cache ngắn (5 phút) để ảnh đã gỡ khỏi trang không bị giữ lâu
@@ -130,6 +134,7 @@ module.exports = function routes(r, ctx) {
     if (base != null && Number(base) !== x.draft_version) q.fail(409, 'Bản nháp vừa được người khác sửa. Hãy tải lại trang rồi sửa tiếp.', { draft: { version: x.draft_version, by: x.draft_by_name, at: x.draft_at } });
     let c;
     try { c = L.sanitize(q.body.content, lim, mediaOkOf(q.db)); } catch (e) { if (e.status === 400) q.fail(400, e.message, { field: e.field }); throw e; }
+    L.carryOld(load(q.db, x.draft), withSlugs(q.db, c));
     const at = L.nowLocal(), v = x.draft_version + 1;
     q.db.run('UPDATE site_content SET draft = ?, draft_version = ?, draft_by = ?, draft_by_name = ?, draft_at = ? WHERE id = 1', JSON.stringify(c), v, who(q).id, who(q).name, at);
     q.audit('site.draft_save', 'site', 1, { version: v });
@@ -142,7 +147,7 @@ module.exports = function routes(r, ctx) {
   });
 
   rm.post('/api/site/publish', MANAGE, (q) => {
-    const x = row(q.db), lim = L.limitsOf(q.legal), c = load(q.db, x.draft);
+    const x = row(q.db), lim = L.limitsOf(q.legal), c = load(q.db, x.draft);   // load() đã gán đường dẫn cho mục còn thiếu: bản xuất bản giữ đường dẫn cố định
     if (q.body.version != null && Number(q.body.version) !== x.draft_version) q.fail(409, 'Bản nháp đã đổi, hãy xem lại rồi xuất bản');
     const rv = L.review(c, lim, { users: usersMap(q.db, c) });
     if (rv.errors.length) q.fail(400, rv.errors[0], { errors: rv.errors, warnings: rv.warnings });
@@ -201,15 +206,18 @@ module.exports = function routes(r, ctx) {
     const id = L.intId(q.params.id), m = id && q.db.get('SELECT id FROM site_media WHERE id = ?', id);
     if (!m) q.fail(404, 'Không thấy ảnh');
     const x = row(q.db);
-    if (x.published && B.publicMediaIds(load(q.db, x.published), q.db).has(id) && x.status === 'published') q.fail(409, 'Ảnh đang hiện trên trang đã xuất bản. Xuất bản bản mới không dùng ảnh này, hoặc gỡ trang, rồi xóa.');
+    if (x.published && B.publicMediaIds(load(q.db, x.published), q.db, L.limitsOf(q.legal)).has(id) && x.status === 'published') q.fail(409, 'Ảnh đang hiện trên trang đã xuất bản. Xuất bản bản mới không dùng ảnh này, hoặc gỡ trang, rồi xóa.');
     const c = load(q.db, x.draft);
-    const strip = c.logo === id || c.cover === id || c.gallery.includes(id) || c.people.some((p) => p.photo === id);
+    const strip = c.logo === id || c.cover === id || c.gallery.includes(id) || c.people.some((p) => p.photo === id)
+      || L.SEO_PAGES.some((k) => c.seo[k].image === id) || c.news.items.some((it) => it.image === id);
     q.db.tx(() => {
       if (strip) {
         if (c.logo === id) c.logo = null;
         if (c.cover === id) c.cover = null;
         c.gallery = c.gallery.filter((g) => g !== id);
         for (const p of c.people) if (p.photo === id) p.photo = null;
+        for (const k of L.SEO_PAGES) if (c.seo[k].image === id) c.seo[k].image = null;
+        for (const it of c.news.items) if (it.image === id) it.image = null;
         q.db.run('UPDATE site_content SET draft = ?, draft_version = draft_version + 1, draft_by = ?, draft_by_name = ?, draft_at = ? WHERE id = 1', JSON.stringify(c), who(q).id, who(q).name, L.nowLocal());
       }
       // Bản đã gỡ xuất bản vẫn có thể còn nhắc mã ảnh này: ảnh mất thì phần đó tự bỏ qua (build.js media() trả null).

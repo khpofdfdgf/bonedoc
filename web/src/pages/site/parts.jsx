@@ -9,6 +9,24 @@ import { Button, Card, Field, FormGrid, Select, Table, Tag, Empty, confirmBox, p
 export const DAYS = [[1, 'Thứ 2'], [2, 'Thứ 3'], [3, 'Thứ 4'], [4, 'Thứ 5'], [5, 'Thứ 6'], [6, 'Thứ 7'], [7, 'Chủ nhật']];
 export const mediaSrc = (id) => `/api/site/media/${id}`;
 const kb = (n) => Math.max(1, Math.round(n / 1024)) + ' KB';
+// Đường dẫn (slug): chữ thường không dấu, số, gạch nối. Cùng quy tắc với md.slugify của máy chủ (máy chủ vẫn chuẩn hóa lại khi lưu).
+export const slugify = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/g, '');
+const Count = ({ v, max }) => <span className={'se-count' + (String(v || '').length >= max ? ' full' : '')} aria-live="off">{String(v || '').length}/{max}</span>;
+function SlugField({ prefix, value, onChange, hint }) {
+  return (
+    <Field label="Đường dẫn (slug)" hint={hint || 'Chữ thường không dấu, số và gạch nối. Để trống thì tự sinh từ tên khi lưu. Đổi đường dẫn thì địa chỉ cũ tự chuyển sang địa chỉ mới.'}>
+      <div className="se-slug"><span className="muted">{prefix}</span><input value={value || ''} maxLength={60} placeholder="tự sinh khi lưu" data-f="slug" onChange={(e) => onChange(e.target.value)} onBlur={(e) => onChange(slugify(e.target.value))} /></div>
+    </Field>
+  );
+}
+function MetaFields({ m, onChange }) {
+  return (
+    <FormGrid>
+      <Field label="Tiêu đề cho máy tìm kiếm" hint="Tối đa 70 ký tự. Để trống thì dùng tên."><input value={m.meta_title || ''} maxLength={70} onChange={(e) => onChange({ meta_title: e.target.value })} data-f="meta-title" /> <Count v={m.meta_title} max={70} /></Field>
+      <Field label="Mô tả cho máy tìm kiếm" hint="Tối đa 160 ký tự"><input value={m.meta_desc || ''} maxLength={160} onChange={(e) => onChange({ meta_desc: e.target.value })} data-f="meta-desc" /> <Count v={m.meta_desc} max={160} /></Field>
+    </FormGrid>
+  );
+}
 
 // ---- Chọn ảnh từ thư viện (ô chọn + ảnh nhỏ)
 function MediaPick({ media, value, onChange, label, kinds }) {
@@ -102,6 +120,8 @@ export function BranchesTab({ c, set, r }) {
 
 export function ServicesTab({ c, set, r }) {
   const [q, setQ] = useState('');
+  const smeta = c.services.meta || {};
+  const upd = (s, patch) => set({ services: { ...c.services, meta: { ...smeta, [s.id]: { slug: '', old: [], meta_title: '', meta_desc: '', intro: '', ...smeta[s.id], ...patch } } } });
   const hideCat = new Set(c.services.hide_categories), hideId = new Set(c.services.hide_ids);
   const flip = (setx, v) => { const n = new Set(setx); if (n.has(v)) n.delete(v); else n.add(v); return [...n]; };
   const rows = r.options.services.filter((s) => !q.trim() || s.name.toLowerCase().includes(q.trim().toLowerCase()));
@@ -121,6 +141,17 @@ export function ServicesTab({ c, set, r }) {
         { key: 'show', label: 'Hiện', render: (s) => <input type="checkbox" aria-label={'Hiện ' + s.name} checked={!hideCat.has(s.category || 'other') && !hideId.has(s.id)} disabled={hideCat.has(s.category || 'other')}
           onChange={() => set({ services: { ...c.services, hide_ids: flip(hideId, s.id) } })} /> },
         { key: 'name', label: 'Dịch vụ' }, { key: 'category_label', label: 'Nhóm' }, { key: 'price', label: 'Giá', num: true, render: (s) => money(s.price) },
+        { key: 'page', label: 'Trang riêng', render: (s) => {
+          if (hideCat.has(s.category || 'other') || hideId.has(s.id)) return <span className="muted">Đang ẩn</span>;
+          const m = smeta[s.id] || {};
+          return (
+            <details className="se-det" data-service={s.id}><summary>/dich-vu/{m.slug || '(tự sinh)'}</summary>
+              <SlugField prefix="/dich-vu/" value={m.slug} onChange={(v) => upd(s, { slug: v })} />
+              <Field label="Giới thiệu dịch vụ (Markdown, tối đa 1500 ký tự)" hint="Mô tả trung thực. Nội dung này có thể được xem là quảng cáo dịch vụ khám chữa bệnh."><textarea rows={3} maxLength={1500} value={m.intro || ''} onChange={(e) => upd(s, { intro: e.target.value })} data-f="intro" /></Field>
+              <MetaFields m={m} onChange={(p) => upd(s, p)} />
+            </details>
+          );
+        } },
       ]} />
       {rows.length > 300 && <p className="muted">Chỉ hiện 300 dịch vụ đầu. Dùng ô tìm để lọc.</p>}
     </Card>
@@ -130,7 +161,7 @@ export function ServicesTab({ c, set, r }) {
 export function PeopleTab({ c, set, r }) {
   const by = new Map(c.people.map((p) => [p.user_id, p]));
   const put = (u, patch) => {
-    const cur = by.get(u.user_id) || { user_id: u.user_id, show: false, title: '', specialty: '', bio: '', photo: null, photo_consent: false };
+    const cur = by.get(u.user_id) || { user_id: u.user_id, show: false, title: '', specialty: '', bio: '', photo: null, photo_consent: false, slug: '', old: [], meta_title: '', meta_desc: '' };
     const next = { ...cur, ...patch };
     set({ people: by.has(u.user_id) ? c.people.map((p) => (p.user_id === u.user_id ? next : p)) : [...c.people, next] });
   };
@@ -151,6 +182,8 @@ export function PeopleTab({ c, set, r }) {
                   <Field label="Chuyên khoa"><input value={p.specialty} maxLength={80} onChange={(e) => put(u, { specialty: e.target.value })} /></Field>
                 </FormGrid>
                 <Field label="Giới thiệu ngắn (tối đa 500 ký tự)"><textarea rows={2} value={p.bio} maxLength={500} onChange={(e) => put(u, { bio: e.target.value })} /></Field>
+                <SlugField prefix="/bac-si/" value={p.slug} onChange={(v) => put(u, { slug: v })} />
+                <MetaFields m={p} onChange={(patch) => put(u, patch)} />
                 <FormGrid>
                   <MediaPick media={r.media} value={p.photo} onChange={(v) => put(u, { photo: v })} label="Ảnh (không bắt buộc)" />
                   <label className="inline"><input type="checkbox" checked={p.photo_consent} onChange={(e) => put(u, { photo_consent: e.target.checked })} /> Người này đã đồng ý cho đăng ảnh lên trang web</label>
@@ -228,21 +261,78 @@ export function NewsTab({ c, set, r }) {
         <Field label="Ngày giấy xác nhận"><input type="date" value={n.ad_cert_date} onChange={(e) => put({ ad_cert_date: e.target.value })} data-f="cert-date" /></Field>
       </FormGrid>
       <h4>Các tin (tối đa {r.limits.max_news_items})</h4>
+      <p className="muted">Mỗi tin có trang riêng /tin/đường-dẫn. Nội dung viết bằng Markdown: <code>## Tiêu đề nhỏ</code>, <code>**đậm**</code>, <code>- mục danh sách</code>, <code>[chữ](https://…)</code>. Ảnh của tin chọn ở ô bên dưới, không chèn ảnh vào nội dung.</p>
       {n.items.map((it, i) => (
-        <div key={i} className="se-news" data-news={i}>
+        <div key={it.id ?? 'new' + i} className="se-news" data-news={i}>
           <FormGrid>
             <Field label="Tiêu đề"><input value={it.title} maxLength={120} onChange={(e) => item(i, { title: e.target.value })} /></Field>
             <Field label="Ngày"><input type="date" value={it.date} onChange={(e) => item(i, { date: e.target.value })} /></Field>
+            <MediaPick media={r.media} value={it.image} onChange={(v) => item(i, { image: v })} label="Ảnh của tin (không bắt buộc)" />
           </FormGrid>
-          <Field label="Nội dung (tối đa 1000 ký tự)"><textarea rows={3} value={it.body} maxLength={1000} onChange={(e) => item(i, { body: e.target.value })} /></Field>
+          <Field label="Nội dung (Markdown, tối đa 5000 ký tự)"><textarea rows={5} value={it.body} maxLength={5000} onChange={(e) => item(i, { body: e.target.value })} /> <Count v={it.body} max={5000} /></Field>
+          <SlugField prefix="/tin/" value={it.slug} onChange={(v) => item(i, { slug: v })} />
+          <MetaFields m={it} onChange={(patch) => item(i, patch)} />
           <Button icon="trash" onClick={() => put({ items: n.items.filter((_, j) => j !== i) })}>Xóa tin này</Button>
         </div>
       ))}
-      {n.items.length < r.limits.max_news_items && <Button icon="plus" onClick={() => put({ items: [...n.items, { title: '', body: '', date: new Date().toLocaleDateString('sv-SE') }] })}>Thêm tin</Button>}
+      {n.items.length < r.limits.max_news_items && <Button icon="plus" onClick={() => put({ items: [...n.items, { id: null, title: '', body: '', date: new Date().toLocaleDateString('sv-SE'), image: null, slug: '', old: [], meta_title: '', meta_desc: '' }] })}>Thêm tin</Button>}
     </Card>
   );
 }
 
+const SEO_PAGES = [['', 'Trang chủ'], ['dich-vu', 'Dịch vụ và bảng giá'], ['bac-si', 'Người hành nghề'], ['tin', 'Tin và ưu đãi'], ['lien-he', 'Liên hệ và giờ làm việc']];
+
+// Xem trước kết quả tìm kiếm: tiêu đề / đường dẫn / mô tả như máy tìm kiếm hiển thị (cắt theo độ dài thường gặp).
+export function Serp({ title, url, desc }) {
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+  return (
+    <div className="se-serp" data-serp aria-label="Xem trước kết quả tìm kiếm">
+      <div className="se-serp-url">{url}</div>
+      <div className="se-serp-title">{cut(title, 60)}</div>
+      <div className="se-serp-desc">{cut(desc, 160) || <span className="muted">(chưa có mô tả: máy tìm kiếm tự lấy một đoạn trên trang)</span>}</div>
+    </div>
+  );
+}
+
+export function SeoTab({ c, set, r }) {
+  const [sameAs, setSameAs] = useState((c.same_as || []).join('\n'));
+  const origin = typeof location === 'undefined' ? '' : location.origin;
+  const put = (k, patch) => set({ seo: { ...c.seo, [k]: { ...c.seo[k], ...patch } } });
+  const defaultTitle = (k) => (k ? `${SEO_PAGES.find(([x]) => x === k)[1]} - ${c.name}` : c.name);
+  const defaultDesc = (k) => (k ? '' : c.tagline || c.about.replace(/\s+/g, ' ').slice(0, 160));
+  return (
+    <>
+      <div className="se-legal" role="note" data-legal="seo">
+        <b>Lưu ý:</b> tiêu đề và mô tả hiện công khai trên kết quả tìm kiếm nên cũng là nội dung quảng cáo dịch vụ khám chữa bệnh. Viết đúng sự thật, không dùng các từ “tốt nhất”, “số 1”, “hàng đầu”, “cam kết khỏi bệnh”; cần giấy xác nhận nội dung quảng cáo khi thuộc diện phải xác nhận.
+      </div>
+      {SEO_PAGES.map(([k, label]) => {
+        const s = c.seo[k];
+        return (
+          <Card key={k || 'home'} title={label} data-seo={k || 'home'}>
+            <FormGrid>
+              <Field label="Tiêu đề trên Google" hint="Tối đa 70 ký tự"><input value={s.title} maxLength={70} onChange={(e) => put(k, { title: e.target.value })} data-f="seo-title" /> <Count v={s.title} max={70} /></Field>
+              <Field label="Mô tả" hint="Tối đa 160 ký tự"><textarea rows={2} value={s.description} maxLength={160} onChange={(e) => put(k, { description: e.target.value })} data-f="seo-desc" /> <Count v={s.description} max={160} /></Field>
+              <MediaPick media={r.media} value={s.image} onChange={(v) => put(k, { image: v })} label="Ảnh khi chia sẻ (Zalo, Facebook)" />
+              <label className="inline"><input type="checkbox" checked={s.noindex} onChange={(e) => put(k, { noindex: e.target.checked })} data-f="seo-noindex" /> Không cho máy tìm kiếm hiện trang này (noindex)</label>
+            </FormGrid>
+            <Serp title={s.title || defaultTitle(k)} url={`${origin}${r.public_path || '/pk/…'}${k ? '/' + k : ''}`} desc={s.description || defaultDesc(k)} />
+            {s.noindex && <p className="muted">Trang này (và các trang con của nó) sẽ có thẻ noindex và không nằm trong sitemap.</p>}
+          </Card>
+        );
+      })}
+      <Card title="Công cụ cho chủ trang">
+        <FormGrid>
+          <Field label="Mã xác minh Google Search Console" hint="Dán mã trong thẻ google-site-verification (hoặc cả thẻ meta). Chỉ gắn vào trang chủ.">
+            <input value={c.google_verify} maxLength={300} onChange={(e) => set({ google_verify: e.target.value })} data-f="google-verify" placeholder="ví dụ: aBcD1234_-xYzAbCdEfGh" />
+          </Field>
+          <Field label="Trang mạng xã hội của phòng khám (mỗi dòng một địa chỉ https://, tối đa 5)" hint="Hiện trong dữ liệu có cấu trúc (sameAs) để máy tìm kiếm nhận ra cùng một phòng khám">
+            <textarea rows={3} value={sameAs} onChange={(e) => { setSameAs(e.target.value); set({ same_as: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) }); }} data-f="same-as" />
+          </Field>
+        </FormGrid>
+      </Card>
+    </>
+  );
+}
 // Xem trước: dữ liệu công khai dựng từ BẢN NHÁP đã lưu (GET /api/site/preview), vẽ gọn theo từng trang.
 export function PreviewTab({ data, dirty, onSave }) {
   const [pg, setPg] = useState('');
@@ -264,16 +354,16 @@ export function PreviewTab({ data, dirty, onSave }) {
             {c.about && <section><h3>Giới thiệu</h3><p style={{ whiteSpace: 'pre-line' }}>{c.about}</p></section>}
             {c.gallery.length > 0 && <section><h3>Hình ảnh</h3><div className="se-gal">{c.gallery.map((g) => <img key={g.id} src={mediaSrc(g.id)} alt={g.alt || ''} />)}</div></section>}
             {data.news ? (
-              <section><h3>Tin và ưu đãi</h3>{data.news.items.map((x, i) => <p key={i}><b>{x.title}</b> {x.date && <span className="muted">({dmy(x.date)})</span>}<br />{x.body}</p>)}
+              <section><h3>Tin và ưu đãi</h3>{data.news.items.map((x, i) => <p key={i}><b>{x.title}</b> {x.date && <span className="muted">({dmy(x.date)})</span>}<br />{x.excerpt}{x.slug ? <span className="muted"> (/tin/{x.slug})</span> : null}</p>)}
                 <p className="muted">Số giấy xác nhận: {data.news.ad_cert_no || '(thiếu)'}</p></section>
             ) : <section><p className="muted">Khối tin và ưu đãi: đang không hiện.</p></section>}
           </>
         )}
         {pg === 'dich-vu' && (data.services.length === 0 ? <p className="muted">Chưa có dịch vụ nào hiện (trang Dịch vụ sẽ không có).</p>
-          : data.services.map((g) => <section key={g.key}><h3>{g.label}</h3><ul>{g.items.map((s) => <li key={s.id}>{s.name} <b>{money(s.price)}</b></li>)}</ul></section>))}
+          : data.services.map((g) => <section key={g.key}><h3>{g.label}</h3><ul>{g.items.map((s) => <li key={s.id}>{s.name} <b>{money(s.price)}</b>{s.slug ? <span className="muted"> (/dich-vu/{s.slug})</span> : null}</li>)}</ul></section>))}
         {pg === 'bac-si' && (data.people.length === 0 ? <p className="muted">Chưa chọn người hành nghề nào (trang này sẽ không có).</p>
           : data.people.map((p) => (
-            <section key={p.id}><h3>{p.full_name}</h3><p>{[p.title, p.specialty].filter(Boolean).join(' - ')}<br />GPHN: {p.license_no || <Tag tone="warn">chưa có</Tag>}{p.branch ? ` · ${p.branch.name}` : ''}{p.photo ? ' · có ảnh' : ''}</p>
+            <section key={p.id}><h3>{p.full_name}{p.slug ? <span className="muted"> (/bac-si/{p.slug})</span> : null}</h3><p>{[p.title, p.specialty].filter(Boolean).join(' - ')}<br />GPHN: {p.license_no || <Tag tone="warn">chưa có</Tag>}{p.branch ? ` · ${p.branch.name}` : ''}{p.photo ? ' · có ảnh' : ''}</p>
               {p.hours.length > 0 && <ul>{p.hours.map((h) => <li key={h}>{h}</li>)}</ul>}</section>
           )))}
         {pg === 'lien-he' && (data.branches.length === 0 ? <p className="muted">Chưa chọn chi nhánh nào (trang này sẽ không có).</p>

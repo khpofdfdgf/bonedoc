@@ -394,9 +394,18 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   // ---------- HTTP ----------
   const json = (res, code, obj, headers = {}) => {
     if (res.headersSent) return res.end();
+    // Chuyển hướng (q.redirect): chỉ tới đường dẫn cùng gốc ('/...', không '//' hay '\'), không nhận địa chỉ ngoài.
+    if (obj && obj.__redirect) {
+      const to = String(obj.to || '');
+      if (!/^\/(?![/\\])[A-Za-z0-9/_.~%?=&#:+,-]{0,500}$/.test(to)) { res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', ...SEC }); return res.end(JSON.stringify({ error: 'Chuyển hướng không hợp lệ' })); }
+      res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', ...SEC, ...headers }); return res.end();
+    }
     // Kết quả dạng tệp (q.file): ics, PDF, ảnh... Mặc định tải về (attachment); inline: true để trình duyệt mở.
     if (obj && obj.__raw) {
-      const h = { 'Content-Type': obj.type, 'Cache-Control': 'no-store', ...SEC, ...headers };
+      // obj.cache: cho tệp công khai (ảnh bài viết...), chỉ nhận dạng 'public|private, max-age=N' (N ≤ 1 năm); còn lại không lưu đệm.
+      const m = /^(public|private), max-age=(\d{1,8})$/.exec(String(obj.cache || ''));
+      const cache = m && Number(m[2]) <= 31536000 ? obj.cache : 'no-store';
+      const h = { 'Content-Type': obj.type, 'Cache-Control': cache, ...(cache === 'no-store' ? {} : { 'X-Content-Type-Options': 'nosniff' }), ...SEC, ...headers };
       if (obj.filename) h['Content-Disposition'] = `${obj.inline ? 'inline' : 'attachment'}; filename="${String(obj.filename).replace(/[^\w.\-]/g, '_')}"`;
       res.writeHead(code, h); return res.end(obj.body);
     }
@@ -459,7 +468,8 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     for (let i = 0; i < route.keys.length; i++) { try { params[route.keys[i]] = decodeURIComponent(m[i + 1]); } catch { return send(400, { error: 'Đường dẫn không hợp lệ' }); } }
     const q = { admin: null, patient: null, ...base, body, rawBody: raw, params, query: Object.fromEntries(url.searchParams), fail,
       headers: { host: req.headers.host, origin: req.headers.origin, 'x-forwarded-proto': req.headers['x-forwarded-proto'] },
-      file: (b, type, filename, o = {}) => ({ __raw: true, body: b, type, filename, inline: !!o.inline }) };
+      file: (b, type, filename, o = {}) => ({ __raw: true, body: b, type, filename, inline: !!o.inline }),
+      redirect: (to) => ({ __redirect: true, to }) };   // 302 tới đường dẫn cùng gốc (vd. nút "?" -> /huong-dan/...)
     try { send(200, await route.fn(q)); }
     catch (e) {
       if (e instanceof HttpError) return send(e.status, { ...(e.extra || {}), error: e.message });

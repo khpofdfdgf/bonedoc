@@ -131,6 +131,7 @@ function Portal({ p, reload }) {
           { key: 'act', label: '', render: (s) => (
             <span className="inline" style={{ flexWrap: 'wrap' }}>
               <a className="ghost" target="_blank" rel="noreferrer" href={`/api/hr/payslips/${s.id}/print`}>Xem</a>
+<a className="ghost" href={`/api/hr/payslips/${s.id}/pdf`} download>Tải PDF</a>
               <a className="ghost" href={`/api/hr/payslips/${s.id}/protected`} download>Bản mã hóa</a>
               <Button variant="ghost" onClick={() => complaint(s)}>Khiếu nại</Button>
             </span>) }]} />
@@ -144,7 +145,7 @@ function Portal({ p, reload }) {
         {p.contracts.length
           ? p.contracts.map((c) => (
             <div key={c.id}>{c.number} ({c.type}) {c.start_date}{c.end_date ? ' → ' + c.end_date : ''}{' '}
-              <a className="ghost" target="_blank" rel="noreferrer" href={`/api/hr/contracts/${c.id}/print`}>Tải</a></div>))
+              <a className="ghost" target="_blank" rel="noreferrer" href={`/api/hr/contracts/${c.id}/print`}>In</a> <a className="ghost" href={`/api/hr/contracts/${c.id}/pdf`} download>Tải PDF</a></div>))
           : <span className="muted">Chưa có</span>}
       </Card>
     </>

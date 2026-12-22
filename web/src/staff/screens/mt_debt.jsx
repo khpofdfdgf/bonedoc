@@ -62,11 +62,12 @@ export default function MtDebt() {
                   <div key={o.code} className="pa-item">
                     <span className="pa-item-tx"><span className="pa-item-t">{o.code} · {money(o.total)}</span>
                       <span className="pa-item-s">Xuất kho {dmy(o.packed_at)} · {INV[o.invoice_status] || ''}{o.invoice_no ? ` ${o.invoice_no}` : ''}</span></span>
+                    {o.has_file ? <a className="mt-file" data-invoice-file={o.code} href={`/api/ph/portal/invoices/${encodeURIComponent(o.code)}/file`} download>Tải hóa đơn (XML)</a> : null}
                   </div>
                 ))}
               </div>
             ) : <p className="pa-muted">Chưa có hóa đơn.</p>}
-            <p className="pa-muted">Tải hóa đơn điện tử: dùng bản đầy đủ trên máy tính (chưa có tệp tải trên điện thoại).</p>
+            <p className="pa-muted">Hóa đơn đã xuất có nút "Tải hóa đơn (XML)" để lưu tệp về máy. Chỉ tải được hóa đơn của chính đơn vị bạn.</p>
             <Item icon="external" title="Mở bản đầy đủ" href="/#ph_ptl_debt" />
           </Section>
         )}

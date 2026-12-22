@@ -7,9 +7,36 @@ import { useApi, useInterval } from '../../lib/hooks.js';
 import { date, money, today } from '../../lib/format.js';
 import { Async, Button, Empty, Icon, Select, toast } from '../../ui/index.js';
 import { DlTag, PhotoInput, SignPad, Timeline, getGeo, mapUrl, telUrl } from './common.jsx';
+import { COLD_MAX, COLD_MIN, newClientRef, parseTemp, tempOut } from '../../staff/gh/core.js';
 import s from './delivery.module.css';
 
 const cx = (...a) => a.filter(Boolean).join(' ');
+// GT-25: ô nhiệt độ hàng lạnh. Trả [phần giao diện, kiểm tra()]; kiểm tra() trả { temp_c, temp_reason? } hoặc null (đã báo lỗi bằng toast).
+function useColdTemp(label) {
+  const [temp, setTemp] = useState(''), [why, setWhy] = useState('');
+  const t = parseTemp(temp), out = t.ok && tempOut(t.value);
+  const node = (
+    <div data-gh="cold-temp">
+      <label className={s.field}>{label}
+        <input name="temp_c" inputMode="decimal" autoComplete="off" placeholder="Ví dụ 5.5" value={temp} onChange={(e) => setTemp(e.target.value)} />
+      </label>
+      {temp && !t.ok && <div className={s.note}>{t.message}</div>}
+      {out && (
+        <>
+          <div className={s.note}><Icon name="alert-triangle" size={18} /> {t.value} °C ngoài khoảng {COLD_MIN}-{COLD_MAX} °C. Điều phối sẽ được báo. Ghi lý do bên dưới.</div>
+          <label className={s.field}>Lý do nhiệt độ ngoài khoảng (bắt buộc)<input name="temp_reason" maxLength={300} autoComplete="off" value={why} onChange={(e) => setWhy(e.target.value)} /></label>
+        </>
+      )}
+    </div>
+  );
+  const check = () => {
+    if (!t.ok) { toast(t.message, true); return null; }
+    if (out && why.trim().length < 3) { toast(`Nhiệt độ ${t.value} °C ngoài ${COLD_MIN}-${COLD_MAX} °C: ghi lý do`, true); return null; }
+    return { temp_c: t.value, ...(out ? { temp_reason: why.trim() } : {}) };
+  };
+  return [node, check];
+}
+
 // api đã báo lỗi bằng toast: ở đây chỉ trả null để dừng
 const call = async (fn) => { try { return await fn(); } catch { return null; } };
 
@@ -127,9 +154,13 @@ function PickupForm({ d, onDone }) {
   const [seal, setSeal] = useState('');
   const [cold, setCold] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tempNode, tempCheck] = useColdTemp('Nhiệt độ thùng lạnh lúc nhận (°C)');
+  const ref = useRef(newClientRef());
   const pick = async () => {
+    const tc = d.requires_cold ? tempCheck() : {};
+    if (!tc) return;
     setBusy(true);
-    const r = await call(() => api(`/api/delivery/${d.id}/pickup`, 'POST', { seal_code: seal, cold_ack: cold }));
+    const r = await call(() => api(`/api/delivery/${d.id}/pickup`, 'POST', { seal_code: seal, cold_ack: cold, ...tc, client_ref: ref.current }));
     setBusy(false);
     if (r) { toast('Đã gửi mã nhận hàng cho người nhận'); onDone(); }
   };
@@ -144,6 +175,7 @@ function PickupForm({ d, onDone }) {
       {d.requires_cold && (
         <label className={s.check}><input type="checkbox" name="cold" checked={cold} onChange={(e) => setCold(e.target.checked)} /> Tôi đã có thùng giữ lạnh (2-8 °C) cho đơn này</label>
       )}
+      {d.requires_cold && tempNode}
       <div className={s.btns}><Button variant="pri" icon="check" busy={busy} onClick={pick}>Đã nhận hàng, bắt đầu giao</Button></div>
     </div>
   );
@@ -161,6 +193,8 @@ function TransitForm({ d, cfg, onDone }) {
   const [fphoto, setFphoto] = useState(null);
   const [busy, setBusy] = useState('');
   const pad = useRef(null);
+  const [tempNode, tempCheck] = useColdTemp('Nhiệt độ thùng lạnh lúc giao (°C)');
+  const dref = useRef(newClientRef()), fref = useRef(newClientRef());   // client_ref: bấm trùng / gửi lại thì máy chủ trả kết quả cũ
 
   const resend = async () => { if (await call(() => api(`/api/delivery/${d.id}/otp`, 'POST', {}))) toast('Đã gửi lại mã nhận hàng'); };
   const deliver = async () => {
@@ -168,11 +202,13 @@ function TransitForm({ d, cfg, onDone }) {
     if (!/^\d{6}$/.test(otp.trim())) return toast('Nhập mã nhận hàng 6 số', true);
     if (refuse && pad.current.empty()) return toast('Người nhận từ chối chụp: cần chữ ký', true);
     if (!refuse && !ack) return toast('Cần báo cho người nhận về việc chụp ảnh', true);
+    const tc = d.requires_cold ? tempCheck() : {};
+    if (!tc) return;
     setBusy('ok');
     const g = cfg.capture_gps ? await getGeo() : {};
     const r = await call(() => api(`/api/delivery/${d.id}/deliver`, 'POST', {
       otp: otp.trim(), recipient_name: name, relation: rel, photo: refuse ? null : photo, photo_refused: refuse,
-      signature: pad.current.data(), notice_ack: !refuse, ...g,
+      signature: pad.current.data(), notice_ack: !refuse, ...tc, ...g, client_ref: dref.current,
     }));
     setBusy('');
     if (r) { toast(r.cod_collected ? `Đã giao. Thu hộ ${money(r.cod_collected)}` : 'Đã giao'); onDone(); }
@@ -181,7 +217,7 @@ function TransitForm({ d, cfg, onDone }) {
     if (!fphoto) return toast('Cần chụp ảnh hiện trường', true);
     setBusy('bad');
     const g = cfg.capture_gps ? await getGeo() : {};
-    const r = await call(() => api(`/api/delivery/${d.id}/fail`, 'POST', { reason, note: fnote, photo: fphoto, ...g }));
+    const r = await call(() => api(`/api/delivery/${d.id}/fail`, 'POST', { reason, note: fnote, photo: fphoto, ...g, client_ref: fref.current }));
     setBusy('');
     if (r) { toast(r.attempts_left ? `Đã ghi nhận. Còn ${r.attempts_left} lần giao lại` : 'Đã ghi nhận. Hết số lần giao'); onDone(); }
   };
@@ -195,6 +231,7 @@ function TransitForm({ d, cfg, onDone }) {
           <input className={s.otp} name="otp" inputMode="numeric" maxLength={6} autoComplete="one-time-code" placeholder="••••••" value={otp} onChange={(e) => setOtp(e.target.value)} />
         </label>
         <div className={s.btns} style={{ marginTop: 6 }}><Button variant="ghost" icon="refresh" onClick={resend}>Gửi lại mã</Button></div>
+        {d.requires_cold && tempNode}
         <label className={s.field}>Tên người nhận<input name="name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className={s.field}>Quan hệ với người bệnh
           <Select name="rel" value={rel} onChange={(e) => setRel(e.target.value)} options={cfg.relations} />

@@ -32,7 +32,8 @@ export default function MyPayslips() {
                     render: (s) => (
                       <div className="toolbar">
                         <a className="ghost" href={`/api/hr/payslips/${s.id}/print`} target="_blank" rel="noopener">Xem / In phiếu</a>
-                        <a className="ghost" href={`/api/hr/payslips/${s.id}/protected`} download>Tải bản mã hóa</a>
+                        <a className="ghost" href={`/api/hr/payslips/${s.id}/pdf`} download>Tải PDF</a>
+              <a className="ghost" href={`/api/hr/payslips/${s.id}/protected`} download>Tải bản mã hóa</a>
                         <Button variant="ghost" icon="message" onClick={() => complain(s)}>Khiếu nại</Button>
                       </div>
                     ),

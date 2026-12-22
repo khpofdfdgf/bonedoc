@@ -307,7 +307,7 @@
       "phase": 5,
       "acceptance": "Mở ảnh DICOM từ bệnh án trong một lần bấm; kết luận hiển thị trong bệnh án khi báo cáo được duyệt; báo cáo chưa duyệt không hiển thị cho bệnh nhân.",
       "status": "partial",
-      "status_note": "Phase 5: báo cáo CĐHA theo 8 mẫu, nháp/duyệt/ký mô phỏng, nháp ẩn với người không có quyền đọc, liên kết PACS bằng Study UID + URL cấu hình, trình xem DICOM tích hợp (chỉ DICOM không nén); còn thiếu: kết nối PACS thật (cần đăng ký/cấu hình nhà cung cấp), DICOM nén, chữ ký số thật."
+      "status_note": "Báo cáo CĐHA theo 8 mẫu, nháp / duyệt / ký mô phỏng, nháp ẩn với người không có quyền, liên kết PACS bằng Study UID + URL cấu hình, trình xem DICOM tích hợp (cả DICOM nén RLE / JPEG / JPEG Lossless, Đợt 9). Còn thiếu: kết nối PACS thật (cần nhà cung cấp), chữ ký số thật."
     },
     {
       "id": "KB-23",

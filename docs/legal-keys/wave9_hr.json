@@ -1,0 +1,10 @@
+{
+  "module": "hr",
+  "note": "Khóa đề xuất của Đợt 9, nhóm HR (PDF hợp đồng, phiếu lương, báo phiếu lương). CHƯA qua luật sư: các điểm dưới đây cần xác nhận trước khi chạy thật. Nhóm HR không sửa config/legal-params.json.",
+  "keys": [
+    { "key": "hr.payslip_pdf_after_lock_only", "default": true, "used_in": "modules/hr/docs.js GET /api/hr/payslips/:id/pdf: chỉ tải khi kỳ đã chốt (cố định trong mã, chưa là khóa cấu hình)", "document": "Bộ luật Lao động 2019 (tiền lương, phiếu lương); Nghị định 145/2020/NĐ-CP", "article": "chưa đối chiếu số điều", "confidence": "thấp", "status": "cần luật sư xác nhận: người sử dụng lao động có phải cung cấp phiếu / bảng kê lương cho người lao động mỗi kỳ không, và dạng điện tử có đủ không" },
+    { "key": "hr.contract_pdf_template", "default": "mẫu in HTML có sẵn (3 điều)", "used_in": "modules/hr/docs.js GET /api/hr/contracts/:id/pdf", "document": "Bộ luật Lao động 2019 Điều 21 (nội dung hợp đồng); Nghị định 145/2020/NĐ-CP", "article": "Điều 21", "confidence": "thấp", "status": "cần luật sư xác nhận mẫu hợp đồng đủ nội dung bắt buộc (mẫu hiện chỉ có thời hạn, công việc, lương, bảo hiểm) và hình thức hợp đồng điện tử / chữ ký" },
+    { "key": "hr.payslip_notice_email", "default": "payslip_ready: chỉ báo có phiếu, không ghi số tiền", "used_in": "modules/hr/docs.js announcePayslips; platform/modules/email/lib.js", "document": "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15; Nghị định 356/2025/NĐ-CP", "article": "chưa đối chiếu", "confidence": "vừa", "status": "cần luật sư xác nhận gửi thông báo qua email cá nhân của nhân viên (email lưu ở hồ sơ nhân sự, chưa mã hóa cột) và nhu cầu ghi nhận đồng ý" },
+    { "key": "hr.attendance_cut_rule", "default": "phạt đi trễ chỉ trừ vào thưởng chuyên cần, không trừ lương cứng, BHXH, phụ cấp", "used_in": "modules/hr/pay.js, phiếu lương PDF (quy tắc đã chốt từ trước)", "document": "Bộ luật Lao động 2019 Điều 127 (không phạt tiền, không cắt lương thay kỷ luật)", "article": "Điều 127", "confidence": "vừa", "status": "đã chốt trong mã; luật sư xác nhận lại cách diễn đạt trên phiếu" }
+  ]
+}

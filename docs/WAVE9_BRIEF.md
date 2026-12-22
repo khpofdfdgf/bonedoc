@@ -213,6 +213,102 @@ Sở hữu: `modules/imaging.js`, `modules/imaging/*`, `web/src/ui/dicom/*`, mà
 2. Tải ảnh khi mất mạng ở app đối tác CĐHA: hàng chờ tải lên riêng (IndexedDB, mã hóa như hộp thư đi), khóa chống trùng, tự gửi lại khi có mạng, hiện trạng thái; xóa khi đăng xuất.
 3. Bác sĩ đọc phim của đối tác: kiểm phạm vi hành nghề (CCHN) phù hợp loại ca trước khi ký. HEIC: báo rõ cách chụp / chọn ảnh JPEG.
 
+## Lượt 9b
+
+9a đã xong và đã đưa lên (xem `git log`). Mọi điều ở "Quy ước chung" và "Nền ĐÃ CÓ" vẫn đúng. Có thêm (9a làm, dùng được ngay):
+
+- `core/pdf.js` (`docs/modules/pdf.md`): `pdf.create({ title, author })`, chữ, bảng có kẻ tự sang trang, đầu / chân trang, "Trang x/y". Mẫu dùng: `modules/hr/docs.js`.
+- `platform/modules/sched.js`: bộ chạy định kỳ mỗi 5 phút gọi `services.<tên>.runDue()` của từng phòng khám (danh sách `JOBS`). `SCHED_OFF=1` tắt.
+  `scripts/ui-check.js` nay luôn đặt `SCHED_OFF=1` và một `CLINIC_BACKUP_KEY` tạm cho máy chủ thử.
+- `pctx.services.company.get()`; `q.redirect(url)` (302 cùng nguồn) và `obj.cache` (`public|private, max-age=N`) ở route nền tảng.
+- Hướng dẫn: `platform/modules/guide.js`, định dạng bài ở `docs/guide/README.md`, nút "?" mở `/api/platform/public/guide/go?menu=<mã>` | `?app=m:<mã>` |
+  `?screen=patient|platform` (bài khớp `menus` / `apps`, nhóm đứng trước rồi `order`; không có thì trang chủ hướng dẫn).
+- Phạm vi hành nghề bác sĩ đọc phim đối tác (`img_reader_scopes`, trang Người dùng có nút "Phạm vi đọc phim"); hàng chờ ảnh khi mất mạng (`web/src/staff/cd/upq.js`).
+
+| Nhóm | Việc |
+|---|---|
+| HD-A | Bài hướng dẫn: Tiếp đón, Khám bệnh, Cận lâm sàng, Nhà thuốc |
+| HD-B | Bài hướng dẫn: Tài chính, Nhân sự |
+| HD-C | Bài hướng dẫn: Quản trị phòng khám, Chăm sóc khách hàng, Đối tác, Giao thuốc |
+| HD-D | Bài hướng dẫn: App điện thoại cho nhân viên, Quản trị hệ thống, Vận hành, Bắt đầu theo vai trò; test phủ bài |
+| KB | KB-26 nhắc thuốc mạn tính sắp hết, AB-16 nhắc giờ uống thuốc bằng thông báo đẩy (app trước) |
+| PD | Xuất PDF báo cáo: QL-20 (báo cáo tùy biến + tệp theo lịch), KT-28 (kho, đối tác), QL-18 (tồn kho, hạn dùng) |
+| KT | KT-24 PDF hồ sơ bảo hiểm + in phần tách trên phiếu thu; NS-27 dịch vụ kế toán nhận bút toán lương |
+| TG | Giờ hiển thị: giờ UTC (`CURRENT_TIMESTAMP`, ISO có `Z`) hiện đúng giờ Việt Nam; AB-19 kiểm ở 390 px |
+
+### Nhóm HD-A, HD-B, HD-C, HD-D: nội dung hướng dẫn
+
+Sở hữu (mỗi nhóm chỉ thư mục của mình; KHÔNG sửa bài đã có của 9a, trừ khi ghi trong báo cáo):
+- HD-A: `docs/guide/tiep-don/`, `docs/guide/kham-benh/`, `docs/guide/can-lam-sang/` (trừ `cdha-xem-anh-dicom.md`), `docs/guide/nha-thuoc/`, ảnh `docs/guide/img/hda-*`.
+- HD-B: `docs/guide/tai-chinh/`, `docs/guide/nhan-su/` (trừ 2 bài đã có), ảnh `docs/guide/img/hdb-*`.
+- HD-C: `docs/guide/quan-tri/` (trừ 4 bài đã có), `docs/guide/cham-soc-khach-hang/` (trừ `khao-sat.md`), `docs/guide/doi-tac/` (trừ 4 bài đã có),
+  `docs/guide/giao-thuoc/` (trừ 3 bài đã có), ảnh `docs/guide/img/hdc-*`.
+- HD-D: `docs/guide/app-dien-thoai/`, `docs/guide/quan-tri-he-thong/` (trừ `bai-viet.md`), `docs/guide/van-hanh/` (trừ `cau-hinh-he-thong.md`),
+  bài mới trong `docs/guide/bat-dau/` (bắt đầu theo vai trò), ảnh `docs/guide/img/hdd-*`, test mới `tests/guide-coverage.test.js`.
+
+Việc:
+1. Mỗi menu của phần mềm nhân viên (bảng "Ma trận menu x vai trò" trong `docs/phan-quyen.md`, mã trong ngoặc) thuộc nhóm của bạn có ÍT NHẤT một bài có mã đó trong
+   `menus:`. Một bài được gom nhiều menu gần nhau. HD-D: mỗi app `/m` (`web/src/staff/apps.js`, khóa `key`) có bài với `apps: [m:<key>]`; `/platform` có bài `apps: [platform]`.
+2. Nội dung đúng giao diện THẬT: đọc mã trang (`web/src/pages/<menu>.jsx` và thư mục con, `web/src/staff/screens/*`, `web/src/platform/pages/*`), dùng đúng nhãn nút, tên ô,
+   lời báo. Không tả tính năng chưa có; việc cần nhà cung cấp (SMS thật, BHYT, hóa đơn điện tử, chữ ký số CA...) ghi rõ "cần đăng ký nhà cung cấp".
+3. Mỗi bài: mở đầu 1-2 câu, "## Các bước" đánh số, "## Lưu ý" (quyền cần có, dữ liệu cá nhân, việc không hoàn tác được), câu ngắn, từ dễ hiểu.
+   `roles:` đúng vai trò thấy menu (theo `docs/phan-quyen.md`). Liên kết sang bài liên quan bằng `/huong-dan/<nhóm>/<bài>`.
+4. Ảnh không bắt buộc. Nếu có: PNG / JPEG ≤ 150 KB, tối đa 2 ảnh / bài, không có dữ liệu thật của người bệnh (chỉ dữ liệu mẫu).
+5. Kiểm: `node --test --no-warnings tests/guide.test.js` xanh và một đoạn lệnh nhỏ (trong báo cáo) đọc bài của nhóm qua `platform/modules/guide/lib.js` để chắc không bài nào lỗi front matter.
+   HD-D viết `tests/guide-coverage.test.js`: đọc `docs/guide` thật, liệt kê menu (từ `core/app.js` / sổ menu) và app `/m` chưa có bài. Test này có thể đỏ cho tới khi cả bốn nhóm xong;
+   ghi danh sách còn thiếu trong báo cáo.
+
+### Nhóm KB: nhắc thuốc mạn tính, nhắc giờ uống thuốc
+
+Sở hữu: phần nhắc mới trong `modules/clinical/ext.js` hoặc tệp mới `modules/clinical/refill.js`, `platform/modules/patient_meds.js`, màn thuốc của app người bệnh
+(`web/src/patient/screens/*` phần thuốc), thêm 1 dòng vào `JOBS` của `platform/modules/sched.js`, 1 mẫu SMS mới nếu cần (tệp mẫu của cổng SMS), test mới `tests/kb26.test.js`,
+kịch bản `scripts/ui-flows/kb*.js`, bài `docs/guide/app-nguoi-benh/nhac-thuoc.md`.
+
+1. KB-26: đơn thuốc của bệnh mạn tính (`clinical_chronic` đang theo dõi, hoặc bác sĩ đánh dấu "đơn dài ngày") tính ngày hết thuốc từ ngày kê + số ngày dùng.
+   Trước N ngày (cấu hình, mặc định 5) nhắc người bệnh tái khám / lấy thuốc: qua app người bệnh trước (`notifyPatient`, nội dung trung tính, không tên thuốc, không tên bệnh),
+   chưa có app thì SMS theo mẫu (tôn trọng kênh `app_then_sms` / `app_only` / `sms_only`, từ chối nhận tin, DNC, giờ yên tĩnh). Mỗi đơn nhắc một lần; nhân viên thấy danh sách sắp hết thuốc.
+2. AB-16: lời nhắc giờ uống thuốc người dùng đặt trong app gửi bằng thông báo đẩy đúng giờ (bộ chạy định kỳ, độ trễ ≤ 5 phút, chống gửi trùng), nội dung trung tính
+   ("Đến giờ uống thuốc. Mở app để xem."), giờ yên tĩnh 22:00-06:30 chỉ áp cho tin chăm sóc, không áp cho giờ uống người dùng tự đặt. Tắt được từng lời nhắc.
+
+### Nhóm PD: xuất PDF báo cáo
+
+Sở hữu: phần xuất báo cáo của `modules/admin/reports.js`, `modules/pharmacy/reports.js`, phần báo cáo của `modules/pharmacy/b2b.js` và `modules/pharmacy/stock.js`,
+phần báo cáo tồn kho / hạn dùng của `modules/admin/ext.js`, tệp mới `modules/_lib/report-pdf.js` (bảng -> PDF dùng `core/pdf.js`), trang `web/src/pages/adm_reports.jsx`,
+`web/src/pages/admin-reports/*`, `web/src/pages/ph_reports.jsx`, test `tests/admin_reports.test.js` (phần mình), `tests/report-pdf.test.js` (mới), kịch bản `scripts/ui-flows/pd*.js`,
+bài `docs/guide/quan-tri/bao-cao.md` chỉ phần PDF (ghi rõ đoạn thêm).
+
+1. Nút "Tải PDF" cạnh "Tải CSV" ở các báo cáo QL-20 (báo cáo tùy biến), KT-28 (kho, bán chạy / tồn chậm, công nợ đối tác...), QL-18 (nhập-xuất-tồn, lô hết hạn).
+   PDF có tên phòng khám, tên báo cáo, bộ lọc, người xuất, giờ xuất, số trang; bảng tự sang trang; số tiền định dạng Việt Nam. Cùng quyền và phạm vi khu vực như CSV; ghi audit.
+2. Lịch gửi báo cáo (QL-20, `adm_report_outbox`) chọn được định dạng CSV hoặc PDF; tệp vẫn mã hóa, 30 ngày, chỉ người nhận tải.
+3. Giới hạn: tối đa 5.000 dòng mỗi PDF (quá thì báo dùng CSV). Đo thời gian 5.000 dòng trong test.
+
+### Nhóm KT: bảo hiểm và kế toán
+
+Sở hữu: `modules/finance/*`, `modules/pharmacy/insurance.js`, trang `web/src/pages/fin_*` và trang bảo hiểm `ph_insurance`, test `tests/finance*.test.js`, `tests/insurance*.test.js`
+(và test mới), kịch bản `scripts/ui-flows/kt*.js`, bài `docs/guide/tai-chinh/bao-hiem-pdf.md`.
+
+1. KT-24: PDF hồ sơ đề nghị thanh toán gửi công ty bảo hiểm theo kỳ (danh sách lượt, phần BH chi trả / người bệnh trả, tổng) dùng `core/pdf.js`; phiếu thu / hóa đơn in
+   ghi phần bảo hiểm chi trả và phần người bệnh trả (gọi `ctx.services.insurance.split`).
+2. NS-27: `ctx.services.accounting.postJournal({ source, ref, date, lines: [{ account, debit, credit, branch_id, note }] })` trong mô-đun tài chính: kiểm Nợ = Có, tài khoản có trong
+   hệ thống tài khoản, kỳ chưa khóa, chống ghi trùng theo `source + ref`; ghi vào sổ cái (`fin_ledger`). Hàng đợi tích hợp của nhân sự (`modules/hr/ext.js`, chỉ đọc) gửi được bút toán lương.
+
+CH-05 (trả ca đã nộp về đối tác sửa) đã có từ Đợt 5 (`POST /api/imaging/orders/:id/return`, nhật ký `img_ext_returns` giữ bản đã ký), không cần nhóm riêng.
+
+### Nhóm TG: giờ hiển thị
+
+Sở hữu: `web/src/lib/format.js`, tệp mới `core/time.js` (máy chủ: đổi giờ UTC sang giờ Việt Nam cho CSV / PDF / email), test mới `tests/time.test.js`, kịch bản `scripts/ui-flows/tg*.js`.
+Tệp của nhóm khác (KB, PD, KT đang sửa): KHÔNG sửa, ghi danh sách chỗ cần đổi vào báo cáo.
+
+1. Quy ước lưu hiện có: `CURRENT_TIMESTAMP` / `datetime('now')` = UTC dạng `YYYY-MM-DD HH:MM:SS` (có dấu cách); `toISOString()` = UTC có `Z`; giờ địa phương do mã viết dạng
+   `YYYY-MM-DDTHH:MM[:SS]` (chữ T, không `Z`). Kiểm lại quy ước này trên toàn bộ mã (tìm chỗ ghi giờ địa phương có dấu cách); chỗ nào trái thì liệt kê.
+2. `date()` / `day()` / `dmy()` của `format.js` đổi giờ UTC sang giờ Việt Nam (`Asia/Ho_Chi_Minh`), giữ nguyên giờ địa phương. Ngày (`YYYY-MM-DD`) không đổi.
+   Cẩn thận chỗ so sánh / lọc theo ngày dùng chuỗi giờ (không đổi giá trị gửi lên máy chủ).
+3. Máy chủ: CSV / email / PDF có cột giờ UTC dùng `core/time.js` (chỉ sửa tệp không thuộc nhóm khác; còn lại liệt kê).
+4. Múi giờ máy chủ: giờ địa phương, ranh giới ngày (hàng chờ, báo cáo), giờ yên tĩnh, lịch sao lưu đều theo múi giờ của tiến trình. Thêm `TZ=Asia/Ho_Chi_Minh`
+   vào `deploy/.env.example` và `deploy/bonedoc.service`, một dòng "Múi giờ máy chủ" trong `platform/modules/readiness.js` (Cảnh báo khi lệch +07:00), một đoạn trong `docs/VAN_HANH.md`.
+   TG sở hữu đúng các đoạn này trong bốn tệp đó.
+5. AB-19: kiểm khung "Từ phòng khám khác" ở 390 px (kịch bản), sửa CSS nếu tràn.
+
 ## Kiểm thử, rà soát, đưa lên
 
 - Mỗi nhóm: test mới + test cũ liên quan xanh + kịch bản giao diện cũ của mình xanh.

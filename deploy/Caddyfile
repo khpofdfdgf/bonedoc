@@ -1,0 +1,20 @@
+# Caddy 2: tự lấy và gia hạn chứng chỉ HTTPS. Thay bonedoc.example.vn bằng tên miền của bạn (tên miền trỏ về máy này, mở cổng 80 và 443).
+# Đặt TRUST_PROXY=1 trong tệp môi trường. Caddy chỉ thêm MỘT giá trị X-Forwarded-For (IP của người dùng).
+bonedoc.example.vn {
+	encode zstd gzip
+
+	# Giới hạn thân yêu cầu, khớp MAX_BODY_BYTES (2 MB). Tệp tải lên lớn hơn được máy chủ cho phép riêng ở từng API (tối đa 30 MB).
+	request_body {
+		max_size 30MB
+	}
+
+	reverse_proxy 127.0.0.1:3000 {
+		# Xóa X-Forwarded-For do khách gửi, Caddy đặt lại bằng IP thật: máy chủ chỉ thấy một lớp.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	log {
+		output file /var/log/caddy/bonedoc.log
+	}
+}

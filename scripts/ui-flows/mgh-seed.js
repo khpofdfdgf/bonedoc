@@ -27,15 +27,27 @@ module.exports = async ({ log, login }) => {
   if (!ship || !vc || !ds || vc.partner_id == null) throw new Error('thiếu tài khoản mẫu giaohang_kv1/doitac_vanchuyen/duocsi_kv1');
   const br = ds.branch_id || 1;
   const day = new Date().toLocaleDateString('sv-SE');
-  const mk = (code, o) => run(`INSERT INTO deliveries(code, branch_id, source_type, recipient_name, recipient_phone, address, note, cod_amount, fee, status, requires_cold, seal_code, created_by, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, br, o.source ?? 'other', o.name, o.phone, o.address, o.note ?? null, o.cod ?? 0, 15000, o.status ?? 'packed', o.cold ? 1 : 0, o.seal ?? null, ds.id, new Date().toISOString());
+  const mk = (code, o) => run(`INSERT INTO deliveries(code, branch_id, source_type, source_id, recipient_name, recipient_phone, address, note, cod_amount, fee, status, requires_cold, seal_code, created_by, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, br, o.source ?? 'other', o.source_id ?? null, o.name, o.phone, o.address, o.note ?? null, o.cod ?? 0, 15000, o.status ?? 'packed', o.cold ? 1 : 0, o.seal ?? null, ds.id, new Date().toISOString());
   const A = { code: 'GH5-A001', name: 'Trần Thị Thu', seal: 'NP-GH0001' };
   const B = { code: 'GH5-B002', name: 'Lê Văn Bình' };
   const C = { code: 'GH5-C003', name: 'Phạm Văn Đối Tác' };
   const D = { code: 'GH5-D004', name: 'Hoàng Khác Đối Tác' };
+  // Đợt 9 (GT-23/GT-24): đơn thuốc phải đã ký và biết thuốc; đơn đối tác phải biết thuốc trong đơn. Dữ liệu mẫu có đủ (thuốc thường, bệnh án đã ký).
+  const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const drug = run("INSERT INTO drugs(code, name, active_ingredient, unit, control_class) VALUES ('GH5-AMOX', 'Amoxicillin', 'amoxicillin', 'viên', 'normal')");
+  const pat = run("INSERT INTO patients(code, full_name) VALUES ('BNGH5B', 'Lê Văn Bình')");
+  const visit = run("INSERT INTO visits(code, patient_id) VALUES ('LKGH5B', ?)", pat);
+  const enc = run("INSERT INTO clinical_encounters(visit_id, patient_id, status, signed_at) VALUES (?,?,'signed',?)", visit, pat, nowUtc);
+  run("INSERT INTO clinical_signatures(encounter_id, signed_by, hash) VALUES (?,?,'mgh-seed')", enc, ds.id);
+  const rx = run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, rx_type, issued_at, status) VALUES ('RXGH5B', ?, ?, ?, 'normal', ?, 'dispensed')", visit, pat, ds.id, nowUtc);
+  run("INSERT INTO prescription_items(prescription_id, drug_id, quantity, unit) VALUES (?,?,1,'viên')", rx, drug);
+  const buyer = run("INSERT INTO ph_partners(code, name, types, active) VALUES ('GH5BUY', 'Nhà thuốc đặt hàng', 'buyer', 1)");
+  const order = run("INSERT INTO ph_b2b_orders(code, partner_id, status, created_at) VALUES ('DH-C', ?, 'packed', ?)", buyer, nowUtc);
+  run('INSERT INTO ph_b2b_order_items(order_id, drug_id, qty, list_price, unit_price, discount_pct, line_total) VALUES (?,?,1,1000,1000,0,1000)', order, drug);
   A.id = mk(A.code, { name: A.name, phone: '0912345678', address: '12 Lê Lợi, Phường Bến Nghé, Quận 1', cod: 250000, cold: true, seal: A.seal });
-  B.id = mk(B.code, { name: B.name, phone: '0987654321', address: '45 Nguyễn Huệ, Quận 1', source: 'prescription', note: 'Amoxicillin 500mg - viêm phổi' });
-  C.id = mk(C.code, { name: C.name, phone: '0909111222', address: '8 Hai Bà Trưng, Quận 3', cod: 100000, source: 'partner_order', note: 'Đơn đối tác DH-C' });
+  B.id = mk(B.code, { name: B.name, phone: '0987654321', address: '45 Nguyễn Huệ, Quận 1', source: 'prescription', source_id: rx, note: 'Amoxicillin 500mg - viêm phổi' });
+  C.id = mk(C.code, { name: C.name, phone: '0909111222', address: '8 Hai Bà Trưng, Quận 3', cod: 100000, source: 'partner_order', source_id: order, note: 'Đơn đối tác DH-C' });
   D.id = mk(D.code, { name: D.name, phone: '0909333444', address: '99 Võ Văn Tần, Quận 3', status: 'assigned' });
   run("UPDATE deliveries SET carrier_partner_id = ? WHERE id = ?", vc.partner_id + 1000, D.id);
   db.close();

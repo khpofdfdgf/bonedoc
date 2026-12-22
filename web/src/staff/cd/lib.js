@@ -109,4 +109,6 @@ export function uploadKind(name, type = '') {
   if (/\.(txt|xml|html?|exe|dll|ini|log|json|csv|zip|jar|js|css|db)$/i.test(n) || /(^|\/)(dicomdir|\.ds_store|thumbs\.db)$/i.test(n)) return null;
   return 'dicom';
 }
+export const HEIC_MSG = 'Ảnh HEIC chưa nhận. Trên iPhone: Cài đặt > Camera > Định dạng > Tương thích nhất, hoặc chọn ảnh JPEG';
+export const isHeic = (name, type = '') => /\.(heic|heif)$/i.test(String(name || '')) || /^image\/hei[cf]/i.test(String(type || ''));
 export const sizeText = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');

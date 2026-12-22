@@ -53,3 +53,9 @@ Admin = quản trị hệ thống; không có quyền chuyên môn. Ma trận đ
 - Báo cáo doanh thu/tồn kho lọc theo phạm vi (`reports`, `pharmacy`).
 - Đặt lại 2FA: `PUT /api/users/:id { reset_2fa: true }` (lõi). Báo cáo tài khoản chưa bật 2FA: `GET /api/adm/security/2fa-report`.
 - Test: `tests/admin_regions.test.js`, `tests/admin_reports.test.js`, `tests/admin_integrations.test.js`.
+
+
+## Đợt 9 (nhóm QL): lịch sao lưu, báo cáo theo lịch, bộ chạy định kỳ
+- `platform/modules/sched.js`: nền tảng gọi `services.backup.runDue()` và `services.reports.runDue()` của từng phòng khám chưa đóng (5 phút một vòng, lỗi một phòng khám không chặn phòng khác; `SCHED_OFF=1` tắt).
+- Sao lưu theo lịch (`adm_backup_schedule`, mặc định tắt): `GET/PUT /api/adm/backups/schedule` (chỉ chủ). Quá hạn / lỗi: `adm_alerts` (khóa `sched:<loại>:<ngày>`), email `backup_alert`, đẩy trung tính; mỗi loại một lần mỗi ngày.
+- Báo cáo theo lịch: email `report_ready` (không số liệu), tệp mã hóa lưu 30 ngày (`adm_report_outbox.expires_at`), `GET /api/adm/report-runs/mine`, `GET /api/adm/report-runs/:id/file` (chỉ người nhận, còn quyền với tập dữ liệu).

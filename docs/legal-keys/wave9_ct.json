@@ -1,0 +1,8 @@
+{
+  "_note": "Nhóm CT đợt 9 (chẩn đoán hình ảnh). Các mục là hằng số trong mã, chưa đối chiếu văn bản gốc: cần luật sư/pháp chế duyệt.",
+  "keys": [
+    { "path": "imaging_partner.reader_scope", "default": "bác sĩ đọc phim đối tác phải có phạm vi (CT, MR, XR, US, MG, OT hoặc ALL) do quản trị nhập; thiếu hoặc không gồm loại ca thì không ký được", "used_in": "modules/imaging.js POST /api/imaging/ptl/orders/:id/sign, PUT /api/imaging/reader-scopes/:id", "meaning": "Luật Khám bệnh, chữa bệnh 15/2023/QH15: người hành nghề chỉ làm trong phạm vi hành nghề ghi trên CCHN. Phần mềm tin vào phạm vi do quản trị nhập, không đọc từ CCHN gốc. Cần pháp chế xác nhận cách chia loại ca (CT, MRI, X-quang, siêu âm, nhũ ảnh) có khớp với cách ghi phạm vi trên CCHN thực tế." },
+    { "path": "imaging_partner.offline_upload_retention", "default": "tệp chờ mạng giữ trên máy tối đa 24 giờ, 25 MB/tệp, 40 tệp, 120 MB, mã hóa AES-GCM; xóa khi đổi người đăng nhập", "used_in": "web/src/staff/cd/upq-core.js", "meaning": "Ảnh y khoa nằm tạm trên điện thoại của đối tác. Cần pháp chế/an toàn thông tin xác nhận thời hạn và yêu cầu bảo mật thiết bị (khóa màn hình, xóa khi đăng xuất)." },
+    { "path": "imaging_partner.dicom_compressed_viewing", "default": "xem trên trình duyệt: không nén, Deflate, RLE, JPEG Baseline, JPEG Lossless; JPEG 2000 và JPEG-LS chỉ tải về", "used_in": "web/src/ui/dicom/parse.js", "meaning": "Xem ảnh trên màn hình thường chỉ để tham khảo, không thay phần mềm đọc phim chuyên dụng. Cần chuyên môn xác nhận khi dùng để chẩn đoán." }
+  ]
+}

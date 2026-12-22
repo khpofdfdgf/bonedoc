@@ -63,7 +63,7 @@ const SETUP_2FA_OK = new Set(['/api/me', '/api/auth/logout', '/api/auth/password
 const RESTRICTED_ALL = new Set(['reports']);
 const RESTRICTED_WRITE = new Set(['crm', 'partner_sales', 'api']);
 // push: nhân viên đăng ký/hủy thông báo đẩy trên máy của mình (định danh thiết bị, không phải dữ liệu người bệnh).
-const DPA_FREE = new Set(['core', 'admin', 'subscription', 'push']);
+const DPA_FREE = new Set(['core', 'admin', 'subscription', 'push', 'setup']);
 const AUTH_PATHS = new Set(['/api/auth/login', '/api/auth/login/otp', '/api/auth/logout', '/api/auth/password', '/api/me',
   '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes']);
 

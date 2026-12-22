@@ -101,7 +101,8 @@ test('site: chưa xuất bản -> API công khai 404; đã xuất bản -> dữ 
     assert.equal(p.photo, null, 'chưa ghi nhận đồng ý thì không hiện ảnh nhân viên');
     const raw = JSON.stringify(d);
     for (const secret of ['riengtu@example.com', 'username', 'password', 'u1_doctor', 'phone_hash']) assert.ok(!raw.includes(secret), 'không lộ ' + secret);
-    assert.deepEqual(Object.keys(p).sort(), ['bio', 'branch', 'full_name', 'hours', 'id', 'license_no', 'photo', 'specialty', 'title']);
+    assert.deepEqual(Object.keys(p).sort(), ['bio', 'branch', 'full_name', 'hours', 'id', 'license_no', 'meta_desc', 'meta_title', 'photo', 'slug', 'specialty', 'title']);
+    assert.equal(p.slug, 'bs-nguyen-van-an', 'slug tự sinh từ họ tên (md.slugify)');
     assert.equal(d.news, null);
 
     // ảnh nhân viên: ghi nhận đồng ý -> hiện; ảnh tải về được, có nosniff
@@ -311,5 +312,180 @@ test('site: /pk/<MÃ> 404 khi chưa xuất bản; đã xuất bản có tiêu đ
       const r = await get(`/api/public/site?clinic=${c}`);
       assert.equal(r.status, 404, c); assert.equal(r.data.error, 'Không tìm thấy phòng khám', c);
     }
+  } finally { await new Promise((r) => { p.server.close(() => { p.close(); r(); }); p.server.closeAllConnections?.(); }); }
+});
+
+// ---------- Đợt 9: trang con theo slug, SEO, JSON-LD, sitemap ----------
+test('site: slug tự sinh, trùng bị từ chối, slug cũ lưu lại; mã Google / liên kết mạng xã hội được kiểm', async () => {
+  const t = await start();
+  try {
+    seed(t);
+    const doc = await doctor(t, 'BS. Lê Thị Hoa', 'CCHN-002');
+    const sv = (await t.admin.get('/api/site/state')).data;
+    const kham = sv.options.services.find((s) => s.name === 'Khám nội thử PK');
+    const news = { enabled: true, ad_cert_no: '1/XN', ad_cert_date: today(), items: [{ title: 'Ưu đãi tháng mười hai', body: 'Nội dung **đậm**', date: today() }, { title: 'Ưu đãi tháng mười hai', body: 'Tin thứ hai', date: today() }] };
+    const r1 = await save(t.admin, base({ people: [{ user_id: doc.userId, show: true }], news }));
+    assert.equal(r1.status, 200, JSON.stringify(r1.data));
+    const c1 = r1.data.content;
+    assert.equal(c1.people[0].slug, 'bs-le-thi-hoa');
+    assert.deepEqual(c1.news.items.map((i) => i.slug), ['uu-dai-thang-muoi-hai', 'uu-dai-thang-muoi-hai-2'], 'tin trùng tên thì thêm -2');
+    assert.deepEqual(c1.news.items.map((i) => i.id), [1, 2]);
+    assert.equal(c1.services.meta[kham.id].slug, 'kham-noi-thu-pk');
+    // trùng slug trong cùng loại -> 400; khác loại thì được
+    const dup = JSON.parse(JSON.stringify(c1)); dup.news.items[1].slug = dup.news.items[0].slug;
+    const rd = await save(t.admin, dup);
+    assert.equal(rd.status, 400); assert.match(rd.data.error, /trùng/);
+    // đổi slug: slug cũ nằm trong old; đổi tiếp thì giữ cả hai
+    const ch = JSON.parse(JSON.stringify(c1)); ch.services.meta[kham.id].slug = 'Khám Tổng Quát';
+    const r2 = await save(t.admin, ch);
+    assert.equal(r2.data.content.services.meta[kham.id].slug, 'kham-tong-quat', 'slug được chuẩn hóa');
+    assert.deepEqual(r2.data.content.services.meta[kham.id].old, ['kham-noi-thu-pk']);
+    const ch2 = JSON.parse(JSON.stringify(r2.data.content)); ch2.services.meta[kham.id].slug = 'kham-moi';
+    assert.deepEqual((await save(t.admin, ch2)).data.content.services.meta[kham.id].old, ['kham-noi-thu-pk', 'kham-tong-quat']);
+    // tin theo mã: đổi slug tin giữ liên kết theo id
+    const ch3 = JSON.parse(JSON.stringify(c1)); ch3.news.items.reverse();
+    ch3.news.items[0].slug = 'tin-hai';
+    assert.deepEqual((await save(t.admin, ch3)).data.content.news.items.find((i) => i.id === 2).old, ['uu-dai-thang-muoi-hai-2']);
+    // mã xác minh Google + liên kết mạng xã hội
+    for (const bad of ['abc', 'có dấu cách và ký tự lạ !!!!', '<script>x</script>1234567890']) assert.equal((await save(t.admin, base({ google_verify: bad }))).status, 400, bad);
+    const ok = await save(t.admin, base({ google_verify: '<meta name="google-site-verification" content="aBcD1234_-xYzAbCdEf" />', same_as: ['https://www.facebook.com/phongkham'] }));
+    assert.equal(ok.status, 200, JSON.stringify(ok.data)); assert.equal(ok.data.content.google_verify, 'aBcD1234_-xYzAbCdEf');
+    for (const u of ['http://facebook.com/x', 'javascript:alert(1)', 'https://']) assert.equal((await save(t.admin, base({ same_as: [u] }))).status, 400, u);
+    // tiêu đề / mô tả SEO bị cắt theo giới hạn
+    const seo = await save(t.admin, base({ seo: { '': { title: 'T'.repeat(200), description: 'D'.repeat(400), noindex: true } } }));
+    assert.equal(seo.data.content.seo[''].title.length, 70); assert.equal(seo.data.content.seo[''].description.length, 160); assert.equal(seo.data.content.seo[''].noindex, true);
+    assert.equal((await save(t.admin, base({ seo: { '': { image: 9999 } } }))).status, 400, 'ảnh chia sẻ phải có trong thư viện');
+  } finally { await t.stop(); }
+});
+
+test('site: trang con công khai qua nền tảng (200 / 404, nội dung dựng sẵn, JSON-LD, verify, noindex, 301 slug cũ, sitemap + lastmod, ảnh cần đồng ý)', async () => {
+  const { createPlatform } = require('../core/platform');
+  const web = tmp('sitepk9-web-');
+  fs.writeFileSync(path.join(web, 'site.html'), '<!doctype html><html><head><meta charset="utf-8">\n<!--SITE_HEAD-->\n</head><body><div id="root"><!--SITE_BODY--></div></body></html>');
+  const p = createPlatform({ dataDir: tmp('sitepk9-data-'), webDir: web, publicDir: '', log: () => {} });
+  await new Promise((r) => p.server.listen(0, '127.0.0.1', r));
+  const base_ = `http://127.0.0.1:${p.server.address().port}`;
+  const jar = {};
+  const call = async (method, url, body) => {
+    const res = await fetch(base_ + url, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'clinic', cookie: jar.c || '' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const sc = res.headers.getSetCookie?.()[0]; if (sc) jar.c = sc.split(';')[0];
+    const type = res.headers.get('content-type') || '';
+    return { status: res.status, type, headers: res.headers, data: type.includes('json') ? await res.json() : await res.text() };
+  };
+  const get = (u) => call('GET', u);
+  const api = (m, u, b) => call(m, u + (u.includes('?') ? '&' : '?') + 'clinic=PKS', b);
+  const ldOf = (html) => { const m = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html); assert.ok(m, 'có JSON-LD'); assert.equal((html.match(/<\/script>/g) || []).length, 1); return JSON.parse(m[1]); };
+  const types = (ld) => [].concat(ld).map((x) => x['@type']);
+  try {
+    p.createTenant({ code: 'PKS', name: 'Phòng khám Sao Mai', plan_code: 'pro', owner_username: 'chu_s', owner_password: 'Passw0rd123' }, null, '127.0.0.1');
+    const login = await call('POST', '/api/auth/login?clinic=PKS', { username: 'chu_s', password: 'Passw0rd123' });
+    assert.equal(login.status, 200, JSON.stringify(login.data));
+    if (login.data.must_change_password) assert.equal((await call('POST', '/api/auth/password?clinic=PKS', { old_password: 'Passw0rd123', new_password: 'MatKhau2026chu' })).status, 200);
+    const dpa = (await call('GET', '/api/sub/dpa?clinic=PKS')).data;
+    assert.equal((await call('POST', '/api/sub/dpa/accept?clinic=PKS', { version: dpa.document.version, agree: true })).status, 200);
+    p.tenants.withTenantDb('PKS', (db) => {
+      db.run("INSERT INTO services(code, name, category, price) VALUES ('K1','Khám nội','exam',120000), ('S1','Siêu âm bụng','imaging',200000)");
+      db.run("UPDATE branches SET address = '5 Lê Lợi, Huế', phone = '0234123456' WHERE id = 1");
+      db.run("UPDATE users SET practice_license_no = 'CCHN-9', full_name = 'BS. Trần Thị Bình' WHERE username = 'chu_s'");
+    });
+    const st = (await api('GET', '/api/site/state')).data;
+    const kham = st.options.services.find((s) => s.name === 'Khám nội'), echo = st.options.services.find((s) => s.name === 'Siêu âm bụng');
+    const me = st.options.people[0];
+    const photo = await api('POST', '/api/site/media', { kind: 'photo', alt: 'Ảnh BS Bình', data_url: dataUrl(JPG, 'image/jpeg') });
+    const nimg = await api('POST', '/api/site/media', { kind: 'other', alt: 'Ảnh tin', data_url: dataUrl(PNG, 'image/png') });
+    assert.equal(photo.status, 200); assert.equal(nimg.status, 200);
+    const draft = (over = {}) => base({
+      name: 'Phòng khám Sao Mai', google_verify: 'aBcD1234_-xYzAbCdEf', same_as: ['https://www.facebook.com/saomai'],
+      seo: { '': { title: 'Sao Mai - khám tại Huế', description: 'Phòng khám Sao Mai ở Huế.' } },
+      services: { hide_categories: [], hide_ids: [], meta: { [kham.id]: { slug: 'kham-noi-tong-quat', intro: 'Khám **nội** tổng quát.\n\n<script>alert(1)</script>', meta_desc: 'Khám nội có giá công khai.' } } },
+      people: [{ user_id: me.user_id, show: true, specialty: 'Nội tổng quát', bio: 'Kinh nghiệm lâu năm.', photo: photo.data.id, photo_consent: false, slug: 'bs-binh' }],
+      news: { enabled: true, ad_cert_no: '99/XN-SYT', ad_cert_date: today(), items: [{ title: 'Ưu đãi cuối năm', date: '2026-12-01', body: '## Nội dung\n\nGiảm **10%** phí khám.\n\n![x](/etc/passwd) <img src=x onerror=alert(1)>', image: nimg.data.id, slug: 'uu-dai-cuoi-nam' }] }, ...over });
+    const put = async (c) => { const r = await api('PUT', '/api/site/draft', { content: c }); assert.equal(r.status, 200, JSON.stringify(r.data)); return r.data.content; };
+    const publish = async () => { const r = await api('POST', '/api/site/publish', {}); assert.equal(r.status, 200, JSON.stringify(r.data)); };
+
+    let c = await put(draft()); await publish();
+    assert.equal(c.services.meta[echo.id].slug, 'siêu âm bụng'.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ /g, '-'), 'dịch vụ không khai slug được tự sinh');
+
+    // trang con 200: dịch vụ
+    const dv = await get('/pk/PKS/dich-vu/kham-noi-tong-quat');
+    assert.equal(dv.status, 200); assert.match(dv.data, /<title>Khám nội - Phòng khám Sao Mai<\/title>/);
+    assert.match(dv.data, /<h1>Khám nội<\/h1>/); assert.match(dv.data, /120\.000 ₫/); assert.match(dv.data, /<strong>nội<\/strong>/, 'giới thiệu qua md');
+    assert.ok(!dv.data.includes('<script>alert(1)'), 'HTML thô trong Markdown bị thoát');
+    assert.match(dv.data, /Địa chỉ và giờ làm việc/); assert.match(dv.data, /5 Lê Lợi, Huế/); assert.match(dv.data, /0234123456/); assert.match(dv.data, /Mo-Sa|Thứ 2 - Thứ 7/);
+    assert.match(dv.data, /<link rel="canonical" href="http:\/\/127\.0\.0\.1:\d+\/pk\/PKS\/dich-vu\/kham-noi-tong-quat">/);
+    const ldDv = ldOf(dv.data); assert.deepEqual(types(ldDv), ['Service', 'BreadcrumbList']);
+    assert.equal(ldDv[0].offers['@type'], 'Offer'); assert.equal(ldDv[0].offers.price, 120000); assert.equal(ldDv[0].offers.priceCurrency, 'VND');
+    assert.equal(ldDv[1].itemListElement.length, 3);
+    assert.ok(!/google-site-verification/.test(dv.data), 'mã xác minh chỉ ở trang chủ');
+    assert.equal((await get('/pk/PKS/dich-vu/' + c.services.meta[echo.id].slug)).status, 200, 'slug tự sinh');
+    assert.equal((await get('/pk/PKS/dich-vu/khong-co')).status, 404);
+    assert.equal((await get('/pk/PKS/dich-vu/constructor')).status, 404, 'không tra được thuộc tính hệ thống');
+    assert.equal((await get('/pk/PKS/lien-he/x')).status, 404);
+
+    // trang chủ: tên, menu trang con, verify, sameAs, priceRange
+    const home = await get('/pk/PKS');
+    assert.match(home.data, /<title>Sao Mai - khám tại Huế<\/title>/); assert.match(home.data, /<meta name="google-site-verification" content="aBcD1234_-xYzAbCdEf">/);
+    assert.match(home.data, /class="sx-ssr"/); assert.match(home.data, /href="\/pk\/PKS\/dich-vu\/kham-noi-tong-quat"/); assert.match(home.data, /href="\/pk\/PKS\/tin"/);
+    const ldHome = ldOf(home.data);
+    assert.equal(ldHome['@type'], 'MedicalClinic'); assert.deepEqual(ldHome.sameAs, ['https://www.facebook.com/saomai']); assert.match(ldHome.priceRange, /^\d+ - \d+ VND$/); assert.deepEqual(ldHome.medicalSpecialty, ['Nội tổng quát']);
+
+    // người hành nghề: chưa đồng ý thì không hiện ảnh (trang, og:image, JSON-LD, tải ảnh)
+    const bs = await get('/pk/PKS/bac-si/bs-binh');
+    assert.equal(bs.status, 200); assert.match(bs.data, /BS\. Trần Thị Bình/); assert.match(bs.data, /CCHN-9/);
+    const ldBs = ldOf(bs.data); assert.deepEqual(types(ldBs), ['Physician', 'BreadcrumbList']); assert.equal(ldBs[0].worksFor['@type'], 'MedicalClinic');
+    assert.ok(!('image' in ldBs[0]) && !bs.data.includes('og:image'), 'chưa đồng ý: không ảnh');
+    assert.equal((await get(`/api/public/site/media/${photo.data.id}?clinic=PKS`)).status, 404);
+    c = await put(draft({ people: [{ ...c.people[0], photo_consent: true }] })); await publish();
+    const bs2 = await get('/pk/PKS/bac-si/bs-binh');
+    assert.match(bs2.data, new RegExp(`og:image" content="http://127\\.0\\.0\\.1:\\d+/api/public/site/media/${photo.data.id}\\?clinic=PKS"`));
+    assert.ok(ldOf(bs2.data)[0].image, 'đã đồng ý: có ảnh');
+
+    // tin
+    const tl = await get('/pk/PKS/tin'); assert.equal(tl.status, 200); assert.match(tl.data, /Ưu đãi cuối năm/);
+    const tn = await get('/pk/PKS/tin/uu-dai-cuoi-nam');
+    assert.equal(tn.status, 200); assert.match(tn.data, /og:type" content="article"/); assert.match(tn.data, /article:published_time" content="2026-12-01"/);
+    assert.match(tn.data, /<h2[^>]*>Nội dung<\/h2>/); assert.match(tn.data, /<strong>10%<\/strong>/); assert.match(tn.data, /99\/XN-SYT/);
+    assert.ok(!tn.data.includes('<img src=x') && !tn.data.includes('/etc/passwd"'), 'không chèn ảnh / HTML thô từ nội dung');
+    const ldTn = ldOf(tn.data); assert.deepEqual(types(ldTn), ['NewsArticle', 'BreadcrumbList']); assert.equal(ldTn[0].datePublished, '2026-12-01'); assert.ok(ldTn[0].dateModified);
+    assert.equal((await get(`/api/public/site/media/${nimg.data.id}?clinic=PKS`)).status, 200, 'ảnh của tin hiện công khai');
+
+    // bản nháp chưa xuất bản không lộ
+    await put(draft({ services: { hide_categories: [], hide_ids: [], meta: { [kham.id]: { slug: 'kham-noi-tong-quat', intro: 'CHI-LA-BAN-NHAP', meta_desc: '' } } },
+      news: { enabled: true, ad_cert_no: '99/XN-SYT', ad_cert_date: today(), items: [{ title: 'TIN-NHAP-RIENG', body: 'x', date: '2026-12-02', slug: 'tin-nhap' }] } }));
+    for (const u of ['/pk/PKS/dich-vu/kham-noi-tong-quat', '/pk/PKS', '/pk/PKS/tin']) assert.ok(!/CHI-LA-BAN-NHAP|TIN-NHAP-RIENG/.test((await get(u)).data), 'không lộ nháp ' + u);
+    assert.equal((await get('/pk/PKS/tin/tin-nhap')).status, 404);
+    await put(draft());
+
+    // đổi slug -> 301 từ địa chỉ cũ, chỉ tới trang còn tồn tại
+    const mod = (fn) => { const x = JSON.parse(JSON.stringify(c)); fn(x); return x; };
+    c = await put(mod((x) => { x.services.meta[kham.id].slug = 'kham-noi-moi'; x.people[0].slug = 'bs-binh-moi'; x.news.items[0].slug = 'uu-dai-2027'; }));
+    await publish();
+    for (const [from, to] of [['/pk/PKS/dich-vu/kham-noi-tong-quat', '/pk/PKS/dich-vu/kham-noi-moi'], ['/pk/PKS/bac-si/bs-binh', '/pk/PKS/bac-si/bs-binh-moi'], ['/pk/PKS/tin/uu-dai-cuoi-nam', '/pk/PKS/tin/uu-dai-2027']]) {
+      const r = await get(from); assert.equal(r.status, 301, from); assert.equal(r.headers.get('location'), to);
+      assert.equal((await get(to)).status, 200, to);
+    }
+    // ẩn dịch vụ: địa chỉ cũ và mới đều 404 (không chuyển tới trang không còn)
+    c = await put(mod((x) => { x.services.hide_ids = [kham.id]; })); await publish();
+    for (const u of ['/pk/PKS/dich-vu/kham-noi-tong-quat', '/pk/PKS/dich-vu/kham-noi-moi']) assert.equal((await get(u)).status, 404, u);
+
+    // noindex theo trang: thẻ robots + X-Robots-Tag, trang con theo trang danh sách; ra khỏi sitemap
+    c = await put(mod((x) => { x.seo['bac-si'].noindex = true; })); await publish();
+    const ni = await get('/pk/PKS/bac-si/bs-binh');
+    assert.equal(ni.status, 301);
+    const ni2 = await get('/pk/PKS/bac-si/bs-binh-moi');
+    assert.equal(ni2.status, 200); assert.match(ni2.data, /<meta name="robots" content="noindex">/); assert.equal(ni2.headers.get('x-robots-tag'), 'noindex');
+    assert.ok(!/<meta name="robots"/.test((await get('/pk/PKS')).data));
+
+    // sitemap: có trang con và lastmod (giờ xuất bản); noindex thì không có
+    const sm = (await get('/sitemap.xml')).data;
+    assert.match(sm, /<loc>http:\/\/127\.0\.0\.1:\d+\/pk\/PKS\/tin\/uu-dai-2027<\/loc><lastmod>\d{4}-\d{2}-\d{2}T[\d:.]+Z<\/lastmod>/);
+    assert.match(sm, /\/pk\/PKS\/dich-vu\/sieu-am-bung<\/loc><lastmod>/);
+    assert.match(sm, /\/pk\/PKS<\/loc><lastmod>/);
+    assert.ok(!sm.includes('/pk/PKS/bac-si'), 'trang noindex không vào sitemap');
+    assert.ok(!sm.includes('kham-noi-moi'), 'dịch vụ ẩn không vào sitemap');
+
+    // gỡ xuất bản: mọi trang con, kể cả địa chỉ cũ, 404
+    assert.equal((await api('POST', '/api/site/unpublish', {})).status, 200);
+    for (const u of ['/pk/PKS/dich-vu/sieu-am-bung', '/pk/PKS/tin/uu-dai-2027', '/pk/PKS/tin/uu-dai-cuoi-nam']) assert.equal((await get(u)).status, 404, u);
   } finally { await new Promise((r) => { p.server.close(() => { p.close(); r(); }); p.server.closeAllConnections?.(); }); }
 });

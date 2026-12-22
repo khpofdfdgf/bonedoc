@@ -35,3 +35,8 @@
   .sc-hero { padding: 40px 0 32px; }
   .sc-person { flex-direction: column; }
 }
+
+/* Trang con (dịch vụ, người hành nghề, tin) */
+.sc-crumbs { margin: 0 0 12px; font-size: .9rem; overflow-wrap: anywhere; }
+.sc-news-img { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; margin-bottom: 8px; }
+.sc-news-hero { max-height: 360px; margin: 0 0 16px; }

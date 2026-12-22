@@ -306,8 +306,8 @@
       "priority": "Cao",
       "phase": 5,
       "acceptance": "Gán và nhận hàng đều bị chặn với đơn có thuốc thuộc nhóm.",
-      "status": "partial",
-      "status_note": "Đơn bán lẻ/đối tác phải do dược đăng ký hàm deliveryControlClasses mới kiểm tra được; thiếu thì không biết thành phần."
+      "status": "done",
+      "status_note": "Chặn gán và nhận hàng với đơn có thuốc kiểm soát đặc biệt, cả đơn kê, bán lẻ và đơn đối tác (hàm deliveryControlClasses của dược); không biết thành phần thì chặn an toàn (Đợt 9)."
     },
     {
       "id": "GT-24",
@@ -319,8 +319,8 @@
       "priority": "Cao",
       "phase": 5,
       "acceptance": "Đơn quá hạn hoặc chưa xuất bị 409 với mã rx_expired / not_dispensed.",
-      "status": "partial",
-      "status_note": "Chưa kiểm tra \"đã ký\" vì bảng đơn thuốc không có cột chữ ký; số ngày hiệu lực đơn chưa xác minh pháp lý."
+      "status": "done",
+      "status_note": "Chặn giao đơn chưa xuất (not_dispensed), quá hạn (rx_expired, mặc định 5 ngày, chỉnh được) và đơn chưa ký (bật mặc định) (Đợt 9). Số ngày hiệu lực đơn cần dược sĩ xác nhận."
     },
     {
       "id": "GT-25",
@@ -333,8 +333,8 @@
       "priority": "Trung bình",
       "phase": 5,
       "acceptance": "Cảnh báo hiện ở điều phối và người giao; thiếu xác nhận thì không nhận hàng.",
-      "status": "partial",
-      "status_note": "Chưa ghi nhiệt độ lúc xuất và lúc giao, chưa chặn theo thời gian vận chuyển tối đa (cần chuẩn từ dược)."
+      "status": "done",
+      "status_note": "Đơn cần lạnh bắt buộc ghi nhiệt độ lúc nhận và lúc giao; ngoài 2-8 °C phải ghi lý do và báo điều phối; quá thời gian vận chuyển tối đa (mặc định 4 giờ) thì cảnh báo (Đợt 9). Các ngưỡng cần dược sĩ xác nhận."
     },
     {
       "id": "GT-26",

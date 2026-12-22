@@ -13,7 +13,7 @@ export const ST = {
 export const EV = {
   assign: 'Gán người giao', reassign: 'Đổi người giao', redeliver: 'Cho giao lại', pickup: 'Nhận hàng, bắt đầu giao', delivered: 'Đã giao',
   failed: 'Giao không thành công', return: 'Hoàn về kho', cancel: 'Hủy đơn', otp_wrong: 'Nhập sai mã nhận hàng', otp_locked: 'Mã nhận hàng bị khóa',
-  otp_resend: 'Người giao gửi lại mã', otp_reset: 'Điều phối gửi mã mới', fee: 'Tính lại phí giao', cod_submitted: 'Nộp tiền thu hộ', return_failed: 'Hoàn kho không thành công',
+  otp_resend: 'Người giao gửi lại mã', otp_reset: 'Điều phối gửi mã mới', fee: 'Tính lại phí giao', cod_submitted: 'Nộp tiền thu hộ', return_failed: 'Hoàn kho không thành công', cold_temp: 'Ghi nhiệt độ hàng lạnh', cold_alert: 'Cảnh báo hàng lạnh',
 };
 export const REASONS = {
   no_answer: 'Không liên lạc được người nhận', wrong_address: 'Sai hoặc không tìm thấy địa chỉ', refused: 'Người nhận từ chối nhận', absent: 'Người nhận vắng mặt',

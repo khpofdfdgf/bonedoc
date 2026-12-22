@@ -368,7 +368,7 @@
       "phase": 6,
       "acceptance": "Mỗi mẫu có mã duy nhất và truy vết được người lấy mẫu, thời gian; kết quả nhận về tự gắn vào đúng bệnh nhân và thông báo bác sĩ chỉ định; bảng đối chiếu chi phí theo kỳ khớp tổng các xét nghiệm đã gửi; mẫu quá thời gian trả kết quả cam kết được cảnh báo.",
       "status": "partial",
-      "status_note": "Đã làm: danh mục xét nghiệm gửi ngoài (giá gốc/giá bán/hạn trả), phiếu gửi mẫu mã duy nhất + người lấy + thời điểm + đồng ý của bệnh nhân, trạng thái Đã lấy/Đã gửi/Đã có kết quả, nhập kết quả hoặc PDF gắn đúng bệnh nhân và báo bác sĩ chỉ định, cảnh báo quá hạn, đối chiếu chi phí theo kỳ khớp tổng. Còn thiếu: liên thông điện tử với phòng xét nghiệm (cần đăng ký), mã hóa cột kết quả (đề xuất sửa core)."
+      "status_note": "Đã làm: danh mục xét nghiệm gửi ngoài (giá gốc / giá bán / hạn trả), phiếu gửi mẫu mã duy nhất + người lấy + thời điểm + đồng ý của bệnh nhân, trạng thái Đã lấy / Đã gửi / Đã có kết quả, nhập kết quả hoặc PDF gắn đúng bệnh nhân và báo bác sĩ chỉ định, cảnh báo quá hạn, đối chiếu chi phí theo kỳ khớp tổng. Kết quả lưu mã hóa (Đợt 9). Còn thiếu: liên thông điện tử với phòng xét nghiệm (cần đăng ký)."
     },
     {
       "id": "KT-26",

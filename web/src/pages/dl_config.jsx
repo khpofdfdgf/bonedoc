@@ -12,6 +12,9 @@ const FIELDS = [
   ['otp_max_sends', 'Số lần người giao được gửi lại mã'], ['overdue_hours', 'Quá hạn sau (giờ kể từ lúc đóng gói)'], ['free_over', 'Miễn phí giao khi đơn từ (₫, 0 = không miễn)'],
   ['default_fee', 'Phí mặc định khi không có dòng khớp (₫)'], ['photo_retention_days', 'Lưu ảnh xác nhận (ngày, từ 30 đến 365)'], ['require_signature', 'Bắt buộc chữ ký người nhận (1 = có)'],
   ['capture_gps', 'Lấy vị trí một lần lúc xác nhận giao (1 = bật, mặc định tắt)'],
+  ['cold_max_hours', 'Hàng lạnh: thời gian vận chuyển tối đa (giờ, từ 1 đến 72; mặc định 4)'],
+  ['prescription_valid_days', 'Đơn thuốc: số ngày còn hiệu lực để giao, tính từ ngày kê (chờ xác nhận pháp lý)'],
+  ['require_signed_rx', 'Chỉ giao đơn thuốc đã được bác sĩ ký (1 = bật, mặc định bật)'],
 ];
 
 export default function DlConfig() {

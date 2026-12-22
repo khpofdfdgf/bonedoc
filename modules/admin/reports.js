@@ -2,6 +2,7 @@
 // Mọi báo cáo áp phạm vi khu vực 'reports' của người xem (q.scope). Báo cáo bệnh phổ biến chỉ trả số liệu tổng hợp, ẩn ô nhỏ.
 const DEFAULT_MIN_CELL = 3;               // đề xuất khóa pháp lý statistics.min_cell (docs/legal-keys/admin.json)
 const MAX_ROWS = 5000;                    // giới hạn dòng một lần chạy báo cáo tùy biến (shortcut: cắt cứng, cần phân trang/xuất nền nếu dữ liệu lớn hơn)
+const FILE_KEEP_DAYS = 30;                // tệp báo cáo tạo sẵn lưu trong phần mềm 30 ngày (QL-20 / KT-28)
 const SCHEDULE_GRACE_MS = 12 * 3600e3;    // lịch chỉ chạy trong 12 giờ sau giờ hẹn (không chạy bù lịch cũ)
 const AGE_GROUPS = [['0-5', 0, 5], ['6-17', 6, 17], ['18-39', 18, 39], ['40-59', 40, 59], ['60+', 60, 200]];
 const GENDERS = ['male', 'female', 'other', 'unknown'];
@@ -60,6 +61,8 @@ function migrate(db) {
   CREATE INDEX IF NOT EXISTS ix_adm_secev_status ON adm_security_events(status, id);
   CREATE TABLE IF NOT EXISTS adm_security_scans(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, created INTEGER);
   `);
+  // Đợt 9 (QL-20 / KT-28): tệp tạo sẵn lưu trong phần mềm 30 ngày (body mã hóa khi lưu; hết hạn thì xóa nội dung, giữ dòng lịch sử).
+  if (!db.all('PRAGMA table_info(adm_report_outbox)').some(c => c.name === 'expires_at')) db.exec('ALTER TABLE adm_report_outbox ADD COLUMN expires_at TEXT');
 }
 
 function routes(r, ctx, H) {
@@ -449,8 +452,8 @@ function routes(r, ctx, H) {
     const rec = (userId, status, reason, rows, body, fname, email, subject) => {
       const res = db.tx(() => {
         const ins = db.run('INSERT OR IGNORE INTO adm_report_runs(schedule_id, template_id, period_key, recipient_id, status, reason, rows, format) VALUES (?,?,?,?,?,?,?,?)', s.id, s.template_id, key, userId, status, reason, rows, s.format);
-        if (ins.changes && status === 'ok') db.run('INSERT INTO adm_report_outbox(run_id, to_user_id, to_email, subject, format, filename, body, status) VALUES (?,?,?,?,?,?,?,?)',
-          ins.id, userId, email, subject, s.format, fname, body, email ? 'queued' : 'no_address');
+        if (ins.changes && status === 'ok') db.run('INSERT INTO adm_report_outbox(run_id, to_user_id, to_email, subject, format, filename, body, status, expires_at) VALUES (?,?,?,?,?,?,?,?,?)',
+          ins.id, userId, email, subject, s.format, fname, db.crypto.encField(body), email ? 'queued' : 'no_address', new Date(Date.now() + FILE_KEEP_DAYS * 86400e3).toISOString());   // tệp luôn mã hóa khi lưu (có thể chứa dữ liệu cá nhân)
         return ins;
       });
       if (res.changes) results.push({ user_id: userId, status, reason, rows });
@@ -468,7 +471,7 @@ function routes(r, ctx, H) {
       try {
         const res = runDataset(v, tpl, {}, legal), body = s.format === 'html' ? htmlOf(t.name, res) : csvOf(res);
         const r2 = rec(uid, 'ok', null, res.rows.length, body, `bao-cao-${t.id}-${key.replace(':', '-')}.${s.format}`, u.email || null, `[Báo cáo] ${t.name} (${key.slice(2)})`);
-        if (r2.changes) q.audit('export', 'report_run', r2.id, { schedule_id: s.id, recipient_id: uid, dataset: t.dataset, rows: res.rows.length });
+        if (r2.changes) { q.audit('export', 'report_run', r2.id, { schedule_id: s.id, recipient_id: uid, dataset: t.dataset, rows: res.rows.length }); notifyReady(r2.id, u, t.name); }
       } catch (e) { rec(uid, 'error', String(e.message || e).slice(0, 300), null); }
     }
     db.run('UPDATE adm_report_schedules SET last_run_key = ?, last_run_at = CURRENT_TIMESTAMP WHERE id = ?', key, s.id);
@@ -487,6 +490,52 @@ function routes(r, ctx, H) {
     if (out.due) q.audit('run', 'report_schedule', null, { due: out.due });
     return out;
   }
+  // ---- Email report_ready (Đợt 9, QL-20 / KT-28): chỉ tên báo cáo + đường dẫn mở trong phần mềm (cần đăng nhập, đúng quyền); KHÔNG kèm số liệu, tên bệnh nhân.
+  const sysAudit = (action, entity, id, detail) => { try { db.run('INSERT INTO audit_log(action, entity, entity_id, detail) VALUES (?,?,?,?)', action, entity, id == null ? null : String(id), JSON.stringify(detail ?? null)); } catch { /* nhật ký lỗi không được làm hỏng việc chính */ } };
+  const ORIGIN = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
+  const reportLink = (runId) => {
+    const origin = [cfgSetting('reception.public_url'), process.env.PUBLIC_URL].map(x => String(x || '').trim().replace(/\/+$/, '')).find(x => ORIGIN.test(x)) ?? '';
+    return `${origin}/#adm_reports?run=${runId}`;   // không có địa chỉ công khai https thì dùng đường dẫn tương đối (mẫu thư chỉ nhận https:// hoặc /...)
+  };
+  function cfgSetting(k) { return db.get('SELECT value FROM settings WHERE key = ?', k)?.value; }
+  function notifyReady(runId, u, name) {
+    const mail = ctx.platform?.services?.email;
+    if (!mail || !u.email) return;
+    const set = (st) => db.run('UPDATE adm_report_outbox SET status = ? WHERE run_id = ?', st, runId);
+    try {
+      mail.send({ to: u.email, template: 'report_ready', vars: { report: name, clinic: cfgSetting('clinic_name') || ctx.tenant?.name || 'Phòng khám', link: reportLink(runId) } },
+        { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `report:${runId}` });
+      set('sent');
+    } catch { set('failed'); }   // cổng email chưa cấu hình / quá hạn mức: báo cáo vẫn nằm trong phần mềm
+  }
+  const purgeFiles = () => db.run("UPDATE adm_report_outbox SET body = '' WHERE body <> '' AND expires_at IS NOT NULL AND expires_at < ?", new Date().toISOString()).changes;
+  ctx.services.reports = {   // nền tảng gọi định kỳ (platform/modules/sched.js)
+    runDue(now = new Date()) {
+      const legal = typeof ctx.legal?.get === 'function' ? ctx.legal.get() : ctx.legal;
+      const purged = purgeFiles();
+      return { ...runDue({ audit: sysAudit, legal }, now, legal), purged };
+    },
+  };
+  const viewerOfUser = (u) => { let roles = rolesOf(u); if (u.isOwner || u.kind === 'owner') roles = [...new Set(['owner', 'admin', ...roles])]; return { ...u, roles }; };
+  // Danh sách báo cáo đã tạo sẵn của CHÍNH người dùng (không có số liệu), còn hạn và còn quyền với tập dữ liệu.
+  r.get('/api/adm/report-runs/mine', r.ANY, (q) => {
+    purgeFiles();
+    const me = viewerOfUser(q.user);
+    return db.all(`SELECT o.run_id AS id, t.name AS report, t.dataset, ru.period_key, o.format, o.filename, o.created_at, o.expires_at, length(o.body) > 0 AS ready
+      FROM adm_report_outbox o JOIN adm_report_runs ru ON ru.id = o.run_id JOIN adm_report_templates t ON t.id = ru.template_id
+      WHERE o.to_user_id = ? AND o.expires_at IS NOT NULL AND o.expires_at >= ? ORDER BY o.id DESC LIMIT 100`, q.user.id, new Date().toISOString())
+      .filter(x => DATASETS[x.dataset] && dsAllowed(me, DATASETS[x.dataset])).map(({ dataset, ...x }) => ({ ...x, ready: !!x.ready }));
+  });
+  r.get('/api/adm/report-runs/:id/file', r.ANY, (q) => {
+    const id = Number(q.params.id);
+    const o = Number.isInteger(id) && db.get('SELECT o.*, ru.template_id FROM adm_report_outbox o JOIN adm_report_runs ru ON ru.id = o.run_id WHERE o.run_id = ?', id);
+    if (!o || o.to_user_id !== q.user.id) fail(404, 'Không thấy báo cáo');   // chỉ người nhận; không lộ báo cáo của người khác
+    if (!o.body || (o.expires_at && o.expires_at < new Date().toISOString())) fail(410, `Tệp báo cáo đã hết hạn (lưu ${FILE_KEEP_DAYS} ngày). Hãy chạy lại báo cáo từ mục Báo cáo tùy biến.`);
+    const t = db.get('SELECT * FROM adm_report_templates WHERE id = ?', o.template_id);
+    if (!t || !t.active || !DATASETS[t.dataset] || !dsAllowed(viewerOfUser(q.user), DATASETS[t.dataset])) fail(403, 'Bạn không còn quyền xem báo cáo này');
+    q.audit('export', 'report_run', id, { download: true, dataset: t.dataset });
+    return q.file(o.body, o.format === 'html' ? 'text/html; charset=utf-8' : 'text/csv; charset=utf-8', o.filename);
+  });
   const parseNow = (x) => {
     if (x == null || x === '') return new Date();
     if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(String(x))) fail(400, 'now phải có dạng YYYY-MM-DDTHH:mm (giờ địa phương)');

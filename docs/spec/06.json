@@ -117,8 +117,8 @@
       "priority": "Trung bình",
       "phase": 5,
       "acceptance": "Khảo sát gửi trong 2 giờ sau khi kết thúc lượt khám; báo cáo NPS/CSAT theo chi nhánh, bác sĩ, kỳ; cảnh báo điểm thấp tạo task tự động.",
-      "status": "partial",
-      "status_note": "Khảo sát NPS/CSAT: bộ câu hỏi tùy chỉnh, tự gửi sau lượt khám (đếm trong 2 giờ), liên kết một lần, cảnh báo ≤6 tạo nhiệm vụ, báo cáo theo chi nhánh/bác sĩ/kỳ; trang điền công khai (link/QR) cần trang tĩnh ở public/ của lõi, kênh gửi là mock."
+      "status": "done",
+      "status_note": "Khảo sát NPS / CSAT: bộ câu hỏi tùy chỉnh, tự gửi sau lượt khám (trong 2 giờ), cảnh báo điểm ≤ 6 tạo nhiệm vụ, báo cáo theo chi nhánh / bác sĩ / kỳ. Trang điền công khai /khao-sat/<MÃ>/<mã> dùng một lần, hết hạn 14 ngày, không cho máy tìm kiếm; mời qua app trước rồi SMS mẫu survey_invite (Đợt 9). Gửi SMS thật cần nhà cung cấp."
     },
     {
       "id": "QL-09",
@@ -279,8 +279,8 @@
       "priority": "Trung bình",
       "phase": 6,
       "acceptance": "Bảng lương tự tính từ chấm công và doanh thu; sau khóa kỳ không sửa được nếu không mở khóa có lý do; nhân viên chỉ xem phiếu lương của mình.",
-      "status": "partial",
-      "status_note": "Chấm công, lương do module hr thực hiện (xem 05.json), không thuộc code admin."
+      "status": "done",
+      "status_note": "Chấm công và tính lương do mô-đun nhân sự làm (05.json, NS-07 đến NS-20); quản trị xem qua báo cáo nhân sự."
     },
     {
       "id": "QL-20",
@@ -294,8 +294,8 @@
       "priority": "Thấp",
       "phase": 6,
       "acceptance": "Báo cáo lên lịch gửi đúng giờ; áp dụng đúng quyền dữ liệu của người nhận; lưu và chia sẻ được mẫu báo cáo.",
-      "status": "partial",
-      "status_note": "Báo cáo tùy biến (tập dữ liệu, cột, nhóm, mẫu chia sẻ) và lịch gửi đúng giờ theo quyền người nhận xong; email là hàng đợi mock (cần đăng ký SMTP), PDF/Excel thật cần thư viện nên xuất CSV/HTML."
+      "status": "done",
+      "status_note": "Báo cáo tùy biến (tập dữ liệu, cột, nhóm, mẫu chia sẻ), lịch gửi đúng giờ theo quyền người nhận. Bộ chạy định kỳ trong máy chủ; thư report_ready chỉ có tên báo cáo và đường dẫn, tệp lưu mã hóa 30 ngày, chỉ người nhận tải (Đợt 9). Gửi thư thật cần tài khoản SMTP (DN-01)."
     },
     {
       "id": "QL-21",
@@ -349,8 +349,8 @@
       "priority": "Cao",
       "phase": 2,
       "acceptance": "RPO ≤ 1 giờ, RTO ≤ 4 giờ; sao lưu lỗi gửi cảnh báo email/Zalo cho quản trị; có báo cáo diễn tập phục hồi mỗi quý.",
-      "status": "partial",
-      "status_note": "Sao lưu mã hóa, kiểm tra toàn vẹn, diễn tập quý, RPO/RTO, cảnh báo mock; nay chỉ chủ phòng khám thao tác. RPO 1 giờ cần lịch hệ điều hành, gửi email/Zalo thật cần đăng ký, chưa có PITR."
+      "status": "done",
+      "status_note": "Sao lưu mã hóa, kiểm toàn vẹn, diễn tập quý, RPO / RTO. Lịch tự động trong máy chủ (mỗi giờ hoặc mỗi ngày, giữ N bản); lỗi hoặc quá hạn thì cảnh báo trong phần mềm, email backup_alert và thông báo đẩy (Đợt 9). Chép ra ngoài máy: deploy/backup/copy-backups.ps1 / .sh. Chưa có khôi phục theo thời điểm (PITR)."
     },
     {
       "id": "QL-25",

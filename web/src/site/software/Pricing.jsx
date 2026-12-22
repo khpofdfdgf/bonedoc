@@ -1,7 +1,8 @@
 // Bảng giá: đọc từ API công khai (gói đang bán). Giá trong CSDL là giá gốc; hợp đồng và hóa đơn là căn cứ cuối cùng.
-import { Section, Loading, ErrorBox } from '../common/Layout.jsx';
+import { ErrorBox, PageLoading } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
 import { softwarePath } from '../common/route.js';
+import { H1Section as Section } from './content.jsx';
 import { Frame, money } from './frame.jsx';
 
 const lim = (n, unit) => (n == null ? `Không giới hạn ${unit}` : `${n} ${unit}`);
@@ -26,10 +27,10 @@ function Plan({ p }) {
 
 export default function Pricing() {
   const { data, error, loading, reload } = useJSON('/api/platform/public/plans');
+  if (loading && !data) return <PageLoading />;
   return (
     <Frame current="bang-gia" title="Bảng giá - Bonedoc">
       <Section id="bang-gia" title="Bảng giá" lead="Thuê bao theo tháng hoặc theo năm. Tất cả gói đều có hóa đơn điện tử. Cần thêm khu vực hoặc tài khoản thì liên hệ để mua thêm.">
-        {loading && <Loading />}
         {error && <ErrorBox error={error} onRetry={reload} />}
         {data && (data.plans.length
           ? <div className="sw-plans">{data.plans.map((p) => <Plan key={p.code} p={p} />)}</div>

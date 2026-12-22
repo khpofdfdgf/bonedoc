@@ -1,8 +1,8 @@
 // Thành phần dùng chung của app Giao hàng (thư mục con: không tự đăng ký màn hình).
 import './gh.css';
 import { ApiError, cx, money, toast, go } from '../lib.js';
-import { Badge, Empty, Icon } from '../ui.js';
-import { STATUS, whenShort } from './core.js';
+import { Badge, Empty, Icon, Field, Input } from '../ui.js';
+import { STATUS, whenShort, parseTemp, tempOut, COLD_MIN, COLD_MAX } from './core.js';
 
 // Nhân viên giao hàng (shipper) hoặc đối tác vận chuyển (logistics). Máy chủ vẫn kiểm tra quyền trên từng đơn.
 export const canUseGh = (me) => {
@@ -46,5 +46,25 @@ export function OrderCard({ o }) {
         {o.cod ? <span className="gh-cod">Thu {money(o.cod)}</span> : <span className="gh-sub">Không thu tiền</span>}
       </span>
     </button>
+  );
+}
+
+// Ô nhiệt độ hàng lạnh (GT-25): bắt buộc với đơn cần lạnh. Ngoài 2-8 °C thì hiện cảnh báo và ô lý do (bắt buộc).
+export function ColdTemp({ label, temp, setTemp, reason, setReason }) {
+  const t = parseTemp(temp);
+  const out = t.ok && tempOut(t.value);
+  return (
+    <div className="gh-cold-temp" data-gh="cold-temp">
+      <Field label={label}>
+        <Input name="temp_c" inputMode="decimal" autoComplete="off" placeholder={`Ví dụ ${COLD_MIN + 3}.5`} value={temp} onChange={(e) => setTemp(e.target.value)} />
+      </Field>
+      {temp && !t.ok ? <div className="gh-note bad" data-gh="cold-bad"><Icon name="alert-triangle" size={18} /><span>{t.message}</span></div> : null}
+      {out ? (
+        <>
+          <div className="gh-note warn" data-gh="cold-out"><Icon name="alert-triangle" size={18} /><span>{t.value} °C ngoài khoảng {COLD_MIN}-{COLD_MAX} °C. Điều phối sẽ được báo. Ghi lý do bên dưới.</span></div>
+          <Field label="Lý do nhiệt độ ngoài khoảng (bắt buộc)"><Input name="temp_reason" maxLength={300} autoComplete="off" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        </>
+      ) : null}
+    </div>
   );
 }

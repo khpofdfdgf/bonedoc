@@ -515,3 +515,22 @@ test('admin QL-24: diễn tập phục hồi theo quý, trạng thái RPO, cản
     assert.equal((await (await t.login('manager')).get('/api/adm/backups/status')).status, 403);
   } finally { process.env.CLINIC_BACKUP_KEY = 'b'.repeat(64); await t.stop(); }
 });
+
+// Nhóm CH (Đợt 9): cài đặt có kiểu của /api/adm/config
+test('cấu hình có kiểu: kiểu sai trả 400 kèm đúng ô, hợp lệ thì lưu và chuẩn hóa, khóa cũ còn nguyên', async () => {
+  const t = await start();
+  try {
+    const bad = async (body, field) => { const r = await t.admin.put('/api/adm/config', body); assert.equal(r.status, 400, JSON.stringify(body)); assert.equal(r.data.field, field); };
+    await bad({ clinic_email: 'x' }, 'clinic_email');
+    await bad({ clinic_phone: '12' }, 'clinic_phone');
+    await bad({ backup_rpo_hours: 'abc' }, 'backup_rpo_hours');
+    await bad({ clinic_open_time: '99:99' }, 'clinic_open_time');
+    await bad({ clinic_website: 'javascript:alert(1)' }, 'clinic_website');
+    await bad({ khong_ton_tai: 1 }, 'khong_ton_tai');
+    assert.equal((await t.admin.put('/api/adm/config', { clinic_phone: '0912 345 678', backup_rpo_hours: 12 })).status, 200);
+    const c = (await t.admin.get('/api/adm/config')).data;
+    assert.equal(c.values.clinic_phone, '0912345678');
+    assert.equal(c.values.backup_rpo_hours, '12');
+    assert.ok(c.keys.clinic_name && c.keys.kcb_code && c.fields.backup_rpo_hours.type === 'int');
+  } finally { await t.stop(); }
+});

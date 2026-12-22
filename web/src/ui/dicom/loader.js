@@ -1,5 +1,5 @@
 // Tải và giải tệp cho DicomViewer: hàng đợi ưu tiên (4 tải song song), bộ đệm giới hạn dung lượng (LRU).
-import { decodeFrames } from './parse.js';
+import { decodeFrames, inflateDeflated } from './parse.js';
 import { frameBytes, normalizeFrame } from './render.js';
 
 // Tải mặc định: cookie phiên + header chống CSRF của app nhân viên (X-Clinic lấy từ localStorage nếu có).
@@ -26,7 +26,8 @@ export async function decodeBuffer(buf, file = {}) {
     const f = await normalizeFrame(dec, 0);
     return { frames: [f], bytes: frameBytes(f) };
   }
-  const dec = decodeFrames(buf);
+  let dec;
+  try { dec = decodeFrames(await inflateDeflated(buf)); } catch (e) { throw new Error(e?.message || 'Không giải nén được tệp DICOM.'); }
   if (!dec.ok) throw new Error(dec.error);
   const frames = [];
   let bytes = 0;

@@ -1,0 +1,14 @@
+{
+  "module": "setup / readiness",
+  "note": "Đợt 9, nhóm CH. Phần mềm chỉ ghi nhận và nhắc, không tự khẳng định đúng luật. Mọi mục dưới đây cần luật sư hoặc kế toán xác nhận.",
+  "keys": [
+    { "key": "setup.company_tax_code_format", "default": "10 hoặc 13 chữ số", "used_in": "platform/modules/readiness.js: kiểm mã số thuế công ty khi sửa thông tin công ty", "document": "quy định về mã số thuế doanh nghiệp (10 số; 13 số cho đơn vị phụ thuộc)", "article": "chưa đối chiếu số điều", "confidence": "vừa", "status": "cần luật sư xác nhận" },
+    { "key": "setup.company_info_required_fields", "default": ["name", "tax_code", "address", "phone", "email"], "used_in": "dòng 'Thông tin công ty' ở Cấu hình hệ thống coi là đủ khi có 5 trường này; số thông báo Bộ Công Thương chỉ cảnh báo", "document": "Nghị định 52/2013/NĐ-CP (sửa đổi NĐ 85/2021/NĐ-CP) về thông tin chủ website thương mại điện tử", "article": "chưa đối chiếu", "confidence": "thấp", "status": "cần luật sư xác nhận; không rõ trang này có thuộc diện phải thông báo không" },
+    { "key": "setup.bhyt_kcb_code_format", "default": "chữ và số, tối đa 20 ký tự", "used_in": "modules/setup/config-schema.js: ô Mã cơ sở KCB (BHYT)", "document": "quy định mã cơ sở khám chữa bệnh của cơ quan bảo hiểm xã hội", "article": "chưa đối chiếu", "confidence": "thấp", "status": "cần luật sư xác nhận định dạng mã (thường 5 số)" },
+    { "key": "setup.lock_period_days_range", "default": "0 đến 3650 ngày", "used_in": "ô Số ngày khóa sổ: giới hạn do phần mềm đặt, không phải quy định pháp luật", "document": "chính sách phần mềm; thời hạn khóa sổ kế toán do kế toán quyết định", "article": "không có điều luật cụ thể", "confidence": "chính sách", "status": "cần kế toán xác nhận" },
+    { "key": "setup.dpo_task", "default": "việc 'Người phụ trách bảo vệ dữ liệu cá nhân' ở trang Thiết lập", "used_in": "modules/setup/tasks.js: nhắc ghi người phụ trách", "document": "Luật BVDLCN 91/2025/QH15, NĐ 356/2025/NĐ-CP: nghĩa vụ chỉ định bộ phận hoặc người phụ trách", "article": "chưa đối chiếu; chưa rõ cơ sở khám bệnh nhỏ có bắt buộc không", "confidence": "thấp", "status": "cần luật sư xác nhận" }
+  ],
+  "texts_pending_lawyer": [
+    "docs/VAN_HANH.md: phần cuối mục 6 nhắc báo cáo sự cố dữ liệu cá nhân 'hạn do luật quy định' (không nêu số giờ cụ thể)"
+  ]
+}

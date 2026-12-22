@@ -41,6 +41,7 @@ export default function HrContracts() {
     { key: 'act', label: '', render: (c) => (
       <span className="inline">
         <a className="ghost" href={`/api/hr/contracts/${c.id}/print`} target="_blank" rel="noreferrer">In</a>
+        <a className="ghost" href={`/api/hr/contracts/${c.id}/pdf`} download>Tải PDF</a>
         {c.status === 'active' && canSal && <Button variant="ghost" icon="edit" onClick={() => setAppOf(c.id)}>Phụ lục lương</Button>}
         {c.status === 'active' && <Button variant="danger" icon="x" onClick={() => terminate(c)}>Chấm dứt</Button>}
       </span>) },

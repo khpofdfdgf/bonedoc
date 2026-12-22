@@ -59,7 +59,7 @@
       "phase": 1,
       "acceptance": "Tạo hợp đồng sinh file PDF đúng mẫu; phụ lục thay đổi lương cập nhật lương hiệu lực từ ngày chỉ định mà không sửa kỳ lương đã khóa; cảnh báo hết hạn hoạt động; hệ thống cảnh báo khi ký hợp đồng xác định thời hạn lần thứ 3.",
       "status": "partial",
-      "status_note": "Hợp đồng, phụ lục, in HTML, nhân viên tải hợp đồng của mình; chưa có bộ sinh PDF; mẫu cần pháp chế duyệt."
+      "status_note": "Hợp đồng, phụ lục, in HTML và PDF (core/pdf.js, phông nhúng, chữ Việt đủ dấu) ở trang Hợp đồng LĐ và cổng nhân viên (Đợt 9); cảnh báo hết hạn và hợp đồng xác định thời hạn lần 3. Còn: pháp chế duyệt mẫu hợp đồng trước khi dùng thật."
     },
     {
       "id": "NS-05",
@@ -131,8 +131,8 @@
       "priority": "Trung bình",
       "phase": 3,
       "acceptance": "Chấm công ngoài bán kính hoặc từ thiết bị chưa đăng ký bị từ chối hoặc gắn cờ chờ duyệt; QR cũ quá hạn không hợp lệ; chấm công hợp lệ ghi thời gian theo giờ máy chủ, không theo giờ thiết bị.",
-      "status": "partial",
-      "status_note": "QR xoay vòng có hạn, kiểm tra thiết bị đăng ký và bán kính, gắn cờ chờ duyệt, giờ máy chủ. Ứng dụng di động riêng chưa làm, dùng trang web trên điện thoại."
+      "status": "done",
+      "status_note": "QR xoay vòng có hạn, kiểm thiết bị đăng ký và bán kính, gắn cờ chờ duyệt, giờ máy chủ. App /m có màn Chấm công: quét QR bằng camera hoặc dán mã, đăng ký máy, xem công 14 ngày (Đợt 9). Máy vân tay / khuôn mặt là NS-08."
     },
     {
       "id": "NS-10",
@@ -294,7 +294,7 @@
       "phase": 5,
       "acceptance": "Phiếu lương không gửi khi kỳ chưa duyệt; nhân viên chỉ xem được phiếu của mình; PDF mở được bằng mật khẩu; khiếu nại ghi nhận và có trạng thái xử lý; tổng các dòng trên phiếu khớp bảng lương.",
       "status": "partial",
-      "status_note": "Dòng phiếu khớp thực lĩnh, chỉ gửi sau khi chốt (kênh app chạy, email mock), tệp HTML mã hóa AES-256-GCM mở bằng mật khẩu (mặc định 6 số cuối CCCD), khiếu nại có trạng thái và hạn. Còn: chưa có PDF đặt mật khẩu và email thật (cần dịch vụ gửi thư)."
+      "status_note": "Dòng phiếu khớp thực lĩnh, chỉ gửi sau khi chốt kỳ. PDF phiếu lương tải được sau khi chốt (Đợt 9); báo qua app, thông báo đẩy và email payslip_ready (không ghi số tiền). Tệp có mật khẩu là bản HTML mã hóa AES-256-GCM; PDF chưa đặt mật khẩu."
     },
     {
       "id": "NS-21",
@@ -350,8 +350,8 @@
       "priority": "Trung bình",
       "phase": 6,
       "acceptance": "Nhân viên thực hiện được các thao tác trên app mà không cần nhân sự nhập hộ; dữ liệu của người khác không truy cập được; thông báo đẩy đến trong 1 phút sau khi đơn được duyệt hoặc từ chối.",
-      "status": "partial",
-      "status_note": "Cổng tự phục vụ: hồ sơ, đổi thông tin (nhạy cảm cần duyệt), ca, chấm công, nghỉ/tăng ca/tạm ứng, phiếu lương, hợp đồng, thông báo trong hệ thống (tự làm mới 30 giây). Còn: chưa có ứng dụng di động và thông báo đẩy ngoài trình duyệt."
+      "status": "done",
+      "status_note": "Cổng tự phục vụ: hồ sơ, đổi thông tin (nhạy cảm cần duyệt), ca, chấm công, nghỉ / tăng ca / tạm ứng, phiếu lương, hợp đồng. App /m có màn Chấm công, Phiếu lương và thông báo đẩy khi đơn được duyệt hoặc phiếu lương sẵn sàng (Đợt 9)."
     },
     {
       "id": "NS-25",

@@ -18,6 +18,9 @@ module.exports = async ({ login, log }) => {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout = 5000');
   db.prepare("UPDATE users SET practice_license_no = COALESCE(NULLIF(practice_license_no, ''), 'CCHN-DPM-0001') WHERE username = 'bacsi_kv1'").run();
+  // Đợt 9: bác sĩ đọc phim đối tác phải có phạm vi hành nghề mới ký được
+  db.exec('CREATE TABLE IF NOT EXISTS img_reader_scopes(user_id INTEGER PRIMARY KEY, modalities TEXT NOT NULL, note TEXT, updated_by INTEGER, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+  db.prepare("INSERT OR REPLACE INTO img_reader_scopes(user_id, modalities, note) SELECT id, 'CT,MR,XR,US,MG', 'seed mdp' FROM users WHERE username = 'bsdoc_cdha'").run();
   const emp = db.prepare('SELECT id FROM hr_employees WHERE user_id = ?').get(docId);
   if (emp && !db.prepare('SELECT 1 FROM hr_licenses WHERE employee_id = ?').get(emp.id)) {
     db.prepare('INSERT INTO hr_licenses(employee_id, type, number, scope, issuer, issued_at, expires_at) VALUES (?,?,?,?,?,?,?)').run(emp.id, 'practice', 'CCHN-DPM-0001', 'Chẩn đoán hình ảnh', 'Sở Y tế', '2020-01-01', '2040-01-01');

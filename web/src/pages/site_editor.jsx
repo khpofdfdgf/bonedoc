@@ -1,11 +1,12 @@
 // Soạn trang web công khai của phòng khám (/pk/<MÃ>). Quyền site.manage (máy chủ chặn thật). Máy tính.
+// Thẻ SEO và tìm kiếm: tiêu đề / mô tả / ảnh chia sẻ / noindex từng trang, mã Google Search Console, xem trước kết quả tìm kiếm; đường dẫn (slug) từng dịch vụ, người, tin.
 // Luồng: sửa -> Lưu nháp -> Xem trước (dữ liệu dựng từ nháp đã lưu) -> Xuất bản. Gỡ xuất bản đưa trang về "chưa có trang web".
 import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, useApi } from '../lib/hooks.js';
 import { date } from '../lib/format.js';
 import { Async, Button, Tabs, Tag, confirmBox } from '../ui/index.js';
-import { BranchesTab, InfoTab, MediaTab, NewsTab, PeopleTab, PreviewTab, ServicesTab } from './site/parts.jsx';
+import { BranchesTab, InfoTab, MediaTab, NewsTab, PeopleTab, PreviewTab, SeoTab, ServicesTab } from './site/parts.jsx';
 import './site/editor.css';
 
 export default function SiteEditor() {
@@ -53,7 +54,9 @@ function Body({ r, reload }) {
   const openTab = (k) => { setTab(k); if (k === 'preview' && !dirty) loadPv(); };
   // Xóa ảnh: máy chủ tự gỡ ảnh khỏi bản nháp đã lưu (và tăng số bản nháp). Làm giống vậy ở bản đang soạn và bản đã lưu để không báo "chưa lưu" oan.
   const strip = (x, id) => ({ ...x, logo: x.logo === id ? null : x.logo, cover: x.cover === id ? null : x.cover,
-    gallery: x.gallery.filter((g) => g !== id), people: x.people.map((p) => (p.photo === id ? { ...p, photo: null } : p)) });
+    gallery: x.gallery.filter((g) => g !== id), people: x.people.map((p) => (p.photo === id ? { ...p, photo: null } : p)),
+    seo: Object.fromEntries(Object.entries(x.seo).map(([k, s]) => [k, s.image === id ? { ...s, image: null } : s])),
+    news: { ...x.news, items: x.news.items.map((it) => (it.image === id ? { ...it, image: null } : it)) } });
   const onDeleted = (id, res) => {
     setC((x) => strip(x, id));
     saved.current = JSON.stringify(strip(JSON.parse(saved.current), id));
@@ -87,13 +90,14 @@ function Body({ r, reload }) {
         { key: 'info', label: 'Thông tin', icon: 'edit' }, { key: 'branches', label: 'Chi nhánh và giờ', icon: 'map-pin' },
         { key: 'services', label: 'Dịch vụ và giá', icon: 'clipboard-list' }, { key: 'people', label: 'Người hành nghề', icon: 'users' },
         { key: 'media', label: 'Ảnh', icon: 'camera', badge: r.media.length }, { key: 'news', label: 'Tin và ưu đãi', icon: 'megaphone' },
-        { key: 'preview', label: 'Xem trước', icon: 'eye' }]} />
+        { key: 'seo', label: 'SEO và tìm kiếm', icon: 'search' }, { key: 'preview', label: 'Xem trước', icon: 'eye' }]} />
       {tab === 'info' && <InfoTab c={c} set={set} r={r} />}
       {tab === 'branches' && <BranchesTab c={c} set={set} r={r} />}
       {tab === 'services' && <ServicesTab c={c} set={set} r={r} />}
       {tab === 'people' && <PeopleTab c={c} set={set} r={r} />}
       {tab === 'media' && <MediaTab r={r} reload={reload} onDeleted={onDeleted} />}
       {tab === 'news' && <NewsTab c={c} set={set} r={r} />}
+      {tab === 'seo' && <SeoTab c={c} set={set} r={r} />}
       {tab === 'preview' && (loadingPv && !preview ? <p className="muted">Đang tải…</p> : <PreviewTab data={preview} dirty={dirty} onSave={async () => { if (await save()) loadPv(); }} />)}
       {tab === 'preview' && !preview && !loadingPv && dirty && <p className="muted">Lưu nháp để xem trước.<Button onClick={async () => { if (await save()) loadPv(); }}>Lưu và xem trước</Button></p>}
     </>

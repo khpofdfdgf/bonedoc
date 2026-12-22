@@ -138,6 +138,16 @@ test('hồ sơ: bắt buộc trường, chặn trùng CCCD/MST, CCCD mã hóa, l
   const g = await hrU.get('/api/hr/employees/' + id);
   assert.equal(g.data.history[0].field, 'phone');
   assert.ok(t.db.get(`SELECT 1 FROM audit_log WHERE entity = 'hr_employee' AND action = 'create'`));
+  // Đợt 9: SĐT, email, tài khoản ngân hàng, MST lưu bản mã; tìm theo SĐT đầy đủ (băm); lịch sử sửa cũng mã hóa
+  assert.equal((await hrU.put('/api/hr/employees/' + id, { email: 'nv.ma.hoa@pk.vn', address: '12 Lê Lợi' })).status, 200);
+  const enc = t.db.raw.prepare('SELECT phone, email, address, bank_account, tax_code, phone_hash, email_hash, tax_code_hash FROM hr_employees WHERE id = ?').get(id);
+  for (const k of ['phone', 'email', 'address', 'bank_account', 'tax_code']) assert.ok(String(enc[k]).startsWith('enc1:'), k + ' phải mã hóa');
+  for (const k of ['phone_hash', 'email_hash', 'tax_code_hash']) assert.match(enc[k], /^[0-9a-f]{64}$/, k);
+  assert.ok(!JSON.stringify(enc).includes('0900000000') && !JSON.stringify(enc).includes('8000000001'));
+  assert.equal(g.data.phone, '0900000000', 'API trả giá trị đã giải mã');
+  assert.ok((await hrU.get('/api/hr/employees?q=0900000000')).data.some((e) => e.id === id), 'tìm theo SĐT đầy đủ');
+  const hist = t.db.raw.prepare("SELECT old_value, new_value FROM hr_employee_history WHERE employee_id = ? AND field = 'phone'").get(id);
+  assert.ok(String(hist.new_value).startsWith('enc1:'), 'lịch sử sửa mã hóa');
 });
 
 test('phân quyền: vai trò sai bị 403; nhân viên chỉ xem hồ sơ/phiếu của mình', async () => {

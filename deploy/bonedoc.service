@@ -1,0 +1,35 @@
+# systemd: sudo cp bonedoc.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now bonedoc
+# Chuẩn bị: sudo useradd --system --home /var/lib/bonedoc --shell /usr/sbin/nologin bonedoc
+#           mã nguồn ở /opt/bonedoc, dữ liệu ở /var/lib/bonedoc/data, tệp môi trường /etc/bonedoc/bonedoc.env (chmod 600, chủ root)
+[Unit]
+Description=Bonedoc - phần mềm quản lý phòng khám
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bonedoc
+Group=bonedoc
+WorkingDirectory=/opt/bonedoc
+EnvironmentFile=/etc/bonedoc/bonedoc.env
+ExecStart=/usr/bin/node --no-warnings /opt/bonedoc/server.js
+Restart=on-failure
+RestartSec=5
+
+# Hạn chế quyền
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+ReadWritePaths=/var/lib/bonedoc
+StateDirectory=bonedoc
+
+[Install]
+WantedBy=multi-user.target

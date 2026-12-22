@@ -49,5 +49,15 @@ function migrate(db) {
   if (!db.hasColumn('delivery_otp', 'wrong_total')) db.exec('ALTER TABLE delivery_otp ADD COLUMN wrong_total INTEGER NOT NULL DEFAULT 0');
   if (!db.hasColumn('delivery_otp', 'last_send_at')) db.exec('ALTER TABLE delivery_otp ADD COLUMN last_send_at TEXT');
   if (!db.hasColumn('deliveries', 'courier_note')) db.exec('ALTER TABLE deliveries ADD COLUMN courier_note TEXT');
+  // GT-25 chuỗi lạnh: nhiệt độ (°C, một chữ số thập phân) lúc nhận / lúc giao, lý do khi ngoài 2-8 °C. Cột mới, đơn cũ để trống.
+  for (const [col, type] of [['temp_pickup', 'REAL'], ['temp_pickup_reason', 'TEXT'], ['temp_deliver', 'REAL'], ['temp_deliver_reason', 'TEXT']]) {
+    if (!db.hasColumn('deliveries', col)) db.exec(`ALTER TABLE deliveries ADD COLUMN ${col} ${type}`);
+  }
+  // Chống bấm trùng ở app người giao: cùng (người dùng, client_ref) trả lại kết quả cũ; khác nội dung thì 409. Chỉ lưu kết quả thành công.
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS delivery_client_refs(
+    user_id INTEGER NOT NULL, client_ref TEXT NOT NULL, action TEXT NOT NULL, delivery_id INTEGER NOT NULL,
+    body_hash TEXT NOT NULL, response TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id, client_ref));
+  CREATE INDEX IF NOT EXISTS ix_delivery_client_refs_at ON delivery_client_refs(at);`);
 }
 module.exports = { migrate };

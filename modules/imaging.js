@@ -17,6 +17,8 @@ const CONSENT_TEXT = 'Người bệnh đồng ý để phòng khám gửi họ t
 const LEGAL_DEFAULTS = { max_file_mb: 100, max_order_mb: 2048, retention_years: 10 };
 const STAFF = ['doctor', 'technician', 'receptionist', 'nurse', 'manager'];
 const FIN = ['accountant', 'manager'];
+const HEIC_MSG = 'Ảnh HEIC chưa nhận. Trên iPhone: Cài đặt > Camera > Định dạng > Tương thích nhất, hoặc chọn ảnh JPEG';
+const isHeicHead = (b) => b.length > 12 && b.toString('latin1', 4, 8) === 'ftyp' && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(b.toString('latin1', 8, 12));
 const DONE_DAYS = 30;   // ca đã hoàn tất hoặc đã hủy chỉ hiện trên cổng đối tác trong số ngày này
 
 const nowIso = () => new Date().toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
@@ -73,6 +75,12 @@ function migrate(db) {
   for (const [col, ddl] of [['description', 'TEXT'], ['conclusion', 'TEXT'], ['critical', 'INTEGER'], ['critical_note', 'TEXT'], ['radiologist_name', 'TEXT'], ['radiologist_license', 'TEXT'],
     ['signature', 'TEXT'], ['sign_hash', 'TEXT'], ['read_by', 'INTEGER'], ['read_at', 'TEXT'], ['report_source', 'TEXT'], ['hash_ver', 'INTEGER']])
     if (!db.hasColumn('img_ext_returns', col)) db.exec(`ALTER TABLE img_ext_returns ADD COLUMN ${col} ${ddl}`);
+  // Đợt 9: khóa chống trùng khi app tải lại sau mất mạng (cùng ca + cùng client_key = cùng một tệp)
+  if (!db.hasColumn('img_ext_files', 'client_key')) db.exec('ALTER TABLE img_ext_files ADD COLUMN client_key TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_img_ext_f_ckey ON img_ext_files(order_id, client_key) WHERE client_key IS NOT NULL');
+  // Đợt 9: phạm vi hành nghề (loại ca được đọc/ký) của bác sĩ đọc phim đối tác, do quản trị nhập
+  db.exec(`CREATE TABLE IF NOT EXISTS img_reader_scopes(
+    user_id INTEGER PRIMARY KEY REFERENCES users(id), modalities TEXT NOT NULL, note TEXT, updated_by INTEGER, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
 }
 
 function routes(r, ctx) {
@@ -203,16 +211,28 @@ function routes(r, ctx) {
   // Tải lên theo phần: khởi tạo -> PUT từng phần (≤ 1 MB) -> complete (kiểm tra chữ ký tệp, đọc tiêu đề DICOM, đối chiếu bệnh nhân)
   r.post('/api/imaging/ptl/orders/:id/files', PTL, (q) => {
     const o = ptlOrder(q, q.params.id), b = q.body, lg = legalOf(q);
+    // Khóa chống trùng (app tải ảnh khi mất mạng gửi lại): cùng ca + cùng client_key trả lại đúng tệp đã tạo, không tạo thêm bản.
+    const ck = b.client_key ?? null;
+    if (ck !== null && (typeof ck !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(ck))) q.fail(400, 'Mã chống trùng (client_key) phải dài 8-64 ký tự chữ, số, - hoặc _', { field: 'client_key' });
+    const dup = ck && db.get('SELECT * FROM img_ext_files WHERE order_id = ? AND client_key = ?', o.id, ck);
+    if (dup) {
+      if (dup.deleted_at) q.fail(409, 'Tệp này đã bị xóa khỏi ca, hãy chọn lại tệp');
+      if (dup.status === 'rejected') q.fail(409, dup.reject_reason || 'Tệp này đã bị từ chối');
+      if (dup.size !== b.size || dup.name !== String(b.name || '').replace(/[\\/\0]/g, '_').trim().slice(0, 200)) q.fail(409, 'Mã chống trùng này đã dùng cho một tệp khác', { field: 'client_key' });
+      const have = db.all('SELECT n FROM img_ext_file_parts WHERE file_id = ? ORDER BY n', dup.id).map(x => x.n);
+      return { id: dup.id, parts: dup.parts, part_size: PART_MAX, status: dup.status, duplicate: true, have, ...(dup.status === 'ready' ? { file: fileMeta(dup) } : {}) };
+    }
     if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả hoặc đã đóng, không tải thêm tệp');
     const name = String(b.name || '').replace(/[\\/\0]/g, '_').trim().slice(0, 200), size = b.size, kind = b.kind ?? 'dicom';
     if (!name) q.fail(400, 'Thiếu tên tệp', { field: 'name' });
+    if (/\.(heic|heif)$/i.test(name)) q.fail(400, HEIC_MSG, { field: 'name' });
     if (typeof kind !== 'string' || !Object.hasOwn(dicom.MAGIC, kind)) q.fail(400, 'Loại tệp phải là dicom, image hoặc report_pdf', { field: 'kind' });
     if (!Number.isInteger(size) || size <= 0) q.fail(400, 'Kích thước tệp không hợp lệ', { field: 'size' });
     if (size > lg.max_file_mb * 1048576) q.fail(413, `Tệp quá lớn (tối đa ${lg.max_file_mb} MB mỗi tệp)`, { field: 'size' });
     const used = db.get("SELECT COALESCE(SUM(size), 0) AS s FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status <> 'rejected'", o.id).s;
     if (used + size > lg.max_order_mb * 1048576) q.fail(413, `Ca này đã vượt giới hạn dung lượng (${lg.max_order_mb} MB)`);
     const parts = Math.ceil(size / PART_MAX);
-    const id = db.run('INSERT INTO img_ext_files(order_id, kind, name, size, parts, uploaded_by) VALUES (?,?,?,?,?,?)', o.id, kind, name, size, parts, q.user.id).id;
+    const id = db.run('INSERT INTO img_ext_files(order_id, kind, name, size, parts, uploaded_by, client_key) VALUES (?,?,?,?,?,?,?)', o.id, kind, name, size, parts, q.user.id, ck).id;
     if (o.status !== 'in_progress') db.run("UPDATE img_ext_orders SET status = 'in_progress', performed_at = COALESCE(performed_at, ?) WHERE id = ?", nowIso(), o.id);
     return { id, parts, part_size: PART_MAX };
   });
@@ -248,6 +268,7 @@ function routes(r, ctx) {
     const hash = crypto.createHash('sha256'); let total = 0, head = Buffer.alloc(0);
     rows.forEach((x, i) => { const p = ctx.crypto.decryptBuffer(Buffer.from(x.data)); hash.update(p); total += p.length; if (i < 3) head = Buffer.concat([head, p]); });
     if (total !== f.size) reject('Sai kích thước tệp sau khi ghép; hãy tải lại');
+    if (f.kind === 'image' && isHeicHead(head)) reject(HEIC_MSG);
     if (!dicom.MAGIC[f.kind](head)) reject(f.kind === 'dicom' ? 'Nội dung không phải tệp DICOM (thiếu chữ ký DICM)' : f.kind === 'image' ? 'Nội dung không phải ảnh JPG/PNG' : 'Nội dung không phải PDF');
     const sha = hash.digest('hex'), set = { sha256: sha, mime: dicom.mimeOf(f.kind, head), status: 'ready' };
     if (f.kind === 'dicom') {
@@ -374,7 +395,36 @@ function routes(r, ctx) {
     q.audit('submit', 'img_ext_order', o.id, { code: o.code, critical: o.critical, source: 'pdf', ...(o.critical ? { level: 'high' } : {}) });
     return { status: 'submitted' };
   });
-  // Bác sĩ đọc phim KÝ và nộp: họ tên + CCHN lấy từ TÀI KHOẢN; chữ ký mô phỏng như approveImaging (modules/clinical/wave2.js)
+  // ---- Phạm vi hành nghề của bác sĩ đọc phim đối tác (Đợt 9): bảng img_reader_scopes, do quản trị nhập; 'ALL' = mọi loại ca ----
+  const scopeList = (userId) => { const s = db.get('SELECT modalities FROM img_reader_scopes WHERE user_id = ?', userId); return s ? String(s.modalities).split(',').filter(Boolean) : null; };
+  const scopeCheck = (userId, modality) => {
+    const mods = scopeList(userId), label = MODALITIES[modality] || modality || 'này';
+    if (!mods || !mods.length) return { ok: false, reason: 'Phạm vi hành nghề của bạn chưa được khai báo, chưa ký được báo cáo hình ảnh. Hãy nhờ quản trị nhập các loại ca bạn được đọc (CT, MRI, X-quang, siêu âm...)' };
+    if (!mods.includes('ALL') && !mods.includes(modality)) return { ok: false, reason: `Chứng chỉ hành nghề của bạn chưa ghi phạm vi đọc ca ${label}, không ký được. Hãy nhờ quản trị kiểm tra lại phạm vi hành nghề` };
+    return { ok: true };
+  };
+  const targetOf = (q, id) => {
+    const u = db.get("SELECT id, full_name, branch_id, kind, partner_type, partner_id, partner_role, practice_license_no FROM users WHERE id = ?", Number(id));
+    if (!u || u.kind !== 'partner' || u.partner_type !== 'imaging') q.fail(404, 'Không thấy tài khoản bác sĩ đối tác CĐHA');
+    const region = db.get('SELECT region_id FROM branches WHERE id = ?', u.branch_id || 1)?.region_id ?? 1;
+    if (!q.scope.canAdminRegion(region)) q.fail(403, 'Tài khoản này không thuộc khu vực bạn quản trị');
+    return u;
+  };
+  r.get('/api/imaging/reader-scopes', ['admin'], (q) => db.all("SELECT id, full_name, branch_id, partner_id, practice_license_no FROM users WHERE kind = 'partner' AND partner_type = 'imaging' AND partner_role = 'doctor' ORDER BY full_name")
+    .filter(u => { try { targetOf(q, u.id); return true; } catch { return false; } }).map(u => ({ ...u, modalities: scopeList(u.id) || [], note: db.get('SELECT note FROM img_reader_scopes WHERE user_id = ?', u.id)?.note ?? null })));
+  r.put('/api/imaging/reader-scopes/:id', ['admin'], (q) => {
+    const u = targetOf(q, q.params.id), b = q.body, mods = b.modalities;
+    ctx.accounts.needGlobalAdmin(q);   // như mọi thay đổi tài khoản đối tác (Đợt 5, A2): phạm vi ký áp lên ca mọi chi nhánh
+    if (u.partner_role !== 'doctor') q.fail(400, 'Chỉ nhập phạm vi cho bác sĩ đọc phim của đối tác');
+    if (!Array.isArray(mods) || mods.length > 10 || mods.some(m => typeof m !== 'string' || (m !== 'ALL' && !Object.hasOwn(MODALITIES, m)))) q.fail(400, 'Phạm vi phải là danh sách loại ca hợp lệ: ALL, CT, MR, XR, US, MG, OT', { field: 'modalities' });
+    const note = b.note == null ? null : String(b.note).trim().slice(0, 300) || null;
+    const list = [...new Set(mods)];
+    if (!list.length) db.run('DELETE FROM img_reader_scopes WHERE user_id = ?', u.id);
+    else db.run('INSERT INTO img_reader_scopes(user_id, modalities, note, updated_by, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET modalities = excluded.modalities, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at', u.id, list.join(','), note, q.user.id, iso());
+    q.audit('reader_scope', 'user', u.id, { modalities: list, level: 'high' });
+    return { ok: true, user_id: u.id, modalities: list, note };
+  });
+  r.get('/api/imaging/ptl/my-scope', PTL, (q) => { ptl(q); return { modalities: scopeList(q.user.id) || [], labels: MODALITIES }; });  // Bác sĩ đọc phim KÝ và nộp: họ tên + CCHN lấy từ TÀI KHOẢN; chữ ký mô phỏng như approveImaging (modules/clinical/wave2.js)
   r.post('/api/imaging/ptl/orders/:id/sign', PTL, (q) => {
     const o = ptlOrder(q, q.params.id), b = q.body;
     if (myRole(q) !== 'doctor') q.fail(403, 'Chỉ bác sĩ đọc phim (có chứng chỉ hành nghề) được ký báo cáo');
@@ -383,6 +433,9 @@ function routes(r, ctx) {
     // Hạn CCHN (users.license_expires_at hoặc giấy phép trong hồ sơ nhân sự, core/license.js): quá hạn thì không ký được
     const lc = ctx.checkLicense ? ctx.checkLicense(q.user.id) : { ok: true };
     if (!lc.ok) q.fail(409, lc.reason + '. Không ký được; hãy nhờ quản trị cập nhật', { license: 'invalid' });
+    // Phạm vi hành nghề (Đợt 9): CCHN phải ghi loại ca này (CT, MRI, X-quang, siêu âm...) thì mới được ký
+    const sc = scopeCheck(q.user.id, o.modality);
+    if (!sc.ok) q.fail(409, sc.reason, { license: 'scope', modality: o.modality });
     if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả hoặc đã đóng');
     noUploading(q, o);
     const took = draftConflict(q, o);

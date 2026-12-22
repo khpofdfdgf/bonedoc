@@ -9,8 +9,8 @@ import Scanner from '../../ui/scan/Scanner.jsx';
 import { send } from '../../lib/outbox.js';
 import Photo from '../gh/Photo.jsx';
 import SignPad from '../gh/SignPad.jsx';
-import { normalizeOrder, buildDeliverBody, buildFailBody, sealOf, telUrl, mapUrl, whenShort, EVENT } from '../gh/core.js';
-import { StatusBadge, canUseGh, NoAccess, needNet, netCall } from '../gh/parts.jsx';
+import { normalizeOrder, buildDeliverBody, buildFailBody, coldFields, newClientRef, sealOf, telUrl, mapUrl, whenShort, EVENT } from '../gh/core.js';
+import { StatusBadge, canUseGh, NoAccess, needNet, netCall, ColdTemp } from '../gh/parts.jsx';
 
 export const tab = 'gh_list';
 
@@ -84,6 +84,10 @@ function Facts({ o, r }) {
       {o.scheduled ? <div className="gh-sub"><Icon name="clock" size={16} />Hẹn giao {whenShort(o.scheduled)}</div> : null}
       <div className="gh-sub">Lần giao {o.attempts}/{o.maxAttempts}</div>
       {o.note ? <div className="gh-sub">Ghi chú: {o.note}</div> : null}
+      {o.coldInfo ? (
+        <div className="gh-sub" data-gh="cold-info"><Icon name="alert-triangle" size={16} />Hàng lạnh {o.coldInfo.min}-{o.coldInfo.max} °C, giao trong {o.coldInfo.max_hours} giờ{o.coldInfo.temp_pickup != null ? `. Lúc nhận: ${o.coldInfo.temp_pickup} °C` : ''}</div>
+      ) : null}
+      {(o.coldInfo?.alerts || []).map((a, i) => <div key={'c' + i} className="gh-note warn" data-gh="cold-alert"><Icon name="alert-triangle" size={18} /><span>{a.message}</span></div>)}
       {(r.warnings || []).map((w, i) => <div key={'w' + i} className="gh-note warn"><Icon name="alert-triangle" size={18} /><span>{w.message}</span></div>)}
       {(r.blocks || []).map((w, i) => <div key={'b' + i} className="gh-note bad"><Icon name="alert-triangle" size={18} /><span>{w.message}</span></div>)}
     </div>
@@ -93,13 +97,18 @@ function Facts({ o, r }) {
 function Pickup({ o, onDone }) {
   const [seal, setSeal] = useState('');
   const [cold, setCold] = useState(false);
+  const [temp, setTemp] = useState('');
+  const [tempReason, setTempReason] = useState('');
+  const ref = useRef(newClientRef());   // chống bấm trùng: cùng mã thì máy chủ trả lại kết quả cũ
   const [run, busy] = useAction(async () => {
     if (o.hasSeal && !seal) { toast('Quét hoặc gõ mã niêm phong trên gói', true); return undefined; }
     if (o.cold && !cold) { toast('Xác nhận đã có thùng giữ lạnh cho đơn này', true); return undefined; }
+    const cf = o.cold ? coldFields({ temp, tempReason }) : { ok: true, body: {} };
+    if (!cf.ok) { toast(cf.message, true); return undefined; }
     if (!needNet('Nhận hàng')) return undefined;
     if (!(await ask(`Nhận gói ${o.code} giao cho ${o.recipient || 'người nhận'}? Mã nhận hàng sẽ được gửi tới người nhận.`, { title: 'Xác nhận nhận hàng', ok: 'Đã nhận hàng' }))) return undefined;
-    return netCall(() => api(`/api/delivery/${o.id}/pickup`, 'POST', { seal_code: seal, cold_ack: cold }), 'Nhận hàng');
-  }, { after: (r) => { if (r) { if (r.otp_sent === false) toast(`Đã nhận hàng nhưng chưa gửi được mã cho người nhận: ${r.otp_error} Báo điều phối.`, true); else toast('Đã nhận hàng. Mã nhận hàng đã gửi cho người nhận'); onDone(); } } });
+    return netCall(() => api(`/api/delivery/${o.id}/pickup`, 'POST', { seal_code: seal, cold_ack: cold, ...cf.body, client_ref: ref.current }), 'Nhận hàng');
+  }, { after: (r) => { if (r) { if (r.otp_sent === false) toast(`Đã nhận hàng nhưng chưa gửi được mã cho người nhận: ${r.otp_error} Báo điều phối.`, true); else toast('Đã nhận hàng. Mã nhận hàng đã gửi cho người nhận'); if ((r.warnings || []).some((w) => w.code === 'cold_temp_out')) toast('Nhiệt độ ngoài khoảng 2-8 °C, điều phối đã được báo', true); onDone(); } } });
   return (
     <Section title="Nhận hàng từ quầy dược">
       <div className="gh-card" data-gh="pickup">
@@ -117,6 +126,7 @@ function Pickup({ o, onDone }) {
           )
         ) : <div className="pa-muted">Gói này không có mã niêm phong.</div>}
         {o.cold ? <Check checked={cold} onChange={setCold}>Tôi đã có thùng giữ lạnh (2-8 °C) cho đơn này</Check> : null}
+        {o.cold ? <ColdTemp label="Nhiệt độ thùng lạnh lúc nhận (°C)" temp={temp} setTemp={setTemp} reason={tempReason} setReason={setTempReason} /> : null}
         <Btn icon="check" busy={busy} onClick={run}>Đã nhận hàng, bắt đầu giao</Btn>
       </div>
     </Section>
@@ -147,17 +157,20 @@ function Deliver({ o, cfg, onDone }) {
   const [ack, setAck] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [paid, setPaid] = useState(false);
+  const [temp, setTemp] = useState('');
+  const [tempReason, setTempReason] = useState('');
+  const ref = useRef(newClientRef());
   const [resend, resending] = useAction(async () => netCall(() => api(`/api/delivery/${o.id}/otp`, 'POST', {}), 'Gửi lại mã'), { after: (r) => { if (r) toast('Đã gửi lại mã nhận hàng'); } });
   const [run, busy] = useAction(async () => {
     const signature = await pad.current?.data();
     const geo = cfg.capture_gps ? await getGeo() : {};
-    const b = buildDeliverBody({ otp, name, relation, photo, refused, signature, ack, geo }, cfg);
+    const b = buildDeliverBody({ otp, name, relation, photo, refused, signature, ack, geo, cold: o.cold, temp, tempReason, clientRef: ref.current }, cfg);
     if (!b.ok) { toast(b.message, true); return undefined; }
     if (o.cod && !paid) { toast(`Xác nhận đã thu đủ ${money(o.cod)}`, true); return undefined; }
     if (!needNet('Giao thành công')) return undefined;
     if (!(await ask(`Xác nhận đã giao gói ${o.code} cho ${name.trim()}${o.cod ? ` và thu ${money(o.cod)}` : ''}? Không sửa được sau khi xác nhận.`, { title: 'Xác nhận đã giao', ok: 'Đã giao' }))) return undefined;
     return netCall(() => api(`/api/delivery/${o.id}/deliver`, 'POST', b.body), 'Giao thành công');
-  }, { after: (r) => { if (r) { toast(r.cod_collected ? `Đã giao. Thu hộ ${money(r.cod_collected)}` : 'Đã giao'); onDone(); } } });
+  }, { after: (r) => { if (r) { toast(r.cod_collected ? `Đã giao. Thu hộ ${money(r.cod_collected)}` : 'Đã giao'); if ((r.warnings || []).length) toast('Hàng lạnh: ' + r.warnings.map((w) => w.message).join(' '), true); onDone(); } } });
   return (
     <Section title="Giao thành công">
       <div className="gh-card" data-gh="deliver">
@@ -167,6 +180,7 @@ function Deliver({ o, cfg, onDone }) {
         <Btn kind="ghost" icon="refresh" busy={resending} onClick={resend}>Gửi lại mã nhận hàng</Btn>
         <Field label="Tên người nhận"><Input name="recipient_name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Quan hệ với người bệnh"><Select name="relation" value={relation} onChange={(e) => setRelation(e.target.value)} options={cfg.relations || []} /></Field>
+        {o.cold ? <ColdTemp label="Nhiệt độ thùng lạnh lúc giao (°C)" temp={temp} setTemp={setTemp} reason={tempReason} setReason={setTempReason} /> : null}
         <div className="gh-step">2. Ảnh gói hàng</div>
         <div className="gh-note"><Icon name="camera" size={18} /><span>{cfg.photo_guidance}</span></div>
         {!refused ? <Photo label="Ảnh gói hàng tại nơi nhận (không cần chụp mặt)" value={photo} onChange={setPhoto} /> : null}
@@ -199,9 +213,10 @@ function Fail({ o, cfg, onDone }) {
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState(null);
   const [queued, setQueued] = useState(false);
+  const ref = useRef(newClientRef());   // gửi lại từ hàng chờ cùng client_ref: máy chủ trả kết quả cũ thay vì 409
   const [run, busy] = useAction(async () => {
     const geo = cfg.capture_gps ? await getGeo() : {};
-    const b = buildFailBody({ reason, note, photo, geo }, cfg);
+    const b = buildFailBody({ reason, note, photo, geo, clientRef: ref.current }, cfg);
     if (!b.ok) { toast(b.message, true); return undefined; }
     if (!(await ask(`Báo giao không thành công đơn ${o.code}? Lý do: ${cfg.fail_reasons[reason]}.`, { title: 'Giao không thành công', ok: 'Báo không thành công', danger: true }))) return undefined;
     // Xếp hàng được: máy chủ từ chối bản trùng bằng 409 (đơn không còn "đang giao"). Key chống gửi trùng trên máy.

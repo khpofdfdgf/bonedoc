@@ -171,7 +171,7 @@ test('QL-08: khảo sát tự gửi kèm liên kết một lần, câu hỏi tù
     assert.equal(auto.queued, 1); assert.equal(auto.within_sla, 1);
     assert.equal((await rec.post('/api/crm/surveys/auto', {})).data.queued, 0, 'không gửi lại');
     const body = t.db.get("SELECT body FROM crm_outbox WHERE dedupe_key = ?", 'survey:' + v).body;
-    const token = body.match(/khao-sat\/([0-9a-f]+)/)[1];
+    const token = body.match(/khao-sat\/([A-Za-z0-9_-]{16,128})/)[1];
     const pub = t.client();
     assert.equal((await pub.get('/api/crm/survey/' + token)).data.questions.length, 2);
     assert.equal((await pub.post('/api/crm/survey/' + token, { answers: { nps: 4, doctor: 2 } })).status, 200);

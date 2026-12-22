@@ -179,6 +179,33 @@ module.exports = async ({ B, base, step, shot, login }) => {
     return 'ok';
   });
 
+  await step('mất mạng (CDP Network.emulateNetworkConditions): ảnh vào hàng chờ, mã hóa trên máy; có mạng lại -> tự gửi, đúng 1 bản (chống trùng)', async () => {
+    const before = await ST.api(B, 'GET', `/api/imaging/ptl/orders/${orderId}`);
+    const n0 = (before.data.files || []).length;
+    const cond = (offline) => B.cdp('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await B.cdp('Network.enable');
+    await cond(true);
+    try {
+      await setFiles('input[data-cd="photo-input"]', [put('anh-mat-mang.png', png())]);
+      await B.waitFor(`document.querySelector('[data-cd="upq"] [data-cd="upq-item"]')`, 20000);
+      const t = await text('[data-cd="upq"]');
+      if (!/Chờ mạng/.test(t) || !/anh-mat-mang\.png/.test(t)) throw new Error('hàng chờ không hiện tệp: ' + t);
+      // IndexedDB: có 1 việc, nội dung là bản mã hóa (không chứa chữ ký PNG), gắn userId + phòng khám
+      const row = await B.ev(`new Promise((res, rej) => { const r = indexedDB.open('bonedoc-imgq'); r.onerror = () => rej(r.error); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => res(q.result.map((x) => ({ n: x.name, u: x.userId, c: x.clinic, k: x.clientKey, enc: x.blob && x.blob.data instanceof ArrayBuffer, png: x.blob && new TextDecoder('latin1').decode(new Uint8Array(x.blob.data).slice(0, 64)).includes('PNG') }))); }; })`);
+      if (row.length !== 1 || row[0].n !== 'anh-mat-mang.png' || !row[0].enc || row[0].png || !row[0].u || !/^u[0-9a-f]{32}$/.test(row[0].k)) throw new Error('IndexedDB: ' + JSON.stringify(row));
+      await shot('11-mat-mang-hang-cho');
+    } finally { await cond(false); }
+    await B.cdp('Network.disable');
+    // có mạng lại: tự gửi (sự kiện online), không cần bấm
+    await B.waitFor(`!document.querySelector('[data-cd="upq"] [data-cd="upq-item"]')`, 40000);
+    await B.waitFor(`document.querySelector('[data-cd="files"]') && document.querySelector('[data-cd="files"]').textContent.includes('anh-mat-mang.png')`, 20000);
+    const after = await ST.api(B, 'GET', `/api/imaging/ptl/orders/${orderId}`);
+    const same = (after.data.files || []).filter((f) => f.name === 'anh-mat-mang.png');
+    if (same.length !== 1 || (after.data.files || []).length !== n0 + 1) throw new Error('phải đúng 1 bản, có: ' + same.length);
+    B.clearIssues?.();   // lỗi mạng lúc giả lập mất mạng là chủ ý
+    return 'ok';
+  });
+
   await step('nộp kết quả (PDF + báo cáo như bản máy tính) -> ca "Đã nộp", không còn tải/xóa; Đối soát thấy ca + tiền đối tác', async () => {
     const pdf = Buffer.from('%PDF-1.4\n% kết quả CT\n%%EOF');
     const f = (await ST.api(B, 'POST', `/api/imaging/ptl/orders/${orderId}/files`, { name: 'ket-qua.pdf', size: pdf.length, kind: 'report_pdf' })).data;

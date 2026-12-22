@@ -189,4 +189,17 @@ module.exports = async ({ B, base, step, shot, login }) => {
     await shot('cong-no');
     return `nợ ${digits(d.outstanding)}`;
   });
+
+  await step('hóa đơn đã xuất: nút "Tải hóa đơn (XML)", tải được tệp của chính mình, mã lạ báo 404', async () => {
+    const code = M.sql(({ one }) => one('SELECT code FROM ph_b2b_orders WHERE id = ?', o1).code);
+    M.sql(({ run }) => run("INSERT INTO fin_invoices(symbol, number, kind, state, total, source, source_id, xml, buyer_name) VALUES ('C26MMT', 9100, 'original', 'issued', 56250, 'partner_order', ?, '<HDon>mmt</HDon>', 'x')", o1));
+    await ST.open(B, base, 'mt_debt');
+    need(await B.waitFor(`document.querySelector('[data-invoice-file="${code}"]')`, 10000), 'thiếu nút tải hóa đơn');
+    const href = await B.ev(`document.querySelector('[data-invoice-file="${code}"]').getAttribute('href')`);
+    const got = await B.ev(`fetch(${JSON.stringify(href)}).then(async (r) => ({ status: r.status, type: r.headers.get('content-type'), body: await r.text() }))`);
+    need(got.status === 200 && /xml/.test(got.type) && got.body === '<HDon>mmt</HDon>', 'tải hóa đơn: ' + JSON.stringify(got));
+    const miss = await B.ev("fetch('/api/ph/portal/invoices/KHONGCO/file').then((r) => r.status)");
+    need(miss === 404, 'mã lạ phải 404, được ' + miss);
+    await shot('tai-hoa-don');
+  });
 };

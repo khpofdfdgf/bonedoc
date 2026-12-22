@@ -1,0 +1,13 @@
+{
+  "_note": "Khóa pháp lý đề xuất của Đợt 9, nhóm PK (trang web phòng khám: trang con, SEO). CHƯA xác minh pháp lý: cần luật sư xác nhận trước khi chạy thật. Mã dùng giá trị mặc định này khi khóa chưa có trong config/legal-params.json.",
+  "keys": [
+    { "path": "site.max_news_items", "default": 20, "used_in": "modules/site/lib.js DEFAULTS, limitsOf", "meaning": "Số tin / ưu đãi tối đa (Đợt 9 nâng từ 6 lên 20 vì mỗi tin có trang riêng)", "basis": "Giới hạn kỹ thuật, không phải quy định pháp luật" },
+    { "path": "site.ad_cert_required", "default": true, "used_in": "modules/site/lib.js review; modules/site/build.js newsOf", "meaning": "Các trang tin (/pk/<MÃ>/tin, /tin/<slug>) và khối tin chỉ hiện công khai khi có số + ngày giấy xác nhận nội dung quảng cáo", "basis": "Luật Quảng cáo 2012; Nghị định 181/2013/NĐ-CP; Thông tư 09/2015/TT-BYT. Cần luật sư xác nhận phạm vi bắt buộc và văn bản thay thế mới nhất." },
+    { "path": "site.banned_phrases", "default": ["tốt nhất", "số 1", "số một", "hàng đầu", "duy nhất", "cam kết khỏi", "khỏi bệnh 100%", "không tái phát", "hiệu quả tuyệt đối", "đảm bảo khỏi"], "used_in": "modules/site/lib.js review", "meaning": "Từ Đợt 9 danh sách này cũng được dùng để nhắc ở tiêu đề / mô tả SEO, phần giới thiệu từng dịch vụ và nội dung tin (chỉ nhắc, không chặn)", "basis": "Hành vi bị cấm trong quảng cáo khám chữa bệnh (Luật Khám bệnh, chữa bệnh 2023; NĐ 181/2013/NĐ-CP). Cần luật sư xác nhận danh sách." }
+  ],
+  "notes": [
+    "Phần giới thiệu từng dịch vụ (trang /pk/<MÃ>/dich-vu/<slug>) và tiêu đề / mô tả cho máy tìm kiếm có thể bị xem là quảng cáo dịch vụ khám chữa bệnh. Mã chỉ nhắc trong trình soạn (cảnh báo khi xuất bản), chưa chặn và chưa đòi giấy xác nhận cho các nội dung này. Cần luật sư cho biết nội dung nào thuộc diện phải xác nhận trước khi đăng.",
+    "Trang người hành nghề /pk/<MÃ>/bac-si/<slug> chỉ lặp lại thông tin đã công khai ở danh sách (họ tên, chức danh, chuyên khoa, số giấy phép hành nghề, lịch làm việc). Ảnh chỉ hiện khi có ghi nhận đồng ý (NĐ 13/2023/NĐ-CP; Luật Bảo vệ dữ liệu cá nhân 2025). Cần luật sư xác nhận phạm vi thông tin được phép công khai.",
+    "Dữ liệu có cấu trúc (JSON-LD) 'sameAs', 'priceRange' lấy từ nội dung phòng khám tự nhập và bảng giá đang dùng; mã không tự khẳng định thông tin nào khác."
+  ]
+}

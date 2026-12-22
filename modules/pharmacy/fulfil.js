@@ -137,7 +137,14 @@ function routes(r, ctx) {
       return { id: rid, restocked, pending_destroy: pending };
     });
   }
-  ctx.services.pharmacy = { returnDelivery };
+  // GT-23 (Đợt 9): nhóm kiểm soát của thuốc trong đơn giao từ bán lẻ (ph_sales). Trả mảng (rỗng = biết là không có thuốc kiểm soát)
+  // hoặc undefined (không biết: giao thuốc chặn an toàn). Đơn kê và đơn đối tác do mô-đun giao thuốc tự đọc.
+  function deliveryControlClasses(q, d) {
+    if (d?.source_type !== 'retail' || !d.source_id) return undefined;
+    const rows = db.all('SELECT DISTINCT dr.control_class AS c FROM ph_sale_items i JOIN drugs dr ON dr.id = i.drug_id WHERE i.sale_id = ?', Number(d.source_id));
+    return rows.length ? rows.map((x) => x.c) : undefined;
+  }
+  ctx.services.pharmacy = { returnDelivery, deliveryControlClasses };
 
   r.get('/api/ph/delivery-returns/pending', RD, (q) => {
     const sc = q.scope.sql('d.branch_id', 'pharmacy');

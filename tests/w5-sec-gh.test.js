@@ -9,7 +9,19 @@ const ids = [];
 const mk = (o = {}) => t.db.run(`INSERT INTO deliveries(code, branch_id, source_type, source_id, recipient_name, recipient_phone, address, note, courier_note, cod_amount, fee, status, requires_cold)
   VALUES (?,?,?,?,?,?,?,?,?,0,0,?,0)`, 'W5G' + (++n) + '-' + Date.now(), 1, o.source_type ?? 'other', o.source_id ?? null, 'Nguyễn Văn A', '0912345678', '12 Lê Lợi, Quận 1',
   o.note ?? null, o.courier_note ?? null, o.status ?? 'packed').id;
-async function mkPartner(name, partner_type, partner_id) {
+// Đơn thuốc hợp lệ để giao: đã xuất, còn hạn, thuốc thường, bệnh án của lượt khám đã ký (GT-24).
+let rxSeq = 0;
+const goodRx = () => {
+  const k = 'GR' + (++rxSeq) + Date.now() % 100000;
+  const pat = t.db.run('INSERT INTO patients(code, full_name) VALUES (?, ?)', 'BN' + k, 'Bệnh nhân ' + k).id;
+  const visit = t.db.run('INSERT INTO visits(code, patient_id) VALUES (?, ?)', 'LK' + k, pat).id;
+  const e = t.db.run("INSERT INTO clinical_encounters(visit_id, patient_id, status, signed_at) VALUES (?,?,'signed','2026-01-01T00:00:00')", visit, pat).id;
+  t.db.run("INSERT INTO clinical_signatures(encounter_id, signed_by, hash) VALUES (?,1,'x')", e);
+  const drug = t.db.run("INSERT INTO drugs(code, name, active_ingredient, unit, control_class) VALUES (?, 'Thuốc thường', 'x', 'viên', 'normal')", 'D' + k).id;
+  const rx = t.db.run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, rx_type, issued_at, status) VALUES (?,?,?,1,'normal',?, 'dispensed')", 'RX' + k, visit, pat, new Date().toISOString().replace('T', ' ').slice(0, 19)).id;
+  t.db.run("INSERT INTO prescription_items(prescription_id, drug_id, quantity, unit) VALUES (?,?,1,'viên')", rx, drug);
+  return rx;
+};async function mkPartner(name, partner_type, partner_id) {
   if (partner_type === 'logistics' && !t.db.get('SELECT 1 FROM ph_partners WHERE id = ?', partner_id)) t.db.run('INSERT INTO ph_partners(id, code, name, types, active) VALUES (?,?,?,?,1)', partner_id, 'W5L' + partner_id, 'Vận chuyển ' + partner_id, 'logistics');
   const r = await t.admin.post('/api/users', { username: name, full_name: name, password: 'Passw0rd123', kind: 'partner', partner_type, partner_id });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -26,6 +38,8 @@ after(() => t.stop());
 test('B1: lý do chặn có thuốc chỉ tới điều phối; người giao nhận lời chung, không classes/mã đơn/tên thuốc', async () => {
   const pat = t.db.run("INSERT INTO patients(code, full_name) VALUES ('BNW5G1', 'Bệnh nhân W5')").id;
   const visit = t.db.run("INSERT INTO visits(code, patient_id) VALUES ('LKW5G1', ?)", pat).id;
+  const enc = t.db.run("INSERT INTO clinical_encounters(visit_id, patient_id, status, signed_at) VALUES (?,?,'signed','2026-01-01T00:00:00')", visit, pat).id;
+  t.db.run("INSERT INTO clinical_signatures(encounter_id, signed_by, hash) VALUES (?,1,'x')", enc);
   const drug = t.db.run("INSERT INTO drugs(code, name, active_ingredient, unit, control_class) VALUES ('W5N', 'MorphinSecret', 'x', 'viên', 'narcotic')").id;
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
   const rx = t.db.run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, rx_type, issued_at, status) VALUES ('RXW5G1', ?, ?, 1, 'narcotic', ?, 'dispensed')", visit, pat, now).id;
@@ -71,7 +85,7 @@ test('B2: đơn thuốc: người giao chỉ nhận courier_note, không nhận 
   const disp = (await dispatcher.get(`/api/delivery/${d}`)).data.delivery;
   assert.equal(disp.note, 'bệnh nhân HIV, giao kín đáo'); assert.equal(disp.courier_note, 'Gọi trước khi tới');
   // điều phối đặt courier_note lúc gán; quá 200 ký tự thì 400
-  const p = mk({ source_type: 'prescription', note: 'ghi chú riêng' });
+  const p = mk({ source_type: 'prescription', source_id: goodRx(), note: 'ghi chú riêng' });
   assert.equal((await dispatcher.post(`/api/delivery/${p}/assign`, { user_id: ship1.userId, courier_note: 'x'.repeat(201) })).status, 400);
   assert.equal((await dispatcher.post(`/api/delivery/${p}/assign`, { user_id: ship1.userId, courier_note: ' Để ở bảo vệ ' })).status, 200);
   assert.equal(t.db.get('SELECT courier_note FROM deliveries WHERE id = ?', p).courier_note, 'Để ở bảo vệ');

@@ -112,7 +112,7 @@ export default function PayPeriods({ canLock }) {
                     { key: 'pa', label: 'Trừ tạm ứng', num: true, render: (s) => money((s.penalty || 0) + (s.advance || 0)) },
                     { key: 'net', label: 'Thực lĩnh', num: true, render: (s) => <b>{money(s.net)}</b> },
                     { key: 'warn', label: 'Cảnh báo', render: (s) => (s.warnings || []).map((w) => <Tag key={w} tone="warn">{w}</Tag>) },
-                    { key: 'print', label: '', render: (s) => <a className="ghost" href={`/api/hr/payslips/${s.id}/print`} target="_blank" rel="noopener">In</a> },
+                    { key: 'print', label: '', render: (s) => (<span className="inline"><a className="ghost" href={`/api/hr/payslips/${s.id}/print`} target="_blank" rel="noopener">In</a>{r.period.status === 'locked' && <a className="ghost" href={`/api/hr/payslips/${s.id}/pdf`} download>PDF</a>}</span>) },
                   ]}
                   empty="Kỳ này chưa có phiếu lương. Bấm Tính lương."
                 />

@@ -199,6 +199,12 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
     S.vs2 = must(await F('POST', `/api/clinical/encounters/${S.enc}/orders`, { service_id: svc.id, confirm_warnings: true, confirm_duplicate: true }), 'chỉ định CĐHA 2').id;
     const o = must(await F('POST', '/api/imaging/orders', { visit_service_id: S.vs2, partner_id: S.partner, consent: true, modality: 'CT', body_part: 'Sọ não', priority: 'stat', partner_cost: 300000 }), 'gửi ca 2');
     S.id2 = o.id; S.code2 = o.code;
+    // Đợt 9: quản trị (chủ phòng khám) khai báo phạm vi hành nghề của bác sĩ đọc phim thì bác sĩ mới ký được
+    await B.reset();
+    await login('chu_pk');
+    const rs = must(await F('GET', '/api/imaging/reader-scopes'), 'danh sách phạm vi').find((u) => u.full_name.includes('Đọc phim') || /bsdoc/.test(u.full_name));
+    if (!rs) throw new Error('không thấy bác sĩ đọc phim trong danh sách phạm vi');
+    must(await F('PUT', '/api/imaging/reader-scopes/' + rs.id, { modalities: ['CT', 'MR', 'XR', 'US', 'MG'], note: 'kịch bản cdha' }), 'nhập phạm vi');
     await B.reset();
     await login('bsdoc_cdha');
     const buf = makeDicom({ patientName: `PHAM^VAN CDHA ${stamp}`, birthDate: '19790809', modality: 'CT', instance: 1 });
