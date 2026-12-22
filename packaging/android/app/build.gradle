@@ -1,0 +1,57 @@
+// Mọi giá trị riêng của từng app (tên gói, địa chỉ, màu, phiên bản) đọc từ twa.properties do scripts/build-android.js ghi.
+// Khóa ký lấy từ biến môi trường (không nằm trong dự án): BONEDOC_KS_FILE, BONEDOC_KS_PASS, BONEDOC_KEY_ALIAS.
+plugins {
+    id 'com.android.application'
+}
+
+def twa = new Properties()
+rootProject.file('twa.properties').withReader('UTF-8') { twa.load(it) }
+
+android {
+    namespace 'vn.bonedoc.twa'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId twa.getProperty('applicationId')
+        minSdk 24
+        targetSdk 35
+        versionCode twa.getProperty('versionCode').toInteger()
+        versionName twa.getProperty('versionName')
+        manifestPlaceholders = [
+            hostName    : twa.getProperty('host'),
+            hostScheme  : twa.getProperty('scheme'),
+            pathPrefix  : twa.getProperty('pathPrefix'),
+        ]
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('BONEDOC_KS_FILE') ?: 'missing.jks')
+            storePassword System.getenv('BONEDOC_KS_PASS')
+            keyAlias System.getenv('BONEDOC_KEY_ALIAS')
+            keyPassword System.getenv('BONEDOC_KS_PASS')
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    implementation 'com.google.androidbrowserhelper:locationdelegation:1.1.2'
+}

@@ -1,0 +1,17 @@
+// Dự án Gradle đóng gói app Android Bonedoc (TWA). Dùng bởi scripts/build-android.js, không dùng cho máy chủ.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'bonedoc-android'
+include ':app'

@@ -94,7 +94,7 @@ function openPlatformDb(file) {
   return db;
 }
 
-function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'public'), webDir = WEB_DIST, modulesDir, platformModulesDir = path.join(__dirname, '..', 'platform', 'modules'), log = console.log } = {}) {
+function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'public'), webDir = WEB_DIST, modulesDir, platformModulesDir = path.join(__dirname, '..', 'platform', 'modules'), assetlinksFile = path.join(__dirname, '..', 'config', 'android-assetlinks.json'), log = console.log } = {}) {
   if (!dataDir) throw new Error('createPlatform: thiếu dataDir');
   const staticDirs = [webDir, publicDir].filter(Boolean);
   fs.mkdirSync(path.join(dataDir, 'tenants'), { recursive: true });
@@ -485,11 +485,27 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     return CODE_RE.test(c) ? c : null;
   };
   const unknownRl = rateLimiter();
+  // Digital Asset Links cho app Android (TWA): đọc config/android-assetlinks.json (do scripts/build-android.js ghi), chỉ trả tên gói + dấu vân tay SHA-256.
+  function serveAssetlinks(req, res) {
+    let body = null;
+    try {
+      const list = JSON.parse(fs.readFileSync(assetlinksFile, 'utf8'));
+      const out = (Array.isArray(list) ? list : []).filter(e => e?.target?.namespace === 'android_app'
+        && /^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/.test(e.target.package_name) && Array.isArray(e.target.sha256_cert_fingerprints)
+        && e.target.sha256_cert_fingerprints.every(f => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f)))
+        .map(e => ({ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: e.target.package_name, sha256_cert_fingerprints: e.target.sha256_cert_fingerprints } }));
+      if (out.length) body = JSON.stringify(out);
+    } catch { /* không có tệp hoặc hỏng: 404 */ }
+    if (!body) { res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC }); return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'Không tìm thấy' })); }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Content-Length': Buffer.byteLength(body), ...SEC });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  }
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/platform/') || url.pathname.startsWith('/api/patient/')) return platformHandle(req, res, url);
     if (!url.pathname.startsWith('/api/')) {
       if (REDIRECT[url.pathname]) { res.writeHead(302, { Location: REDIRECT[url.pathname] + url.search, 'Cache-Control': 'no-store', ...SEC }); return res.end(); }
+      if (url.pathname === '/.well-known/assetlinks.json' && (req.method === 'GET' || req.method === 'HEAD')) return serveAssetlinks(req, res);
       if (site.handle(req, res, url)) return;
       return serveStatic(STATIC_ALIAS[url.pathname] || url.pathname, res, staticDirs, req);
     }

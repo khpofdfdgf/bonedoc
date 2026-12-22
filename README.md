@@ -140,6 +140,13 @@ Chưa cấu hình thì mô phỏng (không gửi thật). Muốn gửi thật: c
 - Giờ hiển thị: cột lưu giờ UTC (`CURRENT_TIMESTAMP`, ISO có `Z`) hiện theo giờ Việt Nam (`web/src/lib/format.js`, `core/time.js`).
 - Thiết kế: `docs/WAVE9_BRIEF.md`; mô-đun: `docs/modules/guide.md`, `docs/modules/blog.md`, `docs/modules/pdf.md`, `docs/modules/site.md`, `docs/modules/marketing.md`; rà soát bảo mật `docs/wave9/REVIEW.md`.
 
+## Bản cài cho thiết bị (Đợt 10)
+
+`node scripts/build-packages.js --url https://ten-mien.vn` dựng vào `release/`: app Android (`.apk`, `.aab`, chạy bằng Chrome như PWA),
+app Windows (`.exe`, mở bằng Edge chế độ app), bộ cài máy chủ Windows (`.exe`, có sẵn Node), app macOS (`.dmg`, `.zip`), máy chủ Linux (`.deb`, `.tar.gz`).
+iPhone dùng PWA (chưa có `.ipa`: cần máy Mac + tài khoản Apple Developer). Chưa ký số nên Windows / macOS cảnh báo ở lần mở đầu.
+Khóa ký Android nằm ở `%USERPROFILE%\.bonedoc-signing\` (sao lưu riêng). Chi tiết: `docs/PACKAGING.md`.
+
 ## Giao diện React (`web/`)
 
 PowerShell chặn `npm.ps1`, nên gõ `npm.cmd` thay cho `npm`.

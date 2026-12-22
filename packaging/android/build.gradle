@@ -1,0 +1,4 @@
+// AGP cố định ở đây (build-android.js đọc dòng này để ghi vào tài liệu / test). Gradle 9.6 + JDK 25: xem docs/packaging/android.md.
+plugins {
+    id 'com.android.application' version '9.5.3' apply false
+}

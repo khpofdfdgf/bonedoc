@@ -9,7 +9,14 @@ data/
 *.pfx
 .env
 .env.*
+!.env.example
 *-initial-password.txt
+# Khóa ký app (Android .jks / .keystore, Windows .pfx): giữ ngoài thư mục dự án
+*.jks
+*.keystore
+
+# Bản đóng gói (exe, apk, dmg, deb...): tạo lại bằng node scripts/build-packages.js
+release/
 
 # Thư viện và bản dựng (tạo lại bằng: cd web; npm.cmd ci; npm.cmd run build)
 node_modules/

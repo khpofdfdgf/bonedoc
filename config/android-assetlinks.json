@@ -1,0 +1,26 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "vn.bonedoc.staff",
+      "sha256_cert_fingerprints": [
+        "5E:C8:1F:39:B3:E2:D7:FB:43:80:8C:20:B6:98:34:72:3A:C0:A8:A8:4A:E6:1E:B8:F9:F3:93:AC:24:48:C7:CE"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "vn.bonedoc.patient",
+      "sha256_cert_fingerprints": [
+        "5E:C8:1F:39:B3:E2:D7:FB:43:80:8C:20:B6:98:34:72:3A:C0:A8:A8:4A:E6:1E:B8:F9:F3:93:AC:24:48:C7:CE"
+      ]
+    }
+  }
+]

@@ -1,0 +1,101 @@
+#!/bin/sh
+# Bonedoc: chạy sau khi chép tệp. Dùng cho gói .deb (dpkg gọi: postinst configure [bản-cũ]) và cho install.sh của bản .tar.gz.
+# Cài lại / nâng cấp chạy lại đúng tệp này: KHÔNG tạo lại người dùng, khóa, dữ liệu đã có.
+set -e
+
+APP=/opt/bonedoc
+ETC=/etc/bonedoc
+STATE=/var/lib/bonedoc
+NODE="$APP/node/bin/node"
+KEY="$ETC/clinic.key"
+SECRETS="$ETC/secrets.env"
+
+case "$1" in
+  configure|'') ;;
+  *) exit 0 ;;
+esac
+
+[ -x "$NODE" ] || { echo "bonedoc: không thấy $NODE" >&2; exit 1; }
+
+# 1. Người dùng hệ thống riêng, không đăng nhập được
+if ! getent passwd bonedoc >/dev/null 2>&1; then
+  if command -v useradd >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin --comment "Bonedoc" bonedoc
+  elif command -v adduser >/dev/null 2>&1; then
+    adduser --system --group --home "$STATE" --no-create-home --shell /usr/sbin/nologin bonedoc
+  else
+    echo "bonedoc: máy không có useradd / adduser để tạo người dùng bonedoc." >&2; exit 1
+  fi
+fi
+
+# 2. Thư mục: cấu hình (root đọc ghi, nhóm bonedoc chỉ đi qua) và dữ liệu (chỉ bonedoc)
+install -d -m 0750 -o root -g bonedoc "$ETC"
+install -d -m 0700 -o bonedoc -g bonedoc "$STATE" "$STATE/data"
+
+gen_hex() { "$NODE" -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"; }
+# Ghi một tệp bí mật: tạo với quyền 0600 ngay từ đầu, đổi chủ, rồi đặt vào chỗ (không có lúc nào ai khác đọc được).
+write_secret() {
+  tmp="$1.new.$$"
+  ( umask 077; printf '%s' "$2" > "$tmp" )
+  chown bonedoc:bonedoc "$tmp"; chmod 0600 "$tmp"; mv -f "$tmp" "$1"
+}
+
+NEW_KEYS=0; HOLD=0
+
+# 3. Khóa chủ: chỉ tạo khi chưa có. Nếu đã có dữ liệu mà mất khóa thì KHÔNG tạo khóa mới (khóa mới không mở được dữ liệu cũ).
+if [ -s "$KEY" ]; then
+  chown bonedoc:bonedoc "$KEY"; chmod 0600 "$KEY"
+elif grep -qE '^[[:space:]]*CLINIC_KEY(_FILE)?=[^[:space:]#]' "$ETC/bonedoc.env" 2>/dev/null && ! grep -qE "^[[:space:]]*CLINIC_KEY_FILE=$KEY[[:space:]]*\$" "$ETC/bonedoc.env"; then
+  :   # quản trị đã tự đặt khóa ở nơi khác trong bonedoc.env
+elif [ -e "$STATE/data/platform.db" ]; then
+  HOLD=1
+  echo "bonedoc: CẢNH BÁO: đã có dữ liệu ở $STATE/data nhưng không thấy khóa chủ $KEY." >&2
+  echo "         Không tạo khóa mới (khóa mới không mở được dữ liệu cũ). Chép lại tệp khóa cũ vào $KEY" >&2
+  echo "         (chủ bonedoc, quyền 600), rồi chạy: systemctl restart bonedoc" >&2
+else
+  write_secret "$KEY" "$(gen_hex)"; NEW_KEYS=1
+fi
+
+# 4. Khóa sao lưu (khác khóa chủ), nằm riêng trong secrets.env
+if [ -f "$SECRETS" ]; then
+  chown bonedoc:bonedoc "$SECRETS"; chmod 0600 "$SECRETS"
+elif ! grep -qE '^[[:space:]]*CLINIC_BACKUP_KEY=[0-9a-fA-F]{64}' "$ETC/bonedoc.env" 2>/dev/null; then
+  write_secret "$SECRETS" "CLINIC_BACKUP_KEY=$(gen_hex)
+"; NEW_KEYS=1
+fi
+
+if [ "$NEW_KEYS" = 1 ]; then
+  cat <<EOF
+
+  ===============================================================================
+  Bonedoc đã tạo khóa mã hóa trên máy này:
+    $KEY        (khóa chủ)
+    $SECRETS    (khóa sao lưu)
+  CHÉP CẢ HAI SANG NƠI RIÊNG NGAY (két mật khẩu, USB cất tủ, máy khác).
+  Mất khóa chủ là mất toàn bộ dữ liệu đã mã hóa, không ai khôi phục được.
+  ===============================================================================
+
+EOF
+fi
+
+# 5. Dịch vụ systemd. Máy chủ chỉ nghe 127.0.0.1 (HOST trong bonedoc.env) nên bật ngay là an toàn: từ ngoài chưa vào được cho tới khi đặt proxy HTTPS.
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload || true
+  if [ "$HOLD" = 0 ]; then
+    systemctl enable bonedoc.service >/dev/null 2>&1 || true
+    if systemctl restart bonedoc.service; then
+      cat <<EOF
+Bonedoc đang chạy ở http://127.0.0.1:3000 (chỉ trong máy này).
+  - Trang quản trị nền tảng: http://127.0.0.1:3000/platform
+  - Mật khẩu sysadmin lần đầu (đọc xong nhớ đổi): sudo cat $STATE/data/sysadmin-initial-password.txt
+  - Việc cần làm tiếp: sửa $ETC/bonedoc.env (PUBLIC_URL, PUSH_SUBJECT), đặt HTTPS bằng Caddy / nginx (mẫu ở $APP/deploy/), rồi: sudo systemctl restart bonedoc
+  - Xem nhật ký: journalctl -u bonedoc -e
+EOF
+    else
+      echo "bonedoc: dịch vụ chưa khởi động được. Xem: journalctl -u bonedoc -e" >&2
+    fi
+  fi
+else
+  echo "Máy này không chạy systemd nên chưa tự khởi động dịch vụ. Biến môi trường nằm ở $ETC/bonedoc.env và $SECRETS; chương trình: $NODE --no-warnings $APP/server.js (chạy bằng người dùng bonedoc)."
+fi
+exit 0

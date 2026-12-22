@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nơi app được phép chia sẻ tệp cho Chrome (chia sẻ ảnh / tệp vào trang web). -->
+<paths>
+    <files-path name="twa_splash" path="twa_splash/" />
+    <cache-path name="twa_cache" path="twa/" />
+</paths>

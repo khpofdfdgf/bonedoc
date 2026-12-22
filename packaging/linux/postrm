@@ -1,0 +1,18 @@
+#!/bin/sh
+# Bonedoc: chạy sau khi gỡ. Không xóa dữ liệu, khóa, người dùng bonedoc (xóa nhầm là mất dữ liệu bệnh nhân).
+set -e
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+case "$1" in
+  remove|purge)
+    cat <<'EOF'
+Bonedoc đã được gỡ, nhưng dữ liệu và khóa được GIỮ LẠI để tránh mất nhầm:
+  /var/lib/bonedoc        dữ liệu phòng khám
+  /etc/bonedoc            khóa mã hóa (clinic.key, secrets.env) và cấu hình
+Cài lại sẽ dùng tiếp các thư mục này. Muốn xóa hẳn (KHÔNG khôi phục được), tự chạy:
+  sudo rm -rf /var/lib/bonedoc /etc/bonedoc && sudo userdel bonedoc
+EOF
+    ;;
+esac
+exit 0
