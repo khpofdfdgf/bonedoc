@@ -1,5 +1,6 @@
 // API Giao thuốc. Vòng đời: packed -> assigned -> in_transit -> delivered | failed -> (assigned lại | returned); packed/assigned -> cancelled.
 const L = require('./lib');
+const { patientIds } = require('../pa/common');
 
 const DISPATCH = ['perm:delivery.dispatch'];
 const ACTORS = ['shipper', 'partner'];
@@ -92,10 +93,19 @@ module.exports = function routes(r, ctx) {
   // Kênh thông báo của phòng khám (settings 'reception.patient_channel'): app_then_sms (mặc định) | app_only | sms_only.
   const patientChannel = (q) => { const v = q.db.get("SELECT value FROM settings WHERE key = 'reception.patient_channel'")?.value; return ['app_only', 'sms_only'].includes(v) ? v : 'app_then_sms'; };
   const tenantCode = () => ctx.tenant?.code ?? ctx.platform?.code;
+  // Hộp tin thử (giữ mã nhận thuốc trong bộ nhớ) chỉ khi không chạy thật VÀ cổng SMS không chạy thật.
+  const keepMock = () => { let live = false; try { live = !!smsGw()?.live?.(); } catch { live = false; } return !require('../../core/app').PROD && !live; };
+  const normPhone = (s) => { let p = String(s ?? '').replace(/[\s.\-()]/g, ''); if (p.startsWith('+84')) p = '0' + p.slice(3); else if (/^84\d{9}$/.test(p)) p = '0' + p.slice(2); return p; };
   // Đơn của người bệnh đã liên kết app (và phòng khám không để sms_only): mã nhận hàng gửi trong app.
   const viaApp = (q, d) => {
     if (!d.patient_id || patientChannel(q) === 'sms_only') return false;
-    try { return !!ctx.platform?.services?.patients?.linkedPatientIds?.(tenantCode())?.includes(d.patient_id); } catch { return false; }
+    // Đơn giao cho người khác (số người nhận khác số hồ sơ): mã gửi SMS tới người nhận, không vào app bệnh nhân.
+    const own = q.db.get('SELECT phone FROM patients WHERE id = ?', d.patient_id)?.phone;
+    if (d.recipient_phone && normPhone(d.recipient_phone) !== normPhone(own)) return false;
+    try {
+      const linked = ctx.platform?.services?.patients?.linkedPatientIds?.(tenantCode()) || [];
+      return patientIds(q.db, d.patient_id).some((x) => linked.includes(x));   // gồm hồ sơ đã gộp vào hồ sơ này
+    } catch { return false; }
   };
   function issueOtp(q, d, cfg, mode = 'keep') {
     // Mã nhận hàng là mã xác nhận, không phải tin báo: chưa có app thì luôn gửi SMS, kể cả khi phòng khám để app_only
@@ -117,12 +127,12 @@ module.exports = function routes(r, ctx) {
       if (app) {   // trong app: hộp thư mã hóa + thông báo đẩy trung tính; không có tên thuốc
         let n = 0;
         try {
-          n = ctx.platform.services.patients.notifyPatient({ tenantCode: tenantCode(), patientId: d.patient_id, kind: 'delivery_otp', title: 'Mã nhận thuốc',
+          n = ctx.platform.services.patients.notifyPatient({ tenantCode: tenantCode(), patientId: d.patient_id, patientIds: patientIds(q.db, d.patient_id), kind: 'delivery_otp', title: 'Mã nhận thuốc',
             body: `Mã nhận thuốc của đơn ${d.code}: ${code}. Chỉ đọc mã này cho người giao khi đã nhận đủ hàng.`, ref: `delivery:${d.id}` });
         } catch { n = 0; }
         if (n > 0) {
           // Hộp tin thử giữ mã để kịch bản lấy mã; chạy thật (PROD) thì không giữ.
-          if (!require('../../core/app').PROD) messenger.send({ channel: 'app', to: phone, delivery_id: d.id, text: `Ma nhan thuoc ${code} cho don ${d.code}.` });
+          if (keepMock()) messenger.send({ channel: 'app', to: phone, delivery_id: d.id, text: `Ma nhan thuoc ${code} cho don ${d.code}.` });
           return counted({ ok: true, mode: 'app' });
         }
         if (!phone) return { ok: false, status: 503, error: 'Chưa gửi được mã nhận hàng. Thử gửi lại sau.' };
@@ -134,7 +144,7 @@ module.exports = function routes(r, ctx) {
       try {
         const res = gw.send({ to: phone, template: 'delivery_otp', vars: { clinic: clinicName(q), code } }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `delivery:${d.id}` });
         // Cổng mô phỏng: giữ nội dung tin ở hộp thư thử của giao hàng để lấy mã khi kiểm thử (cổng chạy thật thì không giữ mã).
-        const sent = res.mock && gw.mockOutbox().find((x) => x.id === res.id);
+        const sent = keepMock() && res.mock && gw.mockOutbox().find((x) => x.id === res.id);
         if (sent) messenger.send({ channel: 'sms', to: phone, delivery_id: d.id, text: sent.text });
         return counted({ ok: true, mode: res.mock ? 'mock' : 'sms' });
       } catch (e) {
@@ -192,7 +202,7 @@ module.exports = function routes(r, ctx) {
     return { config: c, records_retention_years: c.records_retention_years, legal: L.legalOf(q.legal), fees: q.db.all('SELECT f.*, rg.name AS region_name FROM delivery_fees f LEFT JOIN regions rg ON rg.id = f.region_id ORDER BY f.active DESC, f.kind, f.region_id, f.km_from'),
       regions: q.db.all('SELECT id, code, name FROM regions WHERE active = 1 ORDER BY id'), mock: smsGw() ? !smsGw().live() : !process.env.OTP_PROVIDER, sms_gateway: !!smsGw(),
       // hộp tin thử (mã nhận hàng mô phỏng) chỉ cho người cấu hình, chỉ khi chạy thử
-      test_outbox: !require('../../core/app').PROD && q.user.can('delivery.config') };
+      test_outbox: keepMock() && q.user.can('delivery.config') };
   });
   r.put('/api/delivery/config', ['perm:delivery.config'], (q) => {
     const saved = {};
@@ -386,7 +396,7 @@ module.exports = function routes(r, ctx) {
 
   // Chế độ mock: xem tin nhắn mã nhận hàng gần nhất (chỉ để thử, tắt khi chạy thật: NODE_ENV=production hoặc có HTTPS).
   r.get('/api/delivery/mock-outbox', ['perm:delivery.config'], (q) => {
-    if (require('../../core/app').PROD) q.fail(404, 'Không có API này');   // cùng cờ chạy thật với core/app.js (NODE_ENV=production hoặc HTTPS)
+    if (!keepMock()) q.fail(404, 'Không có API này');   // cùng cờ chạy thật với core/app.js (NODE_ENV=production hoặc HTTPS)
     return messenger.outbox.slice().reverse();
   });
 

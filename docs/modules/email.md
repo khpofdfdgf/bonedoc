@@ -29,14 +29,17 @@ email.otp.verify({ email: 'an@x.vn', purpose: 'login', code });                 
 email.send({ to, template: 'otp_verify', vars: { code, minutes: 5 } }, { tenant, ref });
 ```
 
-Thư CHỈ theo mẫu: `otp_login`, `otp_verify`, `otp_reset`, `otp_elevate`, `test`. Không ghi thông tin sức khỏe vào thư.
-Mã OTP: 6 số, hết hạn 5 phút, gửi lại sau 60 giây, 5 lần thử, tối đa 3 mã / 10 phút và 10 mã / ngày mỗi địa chỉ, theo IP 20 / 10 phút và 50 / ngày.
+Thư CHỈ theo mẫu: `otp_login`, `otp_verify`, `otp_reset`, `otp_elevate`, `test` và các mẫu thông báo (không mã) `security_notice`, `report_ready`, `payslip_ready`, `backup_alert`. Không ghi thông tin sức khỏe vào thư.
+Biến mẫu được lọc: `change` (`security_notice`: 'đặt mật khẩu', 'đổi mật khẩu', 'bỏ mật khẩu', 'thêm / đổi / bỏ số điện thoại', 'thêm / đổi / bỏ email') và `problem` (`backup_alert`: 'sao lưu lỗi', 'quá hạn sao lưu', 'kiểm tra bản sao lưu lỗi') chỉ nhận đúng giá trị trong danh sách; `period` dạng MM/YYYY; `report` ≤ 80 ký tự; `link` chỉ đường dẫn https hoặc bắt đầu bằng '/' (không '//', không khoảng trắng); sai thì 400. Mẫu `report_ready` / `payslip_ready` / `backup_alert` dành cho Đợt 9: chỉ báo có việc, không kèm số liệu.
+Mã OTP: 6 số, hết hạn 5 phút, 5 lần thử mỗi mã. Giới hạn đếm theo (mục đích, địa chỉ, dải IP) 3 mã / 10 phút và gửi lại sau 60 giây; theo (mục đích, địa chỉ) từ mọi IP 8 mã / giờ; trần 10 mã / ngày mỗi địa chỉ; theo dải IP 20 / 10 phút và 50 / ngày. IPv6 gộp /64 (`core/ipbucket.js`). Khóa ĐẾM bỏ `+tag` và (gmail.com / googlemail.com) dấu chấm, nên `a+1@gmail.com` và `a.b@gmail.com` chung hộp thư; thư vẫn gửi tới địa chỉ gốc, tài khoản vẫn theo địa chỉ gốc. Mã mới KHÔNG vô hiệu mã cũ còn hạn (giữ tối đa 3 mã còn hạn mỗi địa chỉ, mục đích); dùng đúng một mã thì các mã còn lại hết hiệu lực. Nhập sai: 15 lần / ngày và 40 lần / 7 ngày mỗi (địa chỉ, mục đích) thì 429 (bảng `email_otp_fails`).
+Hạn mức mã email trong ngày (`EMAIL_OTP_DAILY_MAX`): đạt 80% thì ghi cảnh báo một lần mỗi ngày; `status()` trả `otp_today`, `otp_daily_max`, `near_limit`. Rủi ro còn lại: giới hạn 5 thư / 10 phút theo địa chỉ (mọi loại thư, `EMAIL_ADDR_10MIN_MAX`) vẫn dùng chung, nên người ngoài dùng nhiều dải IP có thể làm thư báo tới hộp thư nạn nhân bị từ chối tạm thời.
+AU14: `DEV_OTP=1` chỉ trả `dev_code` khi gửi mô phỏng và không chạy thật; khởi động ghi cảnh báo nếu `DEV_OTP=1` cùng cổng email thật, hoặc `EMAIL_MOCK_OK=1` khi chạy thật (thư không được gửi; `status()` có `mock_ok`). Hàng đợi gửi tuần tự (SMTP treo giữ cả hàng đợi tới hết thời gian chờ) và việc giữ băm địa chỉ 400 ngày: chấp nhận ở quy mô hiện tại.
 
 ## Nhật ký và riêng tư
 
 - `email_log` (platform.db): địa chỉ dạng băm + che (`ng***@gmail.com`), mẫu, trạng thái (`mock`, `queued`, `sent`, `failed`, `expired`), lỗi (đã che địa chỉ / dãy số).
   Không lưu địa chỉ rõ và nội dung; nội dung mã hóa chỉ giữ trong lúc chờ gửi. Giữ 400 ngày.
-- `email_otp`: mã dạng băm; xóa sau 1 ngày.
+- `email_otp`: mã dạng băm (cột `ck_hash` là khóa đếm giới hạn, `ip_hash` băm dải IP); xóa sau 1 ngày. `email_otp_fails`: lần nhập sai (băm địa chỉ, mục đích, giờ), xóa sau 7 ngày.
 - Admin hệ thống: `GET /api/platform/email/status` (không trả mật khẩu SMTP), `GET /api/platform/email/log`, `POST /api/platform/email/test { email }`.
 
 ## Pháp lý

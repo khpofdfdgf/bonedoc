@@ -25,7 +25,7 @@ function PasswordForm({ has, onDone, onCancel }) {
   return (
     <div className="pa-form pa-pw-form" data-form="password">
       {has ? <Field label="Mật khẩu hiện tại" hint="Bỏ trống nếu quên: bạn sẽ xác nhận bằng mã gửi tới số điện thoại hoặc email."><Input name="old-password" type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOld(e.target.value)} /></Field> : null}
-      <Field label="Mật khẩu mới" error={err} hint="Ít nhất 8 ký tự, có chữ và số."><Input name="new-password" type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNew(e.target.value)} autoFocus /></Field>
+      <Field label="Mật khẩu mới" error={err} hint="Ít nhất 8 ký tự, có chữ và số. Không dùng mật khẩu quá phổ biến (vd. matkhau123) và không chứa số điện thoại hay phần đầu email của bạn."><Input name="new-password" type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNew(e.target.value)} autoFocus /></Field>
       <div className="pa-row-between">
         <Btn kind="ghost" onClick={onCancel}>Hủy</Btn>
         <Btn busy={busy} disabled={newPw.length < 8} onClick={save}>Lưu mật khẩu</Btn>

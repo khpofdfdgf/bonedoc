@@ -11,6 +11,16 @@ const maskEmail = (e) => {
   if (!u || !d) return '***';
   return (u.length <= 2 ? u[0] + '*' : u.slice(0, 2) + '***') + '@' + d;
 };
+// Khóa chỉ để ĐẾM giới hạn (không dùng để gửi hay tìm tài khoản): bỏ phần +tag; với gmail.com / googlemail.com bỏ cả dấu chấm.
+// Nhờ vậy a+1@gmail.com, a+2@gmail.com, a.b@gmail.com và ab@gmail.com đếm chung một hộp thư.
+const limitKey = (s) => {
+  const e = normEmail(s), i = e.lastIndexOf('@');
+  if (i < 1) return e;
+  let u = e.slice(0, i), d = e.slice(i + 1);
+  u = u.split('+')[0];
+  if (d === 'gmail.com' || d === 'googlemail.com') { u = u.replace(/\./g, ''); d = 'gmail.com'; }
+  return u + '@' + d;
+};
 const clean = (s) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
 const oneLine = (s) => clean(s).replace(/[\r\n]+/g, ' ').trim();
 
@@ -24,17 +34,36 @@ const TEMPLATES = {
     text: 'Mã đặt lại mật khẩu app Bonedoc của bạn là {code}.\nMã hết hạn sau {minutes} phút. Không chia sẻ mã này cho bất kỳ ai.\n\nNếu bạn không yêu cầu, hãy bỏ qua thư này: mật khẩu của bạn không đổi.' },
   otp_elevate: { kind: 'otp', label: 'Mã xác nhận thao tác quan trọng', subject: 'Mã xác nhận Bonedoc: {code}',
     text: 'Mã xác nhận thao tác trong app Bonedoc của bạn là {code}.\nMã hết hạn sau {minutes} phút. Không chia sẻ mã này cho bất kỳ ai.' },
+  // Thư báo (không có mã). Không chứa SĐT / email mới, không chứa dữ liệu sức khỏe.
+  security_notice: { kind: 'notice', label: 'Báo thay đổi bảo mật tài khoản app người bệnh', subject: 'Tài khoản app người bệnh vừa thay đổi',
+    text: 'Tài khoản app Bonedoc của bạn vừa thay đổi: {change}, lúc {time} (giờ Việt Nam).\n\nNếu không phải bạn, hãy đăng nhập và đổi mật khẩu, hoặc liên hệ phòng khám.' },
+  report_ready: { kind: 'notice', label: 'Có báo cáo mới (gửi nhân viên)', subject: 'Báo cáo "{report}" đã sẵn sàng',
+    text: 'Báo cáo "{report}" của {clinic} đã sẵn sàng.\nMở phần mềm để xem: {link}\n\nThư này chỉ báo có việc, không kèm số liệu.' },
+  payslip_ready: { kind: 'notice', label: 'Có phiếu lương mới (gửi nhân viên)', subject: 'Phiếu lương kỳ {period} đã sẵn sàng',
+    text: 'Phiếu lương kỳ {period} của bạn tại {clinic} đã sẵn sàng.\nĐăng nhập phần mềm để xem: {link}\n\nThư này không kèm số tiền.' },
+  backup_alert: { kind: 'notice', label: 'Cảnh báo sao lưu (gửi quản trị)', subject: 'Cảnh báo sao lưu: {problem}',
+    text: '{clinic}: {problem} (lúc {time}).\nĐăng nhập phần mềm, vào mục sao lưu để kiểm tra.' },
   test: { kind: 'notice', label: 'Thư thử của admin hệ thống', subject: 'Bonedoc: thư thử nghiệm',
     text: 'Đây là thư thử nghiệm của hệ thống Bonedoc, gửi lúc {time}.' },
 };
-const VAR_RULES = { code: { keep: /[^0-9]/g, max: 8 }, minutes: { keep: /[^0-9]/g, max: 4 }, time: { keep: /[^0-9:/ .-]/g, max: 20 } };
+const SECURITY_CHANGES = ['đặt mật khẩu', 'đổi mật khẩu', 'bỏ mật khẩu', 'thêm số điện thoại', 'đổi số điện thoại', 'bỏ số điện thoại', 'thêm email', 'đổi email', 'bỏ email'];
+const BACKUP_PROBLEMS = ['sao lưu lỗi', 'quá hạn sao lưu', 'kiểm tra bản sao lưu lỗi'];
+// Đường dẫn trong thư: https hoặc bắt đầu bằng '/' (không '//'), không khoảng trắng / dấu ngoặc / nháy / ký tự điều khiển.
+const SAFE_LINK = /^(https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~!$&'()*+,;=:@%\/?#-]*)?|\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%\/?#-]*)$/;
+// pick: chỉ nhận đúng một giá trị trong danh sách; ok: kiểm toàn bộ chuỗi (không lọc bớt ký tự).
+const VAR_RULES = { code: { keep: /[^0-9]/g, max: 8 }, minutes: { keep: /[^0-9]/g, max: 4 }, time: { keep: /[^0-9:/ .-]/g, max: 20 },
+  change: { pick: SECURITY_CHANGES }, problem: { pick: BACKUP_PROBLEMS },
+  period: { ok: /^(0[1-9]|1[0-2])\/\d{4}$/ }, link: { ok: SAFE_LINK, max: 300 }, report: { keep: /[<>\r\n"]/g, max: 80 }, clinic: { keep: /[<>\r\n]/g, max: 80 } };
 function render(key, vars = {}) {
   const t = Object.prototype.hasOwnProperty.call(TEMPLATES, key) ? TEMPLATES[key] : null;
   if (!t) throw new Error(`Mẫu thư không có: ${key}`);
   const fill = (s) => s.replace(/\{(\w+)\}/g, (_, k) => {
     if (!Object.prototype.hasOwnProperty.call(vars, k) || vars[k] == null || vars[k] === '') throw new Error(`Mẫu ${key} thiếu giá trị {${k}}`);
     const rule = VAR_RULES[k] || { keep: /[<>\r\n]/g, max: 120 };
-    const v = oneLine(vars[k]).replace(rule.keep, '').slice(0, rule.max);
+    const raw = oneLine(vars[k]);
+    if (rule.pick) { if (!rule.pick.includes(raw)) throw new Error(`Mẫu ${key}: giá trị {${k}} không nằm trong danh sách cho phép`); return raw; }
+    if (rule.ok) { if (raw.length > (rule.max || 100) || !rule.ok.test(raw)) throw new Error(`Mẫu ${key}: giá trị {${k}} không hợp lệ`); return raw; }
+    const v = raw.replace(rule.keep, '').slice(0, rule.max);
     if (!v) throw new Error(`Mẫu ${key}: giá trị {${k}} không hợp lệ`);
     return v;
   });
@@ -107,4 +136,4 @@ function smtpOk(s, opts) {
   return s.secure !== 'none' || localOk(s.host, opts);
 }
 
-module.exports = { EMAIL_RE, normEmail, isEmail, maskEmail, oneLine, TEMPLATES, render, encodeHeader, buildMessage, PROVIDERS, config, httpUrlOk, smtpOk };
+module.exports = { EMAIL_RE, normEmail, limitKey, isEmail, SECURITY_CHANGES, BACKUP_PROBLEMS, maskEmail, oneLine, TEMPLATES, render, encodeHeader, buildMessage, PROVIDERS, config, httpUrlOk, smtpOk };

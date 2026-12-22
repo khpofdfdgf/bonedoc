@@ -6,6 +6,7 @@
 // Tích hợp ngoài (cổng BHYT, SMS/Zalo) chỉ là adapter `mock`: cần đăng ký với nhà cung cấp/cơ quan trước khi dùng thật.
 const crypto = require('node:crypto');
 const { svg: qrSvg } = require('../core/qr');
+const { patientIds } = require('./pa/common');
 const rooms = require('./reception/rooms');
 const extras = require('./reception/extras');
 const ROOM_KINDS = rooms.ROOM_KINDS;
@@ -297,13 +298,15 @@ function routes(r, ctx) {
   // Thử gửi trong app. Trả { ok, mode: 'app', channel: 'app' } | { skip } | null (chưa có app: để SMS / zalo như cũ). Lỗi tạm thời thì trả { ok: false, error }.
   function notifyApp(m) {
     const np = ctx.platform?.services?.patients?.notifyPatient, pc = patientChannel();
-    if (pc === 'sms_only' || !m.patient_id || !np) return pc === 'app_only' ? { skip: 'Người bệnh chưa dùng app' } : null;
+    if (pc === 'sms_only') return null;
+    if (!m.patient_id) return pc === 'app_only' ? { skip: 'Khách chưa có hồ sơ (đặt online lần đầu), không gửi được qua app' } : null;
+    if (!np) return pc === 'app_only' ? { skip: 'Người bệnh chưa dùng app' } : null;
     const pl = appPayload(m);
     try {
-      const n = np({ tenantCode: ctx.tenant?.code ?? ctx.platform?.code, patientId: m.patient_id, kind: m.kind === 'queue_ahead' ? 'queue' : m.kind.startsWith('appointment') || m.kind === 'booking_confirm' ? 'appointment' : m.kind,
+      const n = np({ tenantCode: ctx.tenant?.code ?? ctx.platform?.code, patientId: m.patient_id, patientIds: patientIds(db, m.patient_id), kind: m.kind === 'queue_ahead' ? 'queue' : m.kind.startsWith('appointment') || m.kind === 'booking_confirm' ? 'appointment' : m.kind,
         title: pl.title, body: pl.body, ref: m.id ? `reminder:${m.id}` : `queue:${m.ref_id ?? ''}` });
       if (n > 0) return { ok: true, mode: 'app', channel: 'app' };
-    } catch (e) { return { ok: false, error: String(e.message).slice(0, 200) }; }
+    } catch (e) { return { ok: false, transient: true, error: String(e.message).slice(0, 200) }; }
     return pc === 'app_only' ? { skip: 'Người bệnh chưa dùng app' } : null;
   }
   function notifyRem(m, payload) {
@@ -1451,10 +1454,19 @@ function routes(r, ctx) {
   // Cài đặt "Kênh thông báo cho người bệnh" (cùng quyền với gửi nhắc).
   r.get('/api/reception/notify-config', ['manager'], () => ({ patient_channel: patientChannel(), options: PATIENT_CHANNELS }));
   r.put('/api/reception/notify-config', ['manager'], (q) => {
+    // Cài đặt của CẢ phòng khám: chỉ chủ phòng khám, hoặc người có phạm vi mọi khu vực (cùng cách kiểm với trang web phòng khám).
+    if (!q.user.isOwner) {
+      const n = db.get('SELECT COUNT(*) n FROM regions').n;
+      if (n > 1) {
+        const mine = new Set([...q.scope.adminRegions(), ...(q.user.roles.includes('manager') ? q.scope.own() : [])]);
+        if (mine.size < n) fail(403, 'Kênh thông báo là cài đặt của cả phòng khám nên chỉ chủ phòng khám, hoặc người quản lý mọi khu vực, được đổi.');
+      }
+    }
     const v = q.body.patient_channel;
     if (!PATIENT_CHANNELS.includes(v)) fail(400, 'Kênh thông báo không hợp lệ (app_then_sms | app_only | sms_only)', { field: 'patient_channel' });
+    const old = patientChannel();
     db.run("INSERT INTO settings(key, value) VALUES ('reception.patient_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", v);
-    q.audit('update', 'reception_notify_config', null, { patient_channel: v });
+    q.audit('update', 'reception_notify_config', null, { from: old, patient_channel: v });
     return { patient_channel: v };
   });
   r.get('/api/reception/integrations', ['manager'], () => ({ bhyt_gateway: { mode: adapters.bhytGateway.mode, note: adapters.bhytGateway.note }, notifier: { mode: notifierMode(), note: notifierNote() } }));
@@ -1532,6 +1544,7 @@ function routes(r, ctx) {
   });
 
   // ---------- TD-26: báo số thứ tự sắp đến (Zalo/SMS qua adapter mock), đúng một lần cho mỗi lượt
+  const queueTries = new Map();
   function sweepQueueNotify() {
     try {
       const legal = ctx.legal.get(), ahead = legal.queue?.notify_ahead ?? 3, day = today();
@@ -1543,9 +1556,11 @@ function routes(r, ctx) {
         const it = items.find(x => x.visit_id === t.visit_id);
         if (!it || it.display_state !== 'waiting' || it.position - 1 > ahead) continue;
         const p = getPatient(it.patient_id), ch = db.get("SELECT value FROM settings WHERE key = 'reception.reminder_channel'")?.value ?? 'zalo';
-        const msg = `${clinicName()}: còn ${Math.max(0, it.position - 1)} người trước số ${it.display_no}, mời bạn có mặt tại phòng ${it.room}.`;   // không đưa lý do khám vào tin
+        const msg = `${clinicName()}: còn ${Math.max(0, it.position - 1)} người trước số ${it.display_no}. Mời bạn có mặt gần khu khám và theo dõi màn hình gọi số.`;   // không đưa lý do khám hay tên phòng (có thể lộ loại khám) vào tin
         const res = p ? notifyRem({ kind: 'queue_ahead', ref_id: t.visit_id, patient_id: p.id, channel: ch, phone: p.phone, message: msg }, { template: 'queue_near', vars: { clinic: clinicName(), no: it.display_no } }) : null;
         if (res?.defer) continue;   // cổng SMS báo quá giới hạn (429 / 409): để lần quét sau, chưa đánh dấu đã báo
+        // Lỗi tạm khi gửi app: thử lại ở lần quét sau, tối đa 3 lần cho mỗi lượt (đếm trong bộ nhớ) rồi mới ghi lỗi.
+        if (res?.transient && (queueTries.set(t.visit_id, (queueTries.get(t.visit_id) || 0) + 1).get(t.visit_id)) < 3) continue;
         db.run("INSERT OR IGNORE INTO reminders(kind, ref_id, patient_id, phone, channel, message, status, mode, sent_at, error) VALUES ('queue_ahead', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           t.visit_id, it.patient_id, p?.phone ?? null, res?.channel ?? ch, msg, res?.ok ? 'sent' : res?.fatal ? 'failed' : 'skipped', res?.mode ?? notifierMode(), res?.ok ? nowLocal() : null, res?.ok || !res ? null : String(res.error ?? res.skip).slice(0, 200));
         db.run('UPDATE reception_track SET notified_at = ? WHERE visit_id = ? AND notified_at IS NULL', nowLocal(), t.visit_id);

@@ -168,8 +168,10 @@ test('ZL: tin ra không chứa chẩn đoán, kết quả, tên thuốc, lý do 
       assert.ok(!low.includes('đau bụng'));
     }
     // nội dung trong CSDL được mã hóa
-    const raw = await s.inClinic('PKA', (svc, db) => db.get("SELECT text FROM zb_messages WHERE zalo_uid = ? AND dir = 'in' LIMIT 1", u).text);
-    assert.ok(!/hi/.test(raw) && raw.split('.').length === 3);
+    // Kiểm bằng giải mã (không tìm chữ "hi" trong bản mã base64: chuỗi ngẫu nhiên đôi khi có "hi" -> test chập chờn).
+    const enc = await s.inClinic('PKA', (svc, db, e) => { const r = db.get("SELECT text FROM zb_messages WHERE zalo_uid = ? AND dir = 'in' ORDER BY id LIMIT 1", u).text; return { raw: r, plain: e.app.ctx.crypto.decrypt(r) }; });
+    assert.equal(enc.plain, 'hi');
+    assert.ok(enc.raw !== enc.plain && enc.raw.split('.').length === 3, 'lưu bản mã, không lưu chữ rõ');
   } finally { await s.stop(); }
 });
 

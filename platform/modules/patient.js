@@ -11,6 +11,7 @@ const C = require('../../core/crypto');
 const legalFile = require('../../core/legal');
 const EL = require('./email/lib');
 const { rateLimiter } = require('../../core/app');
+const { ipBucket } = require('../../core/ipbucket');
 
 const PHONE_RE = /^0(3|5|7|8|9)\d{8}$/;                  // di động Việt Nam 10 số
 const OTP_TTL = 300, OTP_RESEND = 60, OTP_MAX_TRIES = 5;   // giây, giây, lần
@@ -89,6 +90,9 @@ function migrate(pdb) {
     code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, used_at TEXT,
     channel TEXT, ip TEXT, ref TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   CREATE INDEX IF NOT EXISTS ix_pa_otps_phone ON pa_otps(phone_hash, purpose, id);
+  -- Nhập sai mã (mỗi lần một dòng) theo (định danh đã băm, mục đích): chặn đoán mã tích lũy theo ngày / tuần. Giữ 7 ngày.
+  CREATE TABLE IF NOT EXISTS pa_otp_fails(id INTEGER PRIMARY KEY, key_hash TEXT NOT NULL, purpose TEXT NOT NULL, at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS ix_pa_otp_fails ON pa_otp_fails(key_hash, purpose, at);
   CREATE TABLE IF NOT EXISTS pa_sessions(
     token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES pa_accounts(id),
     created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen TEXT, ip TEXT, device TEXT, elevated_until TEXT);
@@ -146,20 +150,28 @@ function routes(pr, pctx) {
     } } };
   const cfg = (k, d) => pdb.get('SELECT value FROM pa_config WHERE key = ?', k)?.value ?? d;
   const otpHash = (ph, purpose, code) => PC.blindHash(`otp:${ph}:${purpose}:${code}`);
+  // Giới hạn mã (SMS): theo (mục đích, SĐT, dải IP) 3 mã / 10 phút và gửi lại sau 60 giây; theo (mục đích, SĐT) từ mọi IP 8 mã / giờ;
+  // trần 10 mã / ngày mỗi SĐT (như cũ). Mã mới KHÔNG vô hiệu mã cũ còn hạn: giữ tối đa 3 mã còn hạn mỗi (SĐT, mục đích), nên người ngoài
+  // xin mã cho SĐT của người khác không làm mất mã chủ SĐT đã nhận. Dùng đúng một mã thì các mã còn lại hết hiệu lực.
+  const MAX_LIVE = 3, FAIL_DAY = 15, FAIL_WEEK = 40;
+  const MSG_TOO_MANY_WRONG = 'Nhập sai mã quá nhiều lần. Thử lại sau hoặc đăng nhập bằng mật khẩu.';
+  const failCount = (ph, purpose, ms) => pdb.get('SELECT COUNT(*) n FROM pa_otp_fails WHERE key_hash = ? AND purpose = ? AND at > ?', ph, purpose, later(-ms)).n;
   function otpSend({ phone, purpose = 'login', ip = null, ref = null } = {}) {
     const p = normPhone(phone);
     if (!PHONE_RE.test(p)) fail(400, 'Số điện thoại di động không hợp lệ (10 số, bắt đầu bằng 03, 05, 07, 08, 09)', { field: 'phone' });
     if (!/^[a-z_]{2,20}$/.test(String(purpose))) fail(400, 'Mục đích mã không hợp lệ');
-    const ph = phoneHash(p);
-    if (pdb.get('SELECT COUNT(*) n FROM pa_otps WHERE phone_hash = ? AND created_at > ?', ph, later(-600e3)).n >= 3) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau 10 phút.');
-    if (pdb.get('SELECT COUNT(*) n FROM pa_otps WHERE phone_hash = ? AND created_at > ?', ph, later(-864e5)).n >= 10) fail(429, 'Đã gửi quá nhiều mã trong ngày. Thử lại vào ngày mai.');
-    const last = pdb.get('SELECT created_at FROM pa_otps WHERE phone_hash = ? AND purpose = ? ORDER BY id DESC LIMIT 1', ph, purpose);
+    const ph = phoneHash(p), ipb = ipBucket(ip);
+    const cnt = (w, ...a) => pdb.get(`SELECT COUNT(*) n FROM pa_otps WHERE phone_hash = ? AND ${w}`, ph, ...a).n;
+    if (cnt('purpose = ? AND ip IS ? AND created_at > ?', purpose, ipb, later(-600e3)) >= 3) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau 10 phút.');
+    if (cnt('purpose = ? AND created_at > ?', purpose, later(-3600e3)) >= 8) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau.');
+    if (cnt('created_at > ?', later(-864e5)) >= 10) fail(429, 'Đã gửi quá nhiều mã trong ngày. Thử lại vào ngày mai.');
+    const last = pdb.get('SELECT created_at FROM pa_otps WHERE phone_hash = ? AND purpose = ? AND ip IS ? ORDER BY id DESC LIMIT 1', ph, purpose, ipb);
     const wait = last ? OTP_RESEND - Math.floor((Date.now() - Date.parse(last.created_at)) / 1000) : 0;
     if (wait > 0) fail(429, `Vui lòng chờ ${wait} giây rồi gửi lại mã`, { resend_in: wait });
-    // theo IP: 20 mã mỗi giờ và 50 mã mỗi ngày (chống bơm tin tốn tiền qua API công khai; trần chung của cổng SMS chặn thêm)
-    if (ip) {
-      if (ipRl.count('otp:' + ip) >= 20 || ipDayRl.count('otp:' + ip) >= 50) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
-      ipRl.note('otp:' + ip); ipDayRl.note('otp:' + ip);
+    // theo dải IP (IPv6 gộp /64): 20 mã mỗi giờ và 50 mã mỗi ngày (chống bơm tin tốn tiền qua API công khai; trần chung của cổng SMS chặn thêm)
+    if (ipb) {
+      if (ipRl.count('otp:' + ipb) >= 20 || ipDayRl.count('otp:' + ipb) >= 50) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
+      ipRl.note('otp:' + ipb); ipDayRl.note('otp:' + ipb);
     }
     const name = cfg('otp_provider', null) || (pctx.services.sms?.live() ? 'sms' : 'mock'), prov = providers[name] || providers.mock, mock = !providers[name] || name === 'mock';
     if (mock && PROD && process.env.PATIENT_OTP_MOCK !== '1') fail(503, 'Chưa cấu hình nhà cung cấp gửi mã OTP (SMS hoặc Zalo). Liên hệ quản trị hệ thống.');
@@ -172,27 +184,36 @@ function routes(pr, pctx) {
       r = { ok: false, error: e.message };
     }
     if (!r.ok) fail(502, 'Không gửi được mã xác thực, thử lại sau');
-    pdb.run('UPDATE pa_otps SET used_at = ? WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL', 'superseded', ph, purpose);
-    pdb.run('INSERT INTO pa_otps(phone_hash, purpose, code_hash, expires_at, channel, ip, ref, created_at) VALUES (?,?,?,?,?,?,?,?)', ph, purpose, otpHash(ph, purpose, code), later(OTP_TTL * 1000), name, ip, ref, now());
+    pdb.run('INSERT INTO pa_otps(phone_hash, purpose, code_hash, expires_at, channel, ip, ref, created_at) VALUES (?,?,?,?,?,?,?,?)', ph, purpose, otpHash(ph, purpose, code), later(OTP_TTL * 1000), name, ipb, ref, now());
+    pdb.run(`UPDATE pa_otps SET used_at = 'superseded' WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL AND id NOT IN
+      (SELECT id FROM pa_otps WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL ORDER BY id DESC LIMIT ${MAX_LIVE})`, ph, purpose, ph, purpose);
     return { ok: true, channel: r.channel || name, expires_in: OTP_TTL, resend_in: OTP_RESEND, phone_masked: maskPhone(p), ...(mock && !PROD && process.env.DEV_OTP === '1' ? { dev_code: code } : {}) };
   }
-  // Kiểm tra mã. Sai thì ném lỗi 400 (còn lượt) hoặc 429 (hết lượt). Đúng thì trả true và mã hết dùng được.
+  // Kiểm tra mã. Sai thì ném lỗi 400 (còn lượt) hoặc 429 (hết lượt). Đúng thì trả true; mã đó và các mã còn lại cùng (SĐT, mục đích) hết dùng được.
+  // Nhập sai tích lũy: 15 lần / ngày và 40 lần / 7 ngày cho mỗi (SĐT, mục đích) thì 429 (đăng nhập bằng mật khẩu không bị bộ đếm này).
   function otpVerify({ phone, purpose = 'login', code } = {}) {
     const p = normPhone(phone), ph = phoneHash(p), c = String(code ?? '').trim();
-    const o = pdb.get('SELECT * FROM pa_otps WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 1', ph, purpose, now());
-    if (!o) fail(400, 'Mã đã hết hạn hoặc chưa được gửi. Bấm "Gửi lại mã".', { field: 'code', expired: true });
-    if (o.attempts >= OTP_MAX_TRIES) { pdb.run('UPDATE pa_otps SET used_at = ? WHERE id = ?', 'locked', o.id); fail(429, 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã".'); }
-    pdb.run('UPDATE pa_otps SET attempts = attempts + 1 WHERE id = ?', o.id);
-    const want = Buffer.from(o.code_hash), got = Buffer.from(/^\d{6}$/.test(c) ? otpHash(ph, purpose, c) : 'x'.repeat(want.length));
-    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
-      const left = OTP_MAX_TRIES - o.attempts - 1;
-      if (left <= 0) pdb.run('UPDATE pa_otps SET used_at = ? WHERE id = ?', 'locked', o.id);
+    if (failCount(ph, purpose, 864e5) >= FAIL_DAY || failCount(ph, purpose, 7 * 864e5) >= FAIL_WEEK) fail(429, MSG_TOO_MANY_WRONG);
+    const live = pdb.all('SELECT * FROM pa_otps WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC', ph, purpose, now());
+    if (!live.length) fail(400, 'Mã đã hết hạn hoặc chưa được gửi. Bấm "Gửi lại mã".', { field: 'code', expired: true });
+    const cand = live.filter((o) => o.attempts < OTP_MAX_TRIES);
+    if (!cand.length) { pdb.run("UPDATE pa_otps SET used_at = 'locked' WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL", ph, purpose); fail(429, 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã".'); }
+    let hit = null;   // so với mọi mã còn lượt (không dừng sớm)
+    for (const o of cand) {
+      const want = Buffer.from(o.code_hash), got = Buffer.from(/^\d{6}$/.test(c) ? otpHash(ph, purpose, c) : 'x'.repeat(want.length));
+      if (got.length === want.length && crypto.timingSafeEqual(got, want) && !hit) hit = o;
+    }
+    if (!hit) {
+      for (const o of cand) pdb.run(o.attempts + 1 >= OTP_MAX_TRIES ? "UPDATE pa_otps SET attempts = attempts + 1, used_at = 'locked' WHERE id = ?" : 'UPDATE pa_otps SET attempts = attempts + 1 WHERE id = ?', o.id);
+      pdb.run('DELETE FROM pa_otp_fails WHERE at < ?', later(-7 * 864e5));
+      pdb.run('INSERT INTO pa_otp_fails(key_hash, purpose, at) VALUES (?,?,?)', ph, purpose, now());
+      const left = Math.max(...cand.map((o) => OTP_MAX_TRIES - o.attempts - 1));
       fail(400, left > 0 ? `Mã không đúng (còn ${left} lần thử)` : 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã".', { field: 'code', tries_left: Math.max(0, left) });
     }
-    pdb.run('UPDATE pa_otps SET used_at = ? WHERE id = ?', now(), o.id);
+    pdb.run("UPDATE pa_otps SET used_at = 'superseded' WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL", ph, purpose);
+    pdb.run('UPDATE pa_otps SET used_at = ? WHERE id = ?', now(), hit.id);
     return true;
   }
-
   // ---------- Định danh (SĐT hoặc email) và mã qua SMS / email ----------
   const emailHash = (e) => PC.blindHash('pa-email:' + EL.normEmail(e));
   const maskIdent = (kind, v) => (kind === 'email' ? EL.maskEmail(v) : maskPhone(v));
@@ -233,23 +254,40 @@ function routes(pr, pctx) {
   const pwFailKey = (s) => PC.blindHash('pa-pwfail:' + s);
   const pwIpRl = rateLimiter({ windowMs: PW_WINDOW_MS });
   // Kiểm mật khẩu có đếm sai theo khóa (định danh đã chuẩn hóa hoặc 'acc:<id>'). Khóa tạm khi sai quá nhiều, kể cả khi định danh không có thật.
-  function pwCheck(key, password, stored, ip) {
-    const k = pwFailKey(key), since = later(-PW_WINDOW_MS);
-    if (ip && pwIpRl.count('pw:' + ip) >= PW_MAX_FAILS * 6) fail(429, 'Thao tác quá nhiều lần. Thử lại sau 15 phút.');
-    if (pdb.get('SELECT COUNT(*) n FROM pa_pw_fails WHERE key_hash = ? AND at > ?', k, since).n >= PW_MAX_FAILS) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút, hoặc đăng nhập bằng mã.');
-    if (pwOk(password, stored)) { pdb.run('DELETE FROM pa_pw_fails WHERE key_hash = ?', k); return true; }
+  // accKey (đăng nhập bằng mật khẩu): thêm khóa theo TÀI KHOẢN (5 lần / 15 phút, dùng chung với xác nhận lại), để SĐT và email của cùng tài khoản
+  // không có hai lượt đoán. Chỉ khóa tài khoản bị chạm (khóa theo định danh chưa) thì trả đúng kết quả "sai mật khẩu" như mọi lần sai
+  // (không kiểm mật khẩu thật, chạy kiểm giả) và đếm vào khóa theo định danh: không phát lộ hai định danh có chung tài khoản.
+  function pwCheck(key, password, stored, ip, accKey = null) {
+    const k = pwFailKey(key), ka = accKey ? pwFailKey(accKey) : null, since = later(-PW_WINDOW_MS), ipb = ipBucket(ip);
+    const n = (kh) => pdb.get('SELECT COUNT(*) n FROM pa_pw_fails WHERE key_hash = ? AND at > ?', kh, since).n;
+    if (ipb && pwIpRl.count('pw:' + ipb) >= PW_MAX_FAILS * 6) fail(429, 'Thao tác quá nhiều lần. Thử lại sau 15 phút.');
+    if (n(k) >= PW_MAX_FAILS) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút, hoặc đăng nhập bằng mã.');
+    const accFull = !!ka && n(ka) >= PW_MAX_FAILS;
+    if (pwOk(password, accFull ? null : stored)) { pdb.run('DELETE FROM pa_pw_fails WHERE key_hash = ?', k); if (ka) pdb.run('DELETE FROM pa_pw_fails WHERE key_hash = ?', ka); return true; }
     pdb.run('DELETE FROM pa_pw_fails WHERE at < ?', later(-864e5));
     pdb.run('INSERT INTO pa_pw_fails(key_hash, at) VALUES (?,?)', k, now());
-    if (ip) pwIpRl.note('pw:' + ip);
+    if (ka && !accFull) pdb.run('INSERT INTO pa_pw_fails(key_hash, at) VALUES (?,?)', ka, now());
+    if (ipb) pwIpRl.note('pw:' + ipb);
     return false;
   }
   const PW_RULE = 'Mật khẩu ít nhất 8 ký tự, có cả chữ và số';
-  function checkNewPassword(pw) {
+  // Mật khẩu phổ biến (so không phân biệt hoa thường), gồm kiểu hay dùng ở Việt Nam. Chỉ chặn khi KHỚP CẢ CHUỖI.
+  const COMMON_PW = new Set(`password1 password12 password123 passw0rd p@ssw0rd qwerty123 qwerty12 qwertyui1 qwerty1234 qwerty123456 abc12345 abc123456 abcd1234 abcd12345 abcde12345 abc@1234 admin123 admin1234 admin12345 administrator1
+    letmein123 welcome1 welcome123 iloveyou1 iloveyou123 monkey123 dragon123 football1 baseball1 master123 sunshine1 princess1 shadow123 superman1 michael123 jordan123 trustno1 whatever1 freedom1 hello123 hello1234 test1234 test12345 guest1234 user1234 login123 changeme1
+    matkhau1 matkhau12 matkhau123 matkhau1234 matkhau12345 matkhau2023 matkhau2024 matkhau2025 anhyeuem1 anhyeuem12 anhyeuem123 emyeuanh1 emyeuanh123 yeuem123 yeuem1234 yeu123456 iloveyou2 vietnam123 vietnam1234 vietnam12345 hanoi123 hanoi1234 saigon123 saigon1234 hochiminh1
+    benhnhan1 benhnhan123 phongkham1 phongkham123 bonedoc123 bonedoc1234 bacsi123 giadinh1 giadinh123 mothaiba1 123456789a 12345678a 1234567a8 123456a789 a12345678 a123456789 a1234567890 a1b2c3d4 a1b2c3d4e5 1q2w3e4r 1qaz2wsx 1qazxsw2 1q2w3e4r5t zxcvbnm123 asdfghjk1 asdf1234 asdfgh123 qazwsx123 123qweasd qwe12345 qwe123456 qweasd123 zaq12wsx
+    11111111a 00000000a 12341234a 87654321a 987654321a a1111111 a0000000 aa123456 aaa12345 abcdefg1 abcdefgh1 abcdef123 zz123456 vn123456 vn12345678 vietnam2024 vietnam2025 vietnam2026 bonedoc2026 password2026`.split(/\s+/).filter(Boolean));
+  function checkNewPassword(pw, who = {}) {
     const s = String(pw ?? '');
     if (s.length < 8 || s.length > 128 || !/\p{L}/u.test(s) || !/\d/.test(s)) fail(400, PW_RULE, { field: 'new_password' });
+    const low = s.toLowerCase();
+    if (COMMON_PW.has(low)) fail(400, 'Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.', { field: 'new_password' });
+    const digits = String(who.phone ?? '').replace(/\D/g, '');
+    for (let i = 0; i + 6 <= digits.length; i++) if (s.includes(digits.slice(i, i + 6))) fail(400, 'Mật khẩu không được chứa 6 số liền nhau của số điện thoại của bạn.', { field: 'new_password' });
+    const local = String(who.email ?? '').split('@')[0].toLowerCase();
+    if (local.length >= 4 && low.includes(local)) fail(400, 'Mật khẩu không được chứa phần đầu email của bạn.', { field: 'new_password' });
     return s;
   }
-
   // ---------- Tài khoản, hồ sơ người ----------
   const profileView = (r) => r && ({ id: r.id, account_id: r.account_id, relation: r.relation, relation_label: RELATIONS[r.relation] || r.relation, is_self: r.relation === 'self',
     full_name: dec(r.full_name_enc), dob: dec(r.dob_enc), gender: r.gender, created_at: r.created_at, deleted: !!r.deleted_at });
@@ -330,20 +368,34 @@ function routes(pr, pctx) {
     if (!r || !r.startsWith('#') || profileId == null || /[?&]profile_id=/.test(r)) return r;
     return r + (r.includes('?') ? '&' : '?') + 'profile_id=' + Number(profileId);
   };
+  // notifyAcct: thông báo của chính nền tảng (bảo mật tài khoản...), không thuộc phòng khám nào.
+  // notify (xuất cho mô-đun khác và phòng khám): BẮT BUỘC có tenant_code / tenantCode, thiếu thì trả 0, không ghi gì (ghi cảnh báo một lần):
+  // thông báo không rõ của phòng khám nào dễ rơi nhầm vào tài khoản của phòng khám khác.
+  let warnedNoTenant = false;
   function notify(n = {}) {
+    const tc = n.tenant_code ?? n.tenantCode;
+    if (!tc) {
+      if (!warnedNoTenant) { warnedNoTenant = true; console.warn('[patient] notify bỏ qua: thiếu tenant_code (thông báo không rõ phòng khám nào).'); }
+      return 0;
+    }
+    return notifyAcct({ ...n, tenant_code: tc }) || 0;
+  }
+  function notifyAcct(n = {}) {
     let acc = n.account_id;
     if (acc == null && n.profile_id != null) acc = pdb.get('SELECT account_id FROM pa_profiles WHERE id = ?', Number(n.profile_id))?.account_id;
     if (acc == null || !n.kind || !n.title) return null;
+    if (!pdb.get("SELECT 1 x FROM pa_accounts WHERE id = ? AND status = 'active'", Number(acc))) return null;   // tài khoản khóa / đã xóa không nhận thông báo
     const ref = withProfile(n.ref, n.profile_id);
     const id = pdb.run('INSERT INTO pa_notifications(account_id, profile_id, at, kind, title_enc, body_enc, tenant_code, ref) VALUES (?,?,?,?,?,?,?,?)',
       Number(acc), n.profile_id ?? null, now(), String(n.kind).slice(0, 40), PC.encrypt(String(n.title).slice(0, 200)), n.body ? PC.encrypt(String(n.body).slice(0, 2000)) : null,
       n.tenant_code ?? null, ref == null ? null : ref.slice(0, 240)).id;
     // Móc sau khi có thông báo (vd. gửi thông báo đẩy tới máy của bệnh nhân). Móc lỗi không làm hỏng việc chính.
     // Móc nhận { id, account_id, profile_id, kind, tenant_code, ref } — KHÔNG có tiêu đề/nội dung: tin đẩy hiện trên màn hình khóa phải trung tính.
-    for (const fn of notifyHooks) { try { fn({ id, account_id: Number(acc), profile_id: n.profile_id ?? null, kind: String(n.kind), tenant_code: n.tenant_code ?? null, ref }); } catch { /* bỏ qua */ } }
+    if (!NO_PUSH.has(String(n.kind))) for (const fn of notifyHooks) { try { fn({ id, account_id: Number(acc), profile_id: n.profile_id ?? null, kind: String(n.kind), tenant_code: n.tenant_code ?? null, ref }); } catch { /* bỏ qua */ } }
     return id;
   }
   const notifyHooks = [];
+  const NO_PUSH = new Set(['promo']);   // tin khuyến mãi chỉ vào hộp thư, không có thông báo đẩy
 
   // ---------- Phiên ----------
   const deviceName = (ua = '') => {
@@ -392,10 +444,29 @@ function routes(pr, pctx) {
     return { items, errors };
   }
   // Báo cho (các) tài khoản đang liên kết với một hồ sơ bệnh nhân của phòng khám. Trả số thông báo đã tạo.
-  function notifyPatient({ tenantCode, patientId, kind, title, body, ref } = {}) {
+  // patientIds: các id hồ sơ đã gộp vào patientId (phòng khám tính, modules/pa/common.js patientIds); dùng liên kết của bất kỳ id nào,
+  // mỗi hồ sơ người (và tài khoản) chỉ một dòng. Thiếu tenantCode: trả 0, không ghi gì (như notify).
+  function notifyPatient({ tenantCode, patientId, patientIds, kind, title, body, ref } = {}) {
+    if (!tenantCode) return notify({ kind, title });
+    const ids = [...new Set([patientId, ...(Array.isArray(patientIds) ? patientIds : [])].filter((x) => x != null && x !== '').map(Number).filter(Number.isFinite))];
+    const seen = new Set();
     let n = 0;
-    for (const l of links({ tenantCode, patientId })) if (notify({ profile_id: l.profile_id, tenant_code: l.tenant_code, kind, title, body, ref })) n++;
+    for (const id of ids) for (const l of links({ tenantCode, patientId: id })) {
+      if (seen.has(l.profile_id)) continue;
+      seen.add(l.profile_id);
+      if (notify({ profile_id: l.profile_id, tenant_code: l.tenant_code, kind, title, body, ref })) n++;
+    }
     return n;
+  }
+  // Thư báo thay đổi bảo mật tới email đã xác minh (khi đổi / bỏ email: email CŨ). Lỗi gửi (cổng email chưa có, quá hạn mức...) không làm hỏng việc đổi.
+  // Chỉ nhận 'change' trong danh sách cố định của mẫu; thư không chứa SĐT / email mới. SMS báo thay đổi: chưa làm (cần đăng ký mẫu với nhà mạng).
+  const vnTime = () => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(new Date());
+  function securityMail(to, change) {
+    try {
+      if (!to || !pctx.services.email) return false;
+      pctx.services.email.send({ to, template: 'security_notice', vars: { change, time: vnTime() } }, { ref: 'security' });
+      return true;
+    } catch { return false; }
   }
   // Id hồ sơ bệnh nhân (của phòng khám) đang có liên kết app — để tác vụ nền chỉ xử lý người dùng app.
   const linkedPatientIds = (tenantCode) => pdb.all("SELECT DISTINCT patient_id FROM pa_links WHERE tenant_code = ? AND status = 'active'", String(tenantCode).toUpperCase()).map(r => r.patient_id);
@@ -425,7 +496,7 @@ function routes(pr, pctx) {
     links, ownLink, linkFor, linkView, clinic, clinics, callTenant, gather, tenantName, notify, notifyPatient, linkedPatientIds, audit, meExtras, termsVersion,
   };
   // Cho module phòng khám gọi (ctx.platform.services.patients). Các mô-đun patient_* thêm nhánh của mình (links, share...).
-  pctx.services.patients = Object.assign(pctx.services.patients || {}, { otp: { send: otpSend, verify: otpVerify }, notify, notifyPatient, linkedPatientIds, accountByPhone, accountByEmail, clinic });
+  pctx.services.patients = Object.assign(pctx.services.patients || {}, { otp: { send: otpSend, verify: otpVerify }, notify, notifyPatient, notifyHooks, linkedPatientIds, accountByPhone, accountByEmail, clinic });
 
   // ---------- Route: đăng nhập ----------
   pr.get('/api/patient/terms', pr.PUBLIC, () => ({ version: termsVersion(), title: 'Điều khoản sử dụng và xử lý dữ liệu cá nhân', text: String(LG('terms_text', DEFAULT_TERMS)) }));
@@ -442,14 +513,15 @@ function routes(pr, pctx) {
     newSession(q, a.id);
     pdb.run('UPDATE pa_accounts SET last_login_at = ? WHERE id = ?', now(), a.id);
     audit(q, created ? 'signup' : 'login', { device: dev, via }, a.id);
-    if (!created && !known) notify({ account_id: a.id, kind: 'security', title: 'Đăng nhập trên thiết bị mới', body: `Tài khoản vừa đăng nhập trên ${dev}. Nếu không phải bạn, hãy vào Tài khoản > Bảo mật và đăng xuất mọi thiết bị.` });
+    if (!created && !known) notifyAcct({ account_id: a.id, kind: 'security', title: 'Đăng nhập trên thiết bị mới', body: `Tài khoản vừa đăng nhập trên ${dev}. Nếu không phải bạn, hãy vào Tài khoản > Bảo mật và đăng xuất mọi thiết bị.` });
     const self = pdb.get("SELECT id FROM pa_profiles WHERE account_id = ? AND relation = 'self' AND deleted_at IS NULL", a.id);
     return { ok: true, new_account: created, need_onboarding: !self || a.terms_version !== termsVersion(), has_password: !!a.password_hash };
   }
   pr.post('/api/patient/auth/verify', pr.PUBLIC, (q) => {
     const id = identOf(q.body);
-    if (ipRl.count('verify:' + q.ip) >= 60) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
-    ipRl.note('verify:' + q.ip);
+    const vk = 'verify:' + (ipBucket(q.ip) ?? '');
+    if (ipRl.count(vk) >= 60) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
+    ipRl.note(vk);
     codeVerify({ ...id, purpose: 'login', code: q.body.code });
     let a = accountBy(id.kind, id.value), created = false;
     if (a && a.status === 'locked') fail(403, 'Tài khoản đang bị khóa. Liên hệ hỗ trợ.');
@@ -467,7 +539,7 @@ function routes(pr, pctx) {
     const id = parseIdent(raw, true);
     const a = id ? accountBy(id.kind, id.value) : null;
     const usable = a && a.status === 'active' && a.password_hash ? a.password_hash : null;
-    const ok = pwCheck('login:' + (id ? id.kind + ':' + id.value : 'bad:' + raw.toLowerCase()), q.body.password, usable, q.ip);
+    const ok = pwCheck('login:' + (id ? id.kind + ':' + id.value : 'bad:' + raw.toLowerCase()), q.body.password, usable, q.ip, a ? 'acc:' + a.id : null);
     if (!ok) fail(400, 'Sai thông tin đăng nhập', { field: 'password' });
     return finishLogin(q, a, false, 'password');
   });
@@ -509,13 +581,14 @@ function routes(pr, pctx) {
   // Đặt / đổi mật khẩu. Đã có mật khẩu: cần old_password đúng hoặc phiên đã xác nhận lại. Chưa có: cần xác nhận lại hoặc phiên mới đăng nhập.
   pr.post('/api/patient/account/password', 'patient', (q) => {
     const a = pdb.get('SELECT password_hash FROM pa_accounts WHERE id = ?', q.patient.id), had = !!a.password_hash;
-    const pw = checkNewPassword(q.body.new_password);
+    const pw = checkNewPassword(q.body.new_password, { phone: q.patient.phone, email: q.patient.email });
     if (had && q.body.old_password !== undefined) { if (!pwCheck('acc:' + q.patient.id, q.body.old_password, a.password_hash, q.ip)) fail(400, 'Mật khẩu hiện tại không đúng', { field: 'old_password' }); }
     else needSure(q, !had);
     pdb.run('UPDATE pa_accounts SET password_hash = ?, password_set_at = ? WHERE id = ?', C.hashPassword(pw), now(), q.patient.id);
     const out = had ? otherSessionsOut(q) : 0;
     audit(q, had ? 'password_change' : 'password_set', { sessions_out: out });
-    notify({ account_id: q.patient.id, kind: 'security', title: had ? 'Đã đổi mật khẩu' : 'Đã đặt mật khẩu', body: 'Nếu không phải bạn, hãy đăng nhập bằng mã và đổi lại mật khẩu, rồi đăng xuất mọi thiết bị.' });
+    notifyAcct({ account_id: q.patient.id, kind: 'security', title: had ? 'Đã đổi mật khẩu' : 'Đã đặt mật khẩu', body: 'Nếu không phải bạn, hãy đăng nhập bằng mã và đổi lại mật khẩu, rồi đăng xuất mọi thiết bị.' });
+    securityMail(q.patient.email, had ? 'đổi mật khẩu' : 'đặt mật khẩu');
     return { ok: true, has_password: true, sessions_out: out };
   });
   pr.post('/api/patient/account/password/remove', 'patient', (q) => {
@@ -526,7 +599,8 @@ function routes(pr, pctx) {
     pdb.run('UPDATE pa_accounts SET password_hash = NULL, password_set_at = NULL WHERE id = ?', q.patient.id);
     const out = otherSessionsOut(q);
     audit(q, 'password_remove', { sessions_out: out });
-    notify({ account_id: q.patient.id, kind: 'security', title: 'Đã bỏ mật khẩu', body: 'Từ giờ bạn đăng nhập bằng mã gửi tới số điện thoại hoặc email.' });
+    notifyAcct({ account_id: q.patient.id, kind: 'security', title: 'Đã bỏ mật khẩu', body: 'Từ giờ bạn đăng nhập bằng mã gửi tới số điện thoại hoặc email.' });
+    securityMail(q.patient.email, 'bỏ mật khẩu');
     return { ok: true, has_password: false, sessions_out: out };
   });
   // Thêm / đổi SĐT hoặc email: mã gửi tới địa chỉ MỚI. Đã thuộc tài khoản khác thì 409 (lời chung, không nói của ai).
@@ -537,24 +611,33 @@ function routes(pr, pctx) {
     if (id.kind !== kind) fail(400, kind === 'email' ? 'Email không hợp lệ' : 'Số điện thoại di động không hợp lệ', { field: 'value' });
     needSure(q, !(kind === 'phone' ? q.patient.phone : q.patient.email));
     if ((kind === 'phone' ? q.patient.phone : q.patient.email) === id.value) fail(400, `Đây đang là ${KIND_LABEL[kind]} của tài khoản này`, { field: 'value' });
-    const other = accountBy(kind, id.value);
-    if (other && other.id !== q.patient.id) fail(409, `Không dùng được ${KIND_LABEL[kind]} này. Hãy dùng ${KIND_LABEL[kind]} khác.`, { field: 'value' });
     return id;
   };
+  // Lời chung: không nói định danh thuộc ai. Chỉ báo SAU KHI mã đúng (kẻ dò không có mã, nên không dò được định danh nào đã có tài khoản).
+  const contactTaken = (kind) => fail(409, `Không dùng được ${KIND_LABEL[kind]} này cho tài khoản của bạn. Nếu đây là tài khoản cũ của bạn, hãy đăng nhập bằng nó.`, { field: 'value' });
+  // Giới hạn gửi mã thêm / đổi định danh: theo tài khoản 5 mã / giờ và 10 mã / ngày; theo dải IP gộp 15 mã / giờ (lượt nào cũng tính, kể cả định danh đã có chủ).
+  const ctcRl = rateLimiter({ windowMs: 3600e3 }), ctcDayRl = rateLimiter({ windowMs: 864e5 }), ctcIpRl = rateLimiter({ windowMs: 3600e3 });
   pr.post('/api/patient/account/contact/otp', 'patient', (q) => {
-    const id = contactTarget(q);
+    const id = contactTarget(q), ak = 'ctc:' + q.patient.id, ik = 'ctc:' + (ipBucket(q.ip) ?? '');
+    if (ctcRl.count(ak) >= 5 || ctcDayRl.count(ak) >= 10 || ctcIpRl.count(ik) >= 15) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau.');
+    ctcRl.note(ak); ctcDayRl.note(ak); ctcIpRl.note(ik);
+    // định danh đã thuộc tài khoản khác đi đúng đường gửi mã như định danh trống (cùng phản hồi, cùng bộ đếm)
     return { ...codeSend({ ...id, purpose: 'contact', ip: q.ip }), kind: id.kind, id_masked: maskIdent(id.kind, id.value) };
   });
   pr.post('/api/patient/account/contact/verify', 'patient', (q) => {
     const id = contactTarget(q);
     codeVerify({ ...id, purpose: 'contact', code: q.body.code });
+    const other = accountBy(id.kind, id.value);
+    if (other && other.id !== q.patient.id) contactTaken(id.kind);
     const had = !!(id.kind === 'phone' ? q.patient.phone : q.patient.email), t = now();
     try {
       pdb.run(`UPDATE pa_accounts SET ${id.kind}_hash = ?, ${id.kind}_enc = ?, ${id.kind}_verified_at = ? WHERE id = ?`, id.kind === 'email' ? emailHash(id.value) : phoneHash(id.value), PC.encrypt(id.value), t, q.patient.id);
-    } catch (e) { if (/UNIQUE/i.test(String(e.message))) fail(409, `Không dùng được ${KIND_LABEL[id.kind]} này. Hãy dùng ${KIND_LABEL[id.kind]} khác.`, { field: 'value' }); throw e; }
+    } catch (e) { if (/UNIQUE/i.test(String(e.message))) contactTaken(id.kind); throw e; }
     const out = had ? otherSessionsOut(q) : 0;
     audit(q, had ? 'contact_change' : 'contact_add', { kind: id.kind, sessions_out: out });
-    notify({ account_id: q.patient.id, kind: 'security', title: `Đã ${had ? 'đổi' : 'thêm'} ${KIND_LABEL[id.kind]} đăng nhập`, body: 'Nếu không phải bạn, hãy đổi mật khẩu và đăng xuất mọi thiết bị.' });
+    notifyAcct({ account_id: q.patient.id, kind: 'security', title: `Đã ${had ? 'đổi' : 'thêm'} ${KIND_LABEL[id.kind]} đăng nhập`, body: 'Nếu không phải bạn, hãy đổi mật khẩu và đăng xuất mọi thiết bị.' });
+    // thư báo tới email đã xác minh: đổi email thì tới email CŨ; thêm email lần đầu thì chưa có email cũ nên tới chính email vừa xác minh
+    securityMail(id.kind === 'email' && !had ? id.value : q.patient.email, `${had ? 'đổi' : 'thêm'} ${KIND_LABEL[id.kind]}`);
     return { ok: true, kind: id.kind, id_masked: maskIdent(id.kind, id.value), sessions_out: out };
   });
   pr.post('/api/patient/account/contact/remove', 'patient', (q) => {
@@ -567,7 +650,8 @@ function routes(pr, pctx) {
     pdb.run(`UPDATE pa_accounts SET ${kind}_hash = NULL, ${kind}_enc = NULL, ${kind}_verified_at = NULL WHERE id = ?`, q.patient.id);
     const out = otherSessionsOut(q);
     audit(q, 'contact_remove', { kind, sessions_out: out });
-    notify({ account_id: q.patient.id, kind: 'security', title: `Đã bỏ ${KIND_LABEL[kind]} đăng nhập` });
+    notifyAcct({ account_id: q.patient.id, kind: 'security', title: `Đã bỏ ${KIND_LABEL[kind]} đăng nhập` });
+    securityMail(q.patient.email, `bỏ ${KIND_LABEL[kind]}`);
     return { ok: true, sessions_out: out };
   });
 
@@ -627,6 +711,37 @@ function routes(pr, pctx) {
     if (links({ profileId: p.id }).length) fail(409, 'Hồ sơ còn liên kết với phòng khám. Hủy liên kết trước.');
     pdb.run('UPDATE pa_profiles SET deleted_at = ? WHERE id = ?', now(), p.id);
     audit(q, 'profile_delete', { profile_id: p.id }); return { ok: true };
+  });
+
+  // ---------- Route: tin khuyến mãi (người bệnh tự ngừng nhận) ----------
+  // Dịch vụ phòng khám (modules/crm.js): s.crm.patientMarketing({ patientId }) -> { consent }, s.crm.patientOptout({ patientId, source }) -> { ok, cancelled }.
+  // Phòng khám không có CRM (thiếu dịch vụ) thì bỏ qua. Bật lại tin khuyến mãi chỉ làm được ở phòng khám (cần đồng ý có ghi nhận tại quầy).
+  const linkedClinics = (accountId) => { const m = new Map(); for (const l of links({ accountId })) { if (!m.has(l.tenant_code)) m.set(l.tenant_code, []); m.get(l.tenant_code).push(l); } return m; };
+  pr.get('/api/patient/marketing', 'patient', (q) => {
+    const items = [];
+    for (const [code, ls] of linkedClinics(q.patient.id)) {
+      let seen = false, consent = false;
+      try {
+        for (const l of ls) {
+          const r = callTenant(code, (s) => (s.crm?.patientMarketing ? s.crm.patientMarketing({ patientId: l.patient_id }) : null));
+          if (r) { seen = true; if (r.consent) consent = true; }
+        }
+      } catch { continue; }   // phòng khám tắt app / lỗi: không liệt kê
+      if (seen) items.push({ tenant_code: code, tenant_name: tenantName(code), consent });
+    }
+    return { items };
+  });
+  pr.post('/api/patient/marketing/optout', 'patient', (q) => {
+    const code = String(q.body.tenant_code ?? '').trim().toUpperCase();
+    const ls = linkedClinics(q.patient.id).get(code);
+    if (!code || !ls) fail(404, 'Bạn chưa liên kết với phòng khám này', { field: 'tenant_code' });
+    let profiles = 0, cancelled = 0;
+    for (const l of ls) {
+      const r = callTenant(code, (s) => (s.crm?.patientOptout ? s.crm.patientOptout({ patientId: l.patient_id, source: 'patient_app' }) : null), { write: true });
+      if (r) { profiles++; cancelled += Number(r.cancelled) || 0; }
+    }
+    audit(q, 'marketing_optout', { profiles, cancelled }, q.patient.id, code);
+    return { ok: true, tenant_code: code, profiles, cancelled };
   });
 
   // ---------- Route: hộp thư trong app ----------

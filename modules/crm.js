@@ -1,6 +1,7 @@
 // Module CRM: khách hàng/thẻ thành viên/điểm thưởng, chiến dịch nhắn tin (adapter mock), khảo sát và khiếu nại.
 // Bảng riêng: crm_*. Xem docs/modules/crm.md.
 const crypto = require('node:crypto');
+const { patientIds, resolvePatient, appAudit } = require('./pa/common');
 const ext = require('./crm/ext');
 
 const STAFF = ['manager', 'receptionist', 'cashier'];
@@ -121,6 +122,29 @@ module.exports = {
     const balance = (pid) => db.get('SELECT COALESCE(SUM(delta),0) AS b FROM crm_points_ledger WHERE patient_id = ?', pid).b;
     const addrOf = (p, channel) => (channel === 'app' ? 'app:' + p.id : channel === 'email' ? p.email : p.phone) || null;   // app: không cần SĐT, có app hay không xét lúc gửi
     const optedOut = (pid, channel) => !!db.get("SELECT 1 FROM crm_optout WHERE patient_id = ? AND channel IN ('all', ?)", pid, channel);
+
+    // Dịch vụ cho nền tảng gọi (app người bệnh, qua callTenant): đồng ý tiếp thị hiện tại và tự rút đồng ý. Xét cả hồ sơ đã gộp.
+    ctx.services.crm = {
+      // -> { consent: boolean }
+      patientMarketing: ({ patientId } = {}) => {
+        const p = resolvePatient(db, patientId);
+        return { consent: !!p && p.marketing_consent === 1 };
+      },
+      // Rút đồng ý tiếp thị (không chặn tin chăm sóc, không vào DNC). -> { ok: true, cancelled }
+      patientOptout: ({ patientId, source } = {}) => {
+        const p = resolvePatient(db, patientId);
+        if (!p) fail(404, 'Không thấy bệnh nhân');
+        const ids = patientIds(db, p.id), src = String(source || 'app').slice(0, 40), ph = ids.map(() => '?').join(',');
+        return db.tx(() => {
+          db.run(`UPDATE patients SET marketing_consent = 0, updated_at = CURRENT_TIMESTAMP WHERE id IN (${ph})`, ...ids);
+          db.run("INSERT INTO crm_consent_log(patient_id, action, channel, source, evidence, note) VALUES (?, 'withdraw', 'all', ?, ?, ?)",
+            p.id, src, 'Tự rút đồng ý trong app người bệnh', 'Rút đồng ý nhận tin tiếp thị (tin chăm sóc vẫn gửi)');
+          const cancelled = db.run(`UPDATE crm_outbox SET status = 'cancelled', error = 'người bệnh tự rút đồng ý tiếp thị trong app' WHERE patient_id IN (${ph}) AND status = 'queued' AND category = 'marketing'`, ...ids).changes;
+          appAudit(db, 'marketing_optout', 'patient', p.id, { source: src, cancelled });
+          return { ok: true, cancelled };
+        });
+      },
+    };
 
     // ================= Khách hàng =================
     // q (tùy chọn): lọc theo phạm vi khu vực phần 'patients' của người gọi.
@@ -444,14 +468,16 @@ module.exports = {
     const nextSeven = (now) => atVn(now, 7, 0, hhmm(now) >= '07:00' ? 1 : 0);
     // Kênh app: ghi vào hộp thư trong app người bệnh (thông báo đẩy luôn trung tính). 0 tài khoản = người bệnh chưa liên kết app.
     const APP_MAX = 600;
+    const appTries = new Map();   // số lần gửi app lỗi tạm theo tin (trong bộ nhớ)
     function sendApp(m) {
       const np = ctx.platform?.services?.patients?.notifyPatient;
       if (!np) return { noApp: true, error: 'người bệnh chưa dùng app' };
       const ads = m.category === 'marketing';
-      const body = String(m.body).slice(0, APP_MAX) + (ads ? ' Muốn ngừng nhận tin khuyến mãi, hãy báo phòng khám.' : '');
+      // App có nút ngừng nhận dưới tin khuyến mãi và mục Tài khoản > Tin khuyến mãi (Đợt 8, NF5).
+      const body = String(m.body).slice(0, APP_MAX) + (ads ? ' Muốn ngừng nhận tin khuyến mãi: bấm nút bên dưới hoặc vào Tài khoản > Tin khuyến mãi.' : '');
       let n = 0;
-      try { n = np({ tenantCode: ctx.tenant?.code ?? ctx.platform?.code, patientId: m.patient_id, kind: ads ? 'promo' : 'care', title: ads ? `Ưu đãi từ ${clinicName()}` : `Tin từ ${clinicName()}`, body, ref: `crm:${m.id}` }); }
-      catch (e) { return { ok: false, error: String(e.message).slice(0, 200) }; }
+      try { n = np({ tenantCode: ctx.tenant?.code ?? ctx.platform?.code, patientId: m.patient_id, patientIds: patientIds(db, m.patient_id), kind: ads ? 'promo' : 'care', title: ads ? `Ưu đãi từ ${clinicName()}` : `Tin từ ${clinicName()}`, body, ref: `crm:${m.id}` }); }
+      catch (e) { return { ok: false, retry: true, error: String(e.message).slice(0, 200) }; }   // lỗi tạm: dời 5 phút, tối đa 3 lần (xem dispatch)
       return n > 0 ? { ok: true, provider_id: `app:${m.id}` } : { noApp: true, error: 'người bệnh chưa dùng app' };
     }
     function sendOut(m, now) {
@@ -482,8 +508,10 @@ module.exports = {
       if (!fb || fb === m.channel || optedOut(m.patient_id, fb)) return;
       const p = db.get('SELECT * FROM patients WHERE id = ?', m.patient_id), addr = addrOf(p, fb);
       const tpl = fb === 'sms' ? (m.tpl ?? (m.ref_type === 'rx' ? 'recall_remind' : null)) : null;
+      // Tin tiếp thị đổi sang kênh không phải app / SMS có cổng (cổng tự thêm dòng từ chối): phải có dòng hướng dẫn từ chối.
+      const body = m.category === 'marketing' && fb !== 'app' && !(fb === 'sms' && smsGw()) && !String(m.body).includes(OPTOUT_HINT) ? m.body + OPTOUT_HINT : m.body;
       if (addr) db.run(`INSERT OR IGNORE INTO crm_outbox(campaign_id, patient_id, channel, category, to_addr, body, ref_type, ref_id, scheduled_at, dedupe_key, tpl, tpl_vars)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, m.campaign_id, m.patient_id, fb, m.category, addr, m.body, m.ref_type, m.ref_id, localIso(now), `${m.dedupe_key}:fb:${fb}`, tpl, tpl ? m.tpl_vars : null);
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, m.campaign_id, m.patient_id, fb, m.category, addr, body, m.ref_type, m.ref_id, localIso(now), `${m.dedupe_key}:fb:${fb}`, tpl, tpl ? m.tpl_vars : null);
     }
     const quietWin = () => parseQuiet(db.get("SELECT value FROM settings WHERE key = 'reception.quiet_hours'")?.value ?? '21:00-07:00');   // cùng khung yên tĩnh với nhắc lịch
     r.post('/api/crm/outbox/dispatch', ['manager'], (q) => {
@@ -508,6 +536,7 @@ module.exports = {
         }
         const tok = m.channel === 'zalo' ? X.zaloEnsure() : { ok: true };
         const res = tok.ok ? sendOut(m, now) : { ok: false, error: tok.error };
+        if (res.retry && appTries.set(m.id, (appTries.get(m.id) || 0) + 1).get(m.id) < 3) { db.run('UPDATE crm_outbox SET scheduled_at = ?, error = ? WHERE id = ?', localIso(new Date(now.getTime() + 5 * 60e3)), String(res.error).slice(0, 200), m.id); out.deferred++; continue; }
         if (res.defer) { db.run('UPDATE crm_outbox SET scheduled_at = ?, error = ? WHERE id = ?', localIso(res.defer), String(res.error).slice(0, 200), m.id); out.deferred++; continue; }   // cổng SMS: 409 ngoài giờ / 429 quá giới hạn
         if (res.noApp) { cancel(m, res.error); queueFallback(m, now); continue; }   // chưa có app: chuyển kênh dự phòng (nếu chiến dịch có) hoặc hủy, ghi rõ lý do
         if (res.ok) { db.run("UPDATE crm_outbox SET status = 'sent', sent_at = ?, provider_id = ?, cost_vnd = ?, error = NULL WHERE id = ?", localIso(now), res.provider_id, X.costOf(m.channel), m.id); out.sent++; }

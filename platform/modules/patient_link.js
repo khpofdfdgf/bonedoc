@@ -10,6 +10,7 @@
 const crypto = require('node:crypto');
 const legalFile = require('../../core/legal');
 const { rateLimiter } = require('../../core/app');
+const { ipBucket } = require('../../core/ipbucket');
 
 const LG = (k, d) => { try { const v = legalFile.get().patient_app_link?.[k]; return v === undefined || v === null ? d : v; } catch { return d; } };
 const MY_CODE_MIN = () => Number(LG('my_code_minutes', 10));            // hạn "Mã của tôi"
@@ -276,8 +277,8 @@ function routes(pr, pctx) {
     return c;
   };
   pr.post('/api/patient/links/claim/start', 'patient', (q) => {
-    if (ipRl.count('claim:' + q.ip) >= 30) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
-    ipRl.note('claim:' + q.ip);
+    if (ipRl.count('claim:' + ipBucket(q.ip)) >= 30) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
+    ipRl.note('claim:' + ipBucket(q.ip));
     const prof = P.profileFromQ(q);
     const pc = parseClaim(q.body.code);
     if (!pc) fail(400, 'Mã nhận hồ sơ gồm mã phòng khám và 12 ký tự, ví dụ PK001-ABCD2345WXYZ', { field: 'code' });

@@ -502,7 +502,7 @@ function routes(r, ctx, H) {
   // Xếp một tin khảo sát vào hàng đợi kèm liên kết một lần. Trả về { ok, reason } để báo cáo; không gửi nếu khách có khiếu nại đang xử lý (trừ khi quản lý cho phép).
   function queueSurvey(v, p, channel, { allowOpenComplaint = false } = {}) {
     if (!allowOpenComplaint && db.get("SELECT 1 FROM crm_feedback WHERE kind = 'complaint' AND patient_id = ? AND status IN ('new','processing')", p.id)) return { ok: false, reason: 'complaint_open' };
-    const addr = (channel === 'email' ? p.email : p.phone) || null;
+    const addr = (channel === 'app' ? 'app:' + p.id : channel === 'email' ? p.email : p.phone) || null;   // app: không cần SĐT (cùng addrOf của crm.js)
     if (!addr) return { ok: false, reason: 'no_contact' };
     if (db.get('SELECT 1 FROM crm_outbox WHERE dedupe_key = ?', `survey:${v.id}`)) return { ok: false, reason: 'duplicate' };
     const token = crypto.randomBytes(18).toString('hex'), form = activeForm();
@@ -513,6 +513,8 @@ function routes(r, ctx, H) {
     const code = ctx.tenant?.code ?? ctx.platform?.code;
     const link = `${origin}/khao-sat/${token}${code ? '?clinic=' + encodeURIComponent(code) : ''}`;
     const viaGate = channel === 'sms' && !!smsGw();
+    // Kênh app dùng liên kết tương đối (mở cùng gốc với app); SMS qua cổng thì phải có địa chỉ công khai (liên kết tương đối vô dụng trong tin SMS).
+    // shortcut: SMS không qua cổng (mô phỏng, không có nền tảng) vẫn nhận liên kết tương đối như cũ; siết khi có nhà cung cấp SMS thật không qua cổng.
     if (viaGate && (!origin || link.length > 120)) return { ok: false, reason: 'no_link' };
     db.run('INSERT INTO crm_survey_tokens(token_hash, visit_id, patient_id, form_id, expires_at) VALUES (?,?,?,?,?)', hashTok(token), v.id, p.id, form.id, new Date(Date.now() + SURVEY_TOKEN_DAYS * 86400e3).toISOString());
     const body = channel === 'sms' ? `${clinicName()} mời bạn đánh giá chất lượng dịch vụ tại: ${link}` : `Cảm ơn ${p.full_name} đã khám. Mời bạn đánh giá mức hài lòng (0-10): ${link}`;

@@ -13,19 +13,25 @@ const path = require('node:path');
 const { AsyncLocalStorage } = require('node:async_hooks');
 
 const als = new AsyncLocalStorage();
-let KEK;
+let KEK, KEK_SRC = null;
 function defaultKey() {
   if (KEK) return KEK;
-  if (process.env.CLINIC_KEY) KEK = Buffer.from(process.env.CLINIC_KEY, 'hex');
+  if (process.env.CLINIC_KEY) { KEK = Buffer.from(process.env.CLINIC_KEY, 'hex'); KEK_SRC = 'CLINIC_KEY'; }
   else {
     if (process.env.NODE_ENV === 'production' && !process.env.CLINIC_KEY_FILE) throw new Error('Chạy thật cần CLINIC_KEY hoặc CLINIC_KEY_FILE');
     const f = process.env.CLINIC_KEY_FILE || path.join(os.homedir(), '.clinic', 'secret.key');
-    if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, crypto.randomBytes(32).toString('hex'), { mode: 0o600 }); }
-    KEK = Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'hex');
+    if (!fs.existsSync(f)) {
+      fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+      // Báo rõ: tệp khóa bị xóa / đổi thư mục nhà thì máy tạo khóa MỚI, dữ liệu cũ không mở được (core/platform.js kiểm và dừng).
+      console.warn(`[khóa] Chưa có tệp khóa chủ nên đã tạo khóa MỚI: ${f}. Sao lưu tệp này ở nơi riêng: mất tệp là mất dữ liệu đã mã hóa.`);
+    }
+    KEK = Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'hex'); KEK_SRC = f;
   }
   if (KEK.length !== 32) throw new Error('CLINIC_KEY phải là 32 byte (64 hex)');
   return KEK;
 }
+// Nguồn khóa chủ đang dùng: 'CLINIC_KEY' hoặc đường dẫn tệp khóa (để báo lỗi, trang Cấu hình hệ thống). Không trả giá trị khóa.
+const keySource = () => { defaultKey(); return KEK_SRC; };
 // Khóa đang dùng: khóa của phòng khám trong ngữ cảnh yêu cầu hiện tại, nếu không có thì khóa chủ (chế độ một phòng khám).
 const currentKey = () => als.getStore()?.key || defaultKey();
 const runWithKey = (key, fn) => (key ? als.run({ key }, fn) : fn());
@@ -110,7 +116,7 @@ const randomToken = () => crypto.randomBytes(32).toString('base64url');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 const common = { normPhone, FIELD_PREFIX, isEncField, mask, hashPassword, verifyPassword, randomToken, sha256,
-  runWithKey, currentKey, defaultKey, wrapKey, unwrapKey, newKey, als };
+  runWithKey, currentKey, defaultKey, keySource, wrapKey, unwrapKey, newKey, als };
 // Bộ hàm gắn cố định với một khóa (dùng cho kết nối CSDL của một phòng khám).
 const forKey = (key) => {
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('Khóa phải là Buffer 32 byte');

@@ -279,6 +279,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/auth/2fa/disable` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/auth/2fa/enable` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/auth/2fa/setup` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| GET | `/api/auth/contact` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| POST | `/api/auth/contact` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/auth/login` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | POST | `/api/auth/login/otp` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | POST | `/api/auth/logout` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
@@ -1298,6 +1300,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/reception/maintenance/:id/:action` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/reception/noshow-stats` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api/reception/noshow/sweep` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/reception/notify-config` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| PUT | `/api/reception/notify-config` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/reception/patient-export` |  |  | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `reception.export_patients` |
 | POST | `/api/reception/patient-import` |  |  | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `reception.import_patients` |
 | GET | `/api/reception/patient-import/template` |  |  | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `reception.import_patients` |

@@ -17,7 +17,7 @@ node server.js
 ```
 
 - Phòng khám: http://127.0.0.1:3000 (mã phòng khám + tên đăng nhập + mật khẩu, thêm mã 2FA nếu đã bật).
-- App bệnh nhân: http://127.0.0.1:3000/app (số điện thoại + mã OTP). Khi chưa chạy thật, OTP ở chế độ mô phỏng: mã hiện ngay trên màn hình.
+- App bệnh nhân: http://127.0.0.1:3000/app (số điện thoại hoặc email + mã, hoặc mật khẩu nếu đã đặt). Khi chạy thử với `DEV_OTP=1`, mã hiện ngay trên màn hình.
 - App nhân viên trên điện thoại: http://127.0.0.1:3000/m (cùng tài khoản nhân viên; mỗi vai trò một app).
 - Cổng quản trị nền tảng: http://127.0.0.1:3000/platform (tài khoản `sysadmin`).
 - Lần đầu, mật khẩu `sysadmin` nằm trong `data/sysadmin-initial-password.txt`. Đăng nhập, đổi mật khẩu, bật 2FA, rồi xóa tệp đó.
@@ -25,7 +25,11 @@ node server.js
   - PK001: `chu_pk` (chủ), `admin_kv1..3`, `bacsi_kv1..3`, `tieptan_kv1..3`, `duocsi_kv1..3`, `thungan_kv1..3`, `giaohang_kv1..3`, `ktv_kv1`, `dieuduong_kv1`, `quanly_kv1`, `ketoan_kv1`, `nhansu_kv1`, `doitac_nhathuoc`, `doitac_vanchuyen`, `doitac_cdha` (trung tâm chẩn đoán hình ảnh: tiếp nhận), `bsdoc_cdha` (bác sĩ đọc phim của trung tâm).
   - PK002: `chu_pk2`, `bacsi_pk2`, `tieptan_pk2`.
   - Bảng giá mẫu có thêm dịch vụ CT, MRI (`CT01`, `CT02`, `MR01`, `MR02`) để thử gửi ca cho đối tác.
+  - Đăng nhập bằng email / SĐT: `chu_pk@bonedoc.vn` hoặc `0900000001` (chủ PK001), `bacsi_kv1@bonedoc.vn` hoặc `0900000002`.
+  - App người bệnh (sau `node scripts/seed-patient-demo.js` khi máy chủ đang chạy): SĐT `0912345678` (mã thử hiện trên màn hình).
 - Quên mật khẩu: `node scripts/reset-password.js <tên> --clinic PK001` (hoặc `--platform` cho sysadmin).
+- **Khóa chủ** khi chạy thử nằm ở `C:\Users\<tên>\.clinic\secret.key` (Windows) hoặc `~/.clinic/secret.key`. Đừng xóa thư mục `.clinic`:
+  mất tệp này là không mở được dữ liệu đã mã hóa. Máy chủ thấy khóa không khớp dữ liệu thì dừng và báo cách sửa (khôi phục tệp, kể cả từ Thùng rác).
 
 Máy chủ phục vụ giao diện đã dựng trong `web/dist/`. Thư mục này không có trong git: sau khi tải mã về, dựng giao diện một lần (mục dưới).
 Chưa dựng thì trang chủ báo cách dựng.
@@ -100,6 +104,18 @@ Rà soát bảo mật: `docs/wave7/REVIEW.md`.
 Một cổng email dùng chung (`platform/modules/email.js`, tài liệu `docs/modules/email.md`), viết bằng `node:net` / `node:tls`, không thư viện ngoài.
 Dùng cho mã đăng nhập, mã xác minh, mã đặt lại mật khẩu, mã xác nhận lại. Chỉ gửi theo mẫu; địa chỉ trong nhật ký đã che (`a*@x.vn`).
 Chưa cấu hình thì mô phỏng (không gửi thật). Muốn gửi thật: có tài khoản SMTP (hoặc dịch vụ gửi thư qua HTTP), tên miền gửi có SPF, DKIM, DMARC, đặt các biến `EMAIL_*` / `SMTP_*` ở mục "Biến môi trường khi chạy thật".
+
+## Đăng nhập bằng email hoặc số điện thoại, thông báo qua app (Đợt 8)
+
+| Ai | Đăng nhập bằng | Ghi chú |
+|---|---|---|
+| Người bệnh (`/app`) | Số điện thoại HOẶC email, một ô | Mã gửi qua SMS hoặc email theo cái đã nhập; mật khẩu tùy chọn (Tài khoản > Bảo mật); quên mật khẩu thì đăng nhập bằng mã rồi đặt lại |
+| Nhân viên, đối tác (`/`, `/m`) | Tên đăng nhập, email hoặc số điện thoại | Vẫn cần mã phòng khám và mật khẩu; tự sửa email / SĐT ở nút "Email, số điện thoại đăng nhập" trên thanh trên |
+
+- Thông báo cho người bệnh (nhắc lịch, xác nhận đặt lịch, tái khám, danh sách chờ, sắp đến lượt, mã nhận thuốc, tin CRM) đi qua app trước; chưa có app mới gửi SMS.
+  Cài đặt "Kênh thông báo cho người bệnh" ở trang Tái khám: `app_then_sms` (mặc định), `app_only`, `sms_only`. Mã nhận thuốc luôn có SMS dự phòng.
+- Người bệnh tự ngừng nhận tin khuyến mãi ở Tài khoản > Tin khuyến mãi; bật lại tại phòng khám.
+- Thiết kế: `docs/WAVE8_BRIEF.md`; mô-đun: `docs/modules/patient.md`, `docs/modules/email.md`; rà soát bảo mật `docs/wave8/REVIEW.md`.
 
 ## Giao diện React (`web/`)
 

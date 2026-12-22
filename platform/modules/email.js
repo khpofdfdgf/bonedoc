@@ -13,6 +13,7 @@ const crypto = require('node:crypto');
 const L = require('./email/lib');
 const { smtpSend } = require('./email/smtp');
 const { rateLimiter, PROD } = require('../../core/app');
+const { ipBucket } = require('../../core/ipbucket');
 
 const OTP_TTL = 300, OTP_RESEND = 60, OTP_MAX_TRIES = 5;
 const QUEUE_MAX_AGE = 15 * 60e3, LOG_KEEP_DAYS = 400;
@@ -29,7 +30,13 @@ function migrate(pdb) {
     id INTEGER PRIMARY KEY, addr_hash TEXT NOT NULL, purpose TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, used_at TEXT, ip_hash TEXT, created_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS email_otp_addr ON email_otp(addr_hash, purpose, created_at);
+  -- Nhập sai mã (mỗi lần một dòng), để chặn đoán mã tích lũy theo ngày / tuần cho từng (địa chỉ, mục đích). Giữ 7 ngày.
+  CREATE TABLE IF NOT EXISTS email_otp_fails(id INTEGER PRIMARY KEY, addr_hash TEXT NOT NULL, purpose TEXT NOT NULL, at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS email_otp_fails_addr ON email_otp_fails(addr_hash, purpose, at);
   `);
+  // ck_hash: khóa ĐẾM giới hạn (bỏ +tag, gộp dấu chấm gmail); addr_hash vẫn là địa chỉ nguyên để so mã.
+  if (!pdb.all('PRAGMA table_info(email_otp)').some((c) => c.name === 'ck_hash')) pdb.exec('ALTER TABLE email_otp ADD COLUMN ck_hash TEXT');
+  pdb.exec('CREATE INDEX IF NOT EXISTS email_otp_ck ON email_otp(ck_hash, purpose, created_at)');
 }
 
 function routes(pr, pctx) {
@@ -37,10 +44,15 @@ function routes(pr, pctx) {
   const iso = (ms = Date.now()) => new Date(ms).toISOString();
   const ago = (ms) => iso(Date.now() - ms);
   const count = (where, ...a) => pdb.get(`SELECT COUNT(*) n FROM email_log WHERE ${where}`, ...a).n;
-  const addrHash = (e) => PC.blindHash('email:' + L.normEmail(e));
+  const addrHash = (e) => PC.blindHash('email:' + L.normEmail(e));                       // địa chỉ nguyên (so mã)
+  const limHash = (e) => PC.blindHash('email-lim:' + L.limitKey(e));                     // khóa đếm giới hạn: bỏ +tag, gộp dấu chấm gmail
   const retryDelays = () => { const v = String(process.env.EMAIL_RETRY_MS || '5000,30000').split(',').map(Number).filter((n) => Number.isFinite(n) && n >= 0); return v.length ? v : [5000, 30000]; };
   const scrub = (e) => (e ? String(e).replace(/[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+/g, '***@***').replace(/\d{7,}/g, '***').slice(0, 300) : null);
   const devOtp = () => !PROD && process.env.DEV_OTP === '1';
+  // Cảnh báo một lần mỗi ngày khi mã email trong ngày đạt 80% hạn mức (như cổng SMS)
+  let warnedDay = '';
+  const nearLimit = (cfg) => count("kind = 'otp' AND created_at >= ?", ago(864e5)) >= Math.ceil(cfg.otp_daily_max * 0.8);
+  const warnNear = (cfg) => { const d = iso().slice(0, 10); if (warnedDay !== d && nearLimit(cfg)) { warnedDay = d; log('[email] CẢNH BÁO: mã đăng nhập email trong ngày đã đạt 80% hạn mức (EMAIL_OTP_DAILY_MAX=' + cfg.otp_daily_max + ').'); } };
 
   function limits(cfg, { ah, tenant, kind }) {
     if (count('addr_hash = ? AND created_at >= ?', ah, ago(600e3)) >= cfg.addr_10min_max) fail(429, 'Đã gửi quá nhiều thư tới địa chỉ này. Thử lại sau 10 phút.');
@@ -104,8 +116,9 @@ function routes(pr, pctx) {
     if (!L.isEmail(to)) fail(400, 'Địa chỉ email không hợp lệ', { field: 'email' });
     if (!m.template) fail(400, 'Thư chỉ gửi theo mẫu (template)');
     let r; try { r = L.render(m.template, m.vars || {}); } catch (e) { fail(400, e.message); }
-    const tenant = opts.tenant ? String(opts.tenant).toUpperCase().slice(0, 12) : null, ah = addrHash(to);
+    const tenant = opts.tenant ? String(opts.tenant).toUpperCase().slice(0, 12) : null, ah = limHash(to);
     limits(cfg, { ah, tenant, kind: r.kind });
+    if (r.kind === 'otp') warnNear(cfg);
     const provider = cfg.live ? cfg.provider : 'mock', t = iso();
     const id = pdb.run(`INSERT INTO email_log(created_at, tenant_code, kind, template, ref, addr_hash, addr_mask, provider, status, payload_enc) VALUES (?,?,?,?,?,?,?,?,?,?)`,
       t, tenant, r.kind, m.template, opts.ref ? String(opts.ref).slice(0, 60) : null, ah, L.maskEmail(to), provider, provider === 'mock' ? 'mock' : 'queued',
@@ -116,53 +129,72 @@ function routes(pr, pctx) {
   }
 
   // ---------- Mã OTP qua email ----------
+  // Giới hạn tính theo khóa ĐẾM (limHash: bỏ +tag, gộp dấu chấm gmail) và mục đích, không gộp mọi mục đích:
+  //   3 mã / 10 phút cho mỗi (mục đích, hộp thư, dải IP) và 8 mã / giờ cho mỗi (mục đích, hộp thư) từ mọi IP; trần 10 mã / ngày mỗi hộp thư.
+  // Người ngoài xin mã cho hộp thư của người khác không chiếm hết lượt của chủ hộp thư (khác dải IP) và không làm mất mã chủ hộp thư đã nhận:
+  // mã mới KHÔNG vô hiệu mã cũ còn hạn (giữ tối đa 3 mã còn hạn); dùng đúng một mã thì các mã còn lại cùng (địa chỉ, mục đích) hết hiệu lực.
   const ipRl = rateLimiter({ windowMs: 600e3 }), ipDayRl = rateLimiter({ windowMs: 864e5 });
   const otpHash = (ah, purpose, code) => PC.blindHash(`email-otp:${ah}:${purpose}:${code}`);
+  const MAX_LIVE = 3, FAIL_DAY = 15, FAIL_WEEK = 40;
+  const failCount = (ah, purpose, ms) => pdb.get('SELECT COUNT(*) n FROM email_otp_fails WHERE addr_hash = ? AND purpose = ? AND at > ?', ah, purpose, ago(ms)).n;
   function otpSend({ email, purpose, ip = null, tenant = null, template = 'otp_login' } = {}) {
     const e = L.normEmail(email);
     if (!L.isEmail(e)) fail(400, 'Địa chỉ email không hợp lệ', { field: 'email' });
     if (!/^[a-z_]{2,20}$/.test(String(purpose))) fail(400, 'Mục đích mã không hợp lệ');
     if (!Object.prototype.hasOwnProperty.call(L.TEMPLATES, template) || L.TEMPLATES[template].kind !== 'otp') fail(400, 'Mẫu thư mã không hợp lệ');
-    const ah = addrHash(e), c = (w, ...a) => pdb.get(`SELECT COUNT(*) n FROM email_otp WHERE ${w}`, ...a).n;
-    if (c('addr_hash = ? AND created_at > ?', ah, ago(600e3)) >= 3) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau 10 phút.');
-    if (c('addr_hash = ? AND created_at > ?', ah, ago(864e5)) >= 10) fail(429, 'Đã gửi quá nhiều mã trong ngày. Thử lại vào ngày mai.');
-    const last = pdb.get('SELECT created_at FROM email_otp WHERE addr_hash = ? AND purpose = ? ORDER BY id DESC LIMIT 1', ah, purpose);
+    const ah = addrHash(e), ck = limHash(e), ipb = ipBucket(ip), iph = ipb ? PC.blindHash('ip:' + ipb) : null;
+    const c = (w, ...a) => pdb.get(`SELECT COUNT(*) n FROM email_otp WHERE ${w}`, ...a).n;
+    if (c('ck_hash = ? AND purpose = ? AND ip_hash IS ? AND created_at > ?', ck, purpose, iph, ago(600e3)) >= 3) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau 10 phút.');
+    if (c('ck_hash = ? AND purpose = ? AND created_at > ?', ck, purpose, ago(3600e3)) >= 8) fail(429, 'Đã gửi quá nhiều mã. Thử lại sau.');
+    if (c('ck_hash = ? AND created_at > ?', ck, ago(864e5)) >= 10) fail(429, 'Đã gửi quá nhiều mã trong ngày. Thử lại vào ngày mai.');
+    const last = pdb.get('SELECT created_at FROM email_otp WHERE ck_hash = ? AND purpose = ? AND ip_hash IS ? ORDER BY id DESC LIMIT 1', ck, purpose, iph);
     const wait = last ? OTP_RESEND - Math.floor((Date.now() - Date.parse(last.created_at)) / 1000) : 0;
     if (wait > 0) fail(429, `Vui lòng chờ ${wait} giây rồi gửi lại mã`, { resend_in: wait });
-    if (ip) {
-      if (ipRl.count('otp:' + ip) >= 20 || ipDayRl.count('otp:' + ip) >= 50) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
-      ipRl.note('otp:' + ip); ipDayRl.note('otp:' + ip);
+    if (ipb) {
+      if (ipRl.count('otp:' + ipb) >= 20 || ipDayRl.count('otp:' + ipb) >= 50) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
+      ipRl.note('otp:' + ipb); ipDayRl.note('otp:' + ipb);
     }
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
     const r = send({ to: e, template, vars: { code, minutes: OTP_TTL / 60 } }, { tenant, ref: 'otp:' + purpose });
-    pdb.run("UPDATE email_otp SET used_at = 'superseded' WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL", ah, purpose);
-    pdb.run('INSERT INTO email_otp(addr_hash, purpose, code_hash, expires_at, ip_hash, created_at) VALUES (?,?,?,?,?,?)',
-      ah, purpose, otpHash(ah, purpose, code), iso(Date.now() + OTP_TTL * 1000), ip ? PC.blindHash('ip:' + ip) : null, iso());
+    pdb.run('INSERT INTO email_otp(addr_hash, ck_hash, purpose, code_hash, expires_at, ip_hash, created_at) VALUES (?,?,?,?,?,?,?)',
+      ah, ck, purpose, otpHash(ah, purpose, code), iso(Date.now() + OTP_TTL * 1000), iph, iso());
+    // giữ tối đa MAX_LIVE mã còn hạn: mã cũ nhất bị thay
+    pdb.run(`UPDATE email_otp SET used_at = 'superseded' WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL AND id NOT IN
+      (SELECT id FROM email_otp WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL ORDER BY id DESC LIMIT ${MAX_LIVE})`, ah, purpose, ah, purpose);
     return { ok: true, channel: 'email', expires_in: OTP_TTL, resend_in: OTP_RESEND, email_masked: L.maskEmail(e), ...(r.mock && devOtp() ? { dev_code: code } : {}) };
   }
   function otpVerify({ email, purpose, code } = {}) {
-    const ah = addrHash(email), cd = String(code ?? '').trim();
-    const o = pdb.get('SELECT * FROM email_otp WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 1', ah, String(purpose), iso());
-    if (!o) fail(400, 'Mã đã hết hạn hoặc chưa được gửi. Bấm "Gửi lại mã".', { field: 'code', expired: true });
-    if (o.attempts >= OTP_MAX_TRIES) { pdb.run("UPDATE email_otp SET used_at = 'locked' WHERE id = ?", o.id); fail(429, 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã".'); }
-    pdb.run('UPDATE email_otp SET attempts = attempts + 1 WHERE id = ?', o.id);
-    const want = Buffer.from(o.code_hash), got = Buffer.from(/^\d{6}$/.test(cd) ? otpHash(ah, String(purpose), cd) : 'x'.repeat(want.length));
-    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
-      const left = OTP_MAX_TRIES - o.attempts - 1;
-      if (left <= 0) pdb.run("UPDATE email_otp SET used_at = 'locked' WHERE id = ?", o.id);
+    const ah = addrHash(email), cd = String(code ?? '').trim(), pu = String(purpose);
+    // đoán mã tích lũy: 15 lần sai / ngày và 40 lần sai / 7 ngày cho mỗi (địa chỉ, mục đích); đăng nhập bằng mật khẩu không bị bộ đếm này
+    if (failCount(ah, pu, 864e5) >= FAIL_DAY || failCount(ah, pu, 7 * 864e5) >= FAIL_WEEK) fail(429, 'Nhập sai mã quá nhiều lần. Thử lại sau hoặc đăng nhập bằng mật khẩu.');
+    const live = pdb.all('SELECT * FROM email_otp WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC', ah, pu, iso());
+    if (!live.length) fail(400, 'Mã đã hết hạn hoặc chưa được gửi. Bấm "Gửi lại mã".', { field: 'code', expired: true });
+    const cand = live.filter((o) => o.attempts < OTP_MAX_TRIES);
+    if (!cand.length) { pdb.run("UPDATE email_otp SET used_at = 'locked' WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL", ah, pu); fail(429, 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã".'); }
+    let hit = null;   // so với mọi mã còn lượt (không dừng sớm)
+    for (const o of cand) {
+      const want = Buffer.from(o.code_hash), got = Buffer.from(/^\d{6}$/.test(cd) ? otpHash(ah, pu, cd) : 'x'.repeat(want.length));
+      if (got.length === want.length && crypto.timingSafeEqual(got, want) && !hit) hit = o;
+    }
+    if (!hit) {
+      for (const o of cand) pdb.run(o.attempts + 1 >= OTP_MAX_TRIES ? "UPDATE email_otp SET attempts = attempts + 1, used_at = 'locked' WHERE id = ?" : 'UPDATE email_otp SET attempts = attempts + 1 WHERE id = ?', o.id);
+      pdb.run('DELETE FROM email_otp_fails WHERE at < ?', ago(7 * 864e5));
+      pdb.run('INSERT INTO email_otp_fails(addr_hash, purpose, at) VALUES (?,?,?)', ah, pu, iso());
+      const left = Math.max(...cand.map((o) => OTP_MAX_TRIES - o.attempts - 1));
       fail(400, left > 0 ? `Mã không đúng (còn ${left} lần thử)` : 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã".', { field: 'code', tries_left: Math.max(0, left) });
     }
-    pdb.run('UPDATE email_otp SET used_at = ? WHERE id = ?', iso(), o.id);
+    pdb.run("UPDATE email_otp SET used_at = 'superseded' WHERE addr_hash = ? AND purpose = ? AND used_at IS NULL", ah, pu);
+    pdb.run('UPDATE email_otp SET used_at = ? WHERE id = ?', iso(), hit.id);
     return true;
   }
-
   function status() {
     const cfg = L.config();
     return {
       provider: cfg.provider, label: L.PROVIDERS[cfg.provider].label, live: cfg.live, missing: cfg.missing, unknown_provider: cfg.unknown,
-      from: cfg.from || null, from_name: cfg.from_name, prod: PROD, blocked: !cfg.live && PROD && !cfg.mock_ok,
+      from: cfg.from || null, from_name: cfg.from_name, prod: PROD, mock_ok: cfg.mock_ok, blocked: !cfg.live && PROD && !cfg.mock_ok,
       smtp: cfg.provider === 'smtp' ? { host: cfg.smtp.host, port: cfg.smtp.port, secure: cfg.smtp.secure, auth: !!cfg.smtp.user } : null,
       limits: { daily_max: cfg.daily_max, otp_daily_max: cfg.otp_daily_max, tenant_daily_max: cfg.tenant_daily_max, addr_10min_max: cfg.addr_10min_max, addr_day_max: cfg.addr_day_max },
+      otp_today: count("kind = 'otp' AND created_at >= ?", ago(864e5)), otp_daily_max: cfg.otp_daily_max, near_limit: nearLimit(cfg),
       last_24h: { otp: count("kind = 'otp' AND created_at >= ?", ago(864e5)), other: count("kind <> 'otp' AND created_at >= ?", ago(864e5)) },
       providers: Object.entries(L.PROVIDERS).map(([k, p]) => ({ key: k, label: p.label, env: p.env })),
       templates: Object.entries(L.TEMPLATES).map(([key, t]) => ({ key, kind: t.kind, label: t.label, subject: t.subject, text: t.text })),
@@ -170,6 +202,9 @@ function routes(pr, pctx) {
   }
   if (L.config().live && !PROD) log('[email] CẢNH BÁO: đang gửi email thật nhưng máy chủ chưa chạy chế độ thật (đặt NODE_ENV=production và chạy sau HTTPS).');
 
+  // AU14: hai cấu hình dễ nhầm khi triển khai thật (chỉ cảnh báo, không đổi hành vi)
+  if (process.env.DEV_OTP === '1' && L.config().live) log('[email] CẢNH BÁO: DEV_OTP=1 đang bật cùng cổng email thật. Mã thử chỉ trả khi gửi mô phỏng, nhưng hãy bỏ DEV_OTP khi chạy thật.');
+  if (PROD && L.config().mock_ok && !L.config().live) log('[email] CẢNH BÁO: EMAIL_MOCK_OK=1 trong khi chạy thật: thư KHÔNG được gửi (mô phỏng), người dùng sẽ không nhận được mã. Chỉ dùng khi thử.');
   pctx.services.email = { status, live: () => L.config().live, send, drain, otp: { send: otpSend, verify: otpVerify }, mockOutbox: () => (PROD ? [] : outbox.slice()), templates: L.TEMPLATES };
 
   // ---------- Admin hệ thống ----------
@@ -202,6 +237,7 @@ function routes(pr, pctx) {
     try {
       pdb.run('DELETE FROM email_log WHERE created_at < ?', ago(LOG_KEEP_DAYS * 864e5));
       pdb.run('DELETE FROM email_otp WHERE created_at < ?', ago(864e5));
+      pdb.run('DELETE FROM email_otp_fails WHERE at < ?', ago(7 * 864e5));
       pdb.run("UPDATE email_log SET status = 'expired', error = 'Quá hạn chờ gửi', payload_enc = NULL WHERE status = 'queued' AND created_at < ?", ago(QUEUE_MAX_AGE));
     } catch { /* CSDL đã đóng */ }
   };

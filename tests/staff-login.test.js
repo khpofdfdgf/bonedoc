@@ -109,7 +109,8 @@ test('ST: 2FA vẫn bắt khi đăng nhập bằng email; khóa sau nhiều lầ
     // sai 5 lần, đổi qua lại tên / email / SĐT: vẫn bị khóa chung, kể cả khi nhập đúng mật khẩu
     const c2 = t.client();
     for (const id of [a.username, 'otp@x.vn', '0966666666', '+84966666666', a.username]) assert.equal((await c2.post('/api/auth/login', { username: id, password: 'sai-mat-khau-1' })).status, 401);
-    for (const id of [a.username, 'otp@x.vn', '0966666666']) assert.equal((await c2.post('/api/auth/login', { username: id, password: PW })).status, 429, id);
+    // AU4: khóa theo TÀI KHOẢN trả đúng 401 như sai mật khẩu (kể cả mật khẩu đúng), không phải 429 riêng; định danh lạ cũng 401, hai bên không phân biệt được
+    for (const id of [a.username, 'otp@x.vn', '0966666666', 'khong.co@x.vn', '0999999999']) assert.equal((await c2.post('/api/auth/login', { username: id, password: PW })).status, 401, id);
   } finally { await t.stop(); }
 });
 
@@ -140,4 +141,63 @@ test('ST: đối tác đăng nhập bằng email / SĐT; tự sửa email / SĐT
     assert.ok(s.id !== p.id);
     const au = JSON.stringify(t.db.all('SELECT detail FROM audit_log'));
     assert.ok(!au.includes('moi@x.vn') && !au.includes('0977000111'));  } finally { await t.stop(); }
+});
+
+test('ST (AU4): khóa theo tài khoản không phát lộ định danh cùng tài khoản; hết lượt theo chuỗi nhập thì 429 như định danh lạ', async () => {
+  const t = await start();
+  try {
+    const a = await mk(t, { email: 'au4@x.vn', phone: '0944444444' });
+    const c = t.client();
+    for (let i = 0; i < 5; i++) assert.equal((await c.post('/api/auth/login', { username: a.username, password: 'sai-mat-khau-1' })).status, 401);
+    // cùng tài khoản (email, SĐT) và định danh lạ: cùng mã trạng thái và cùng lời lỗi
+    const same = [], other = [];
+    for (const id of ['au4@x.vn', '0944444444']) same.push(await c.post('/api/auth/login', { username: id, password: 'sai-mat-khau-1' }));
+    for (const id of ['la1@x.vn', '0977000111']) other.push(await c.post('/api/auth/login', { username: id, password: 'sai-mat-khau-1' }));
+    assert.deepEqual([...same, ...other].map((r) => r.status), [401, 401, 401, 401]);
+    assert.equal(new Set([...same, ...other].map((r) => r.data.error)).size, 1);
+    // mật khẩu đúng vẫn bị từ chối khi khóa tài khoản (401), và lần lặp lại cùng chuỗi nhập đếm vào khóa theo chuỗi: sau 5 lần là 429 cho mọi chuỗi
+    assert.equal((await c.post('/api/auth/login', { username: 'au4@x.vn', password: PW })).status, 401);
+    for (let i = 0; i < 4; i++) await c.post('/api/auth/login', { username: 'au4@x.vn', password: 'sai-mat-khau-1' });
+    assert.equal((await c.post('/api/auth/login', { username: 'au4@x.vn', password: 'sai-mat-khau-1' })).status, 429);
+    for (let i = 0; i < 5; i++) await c.post('/api/auth/login', { username: 'la1@x.vn', password: 'sai-mat-khau-1' });
+    assert.equal((await c.post('/api/auth/login', { username: 'la1@x.vn', password: 'sai-mat-khau-1' })).status, 429);
+  } finally { await t.stop(); }
+});
+
+test('ST (AU5): tên đăng nhập toàn số được thử trước SĐT; SĐT trùng tên đăng nhập của người khác 409; tạo tên toàn số trùng SĐT 409', async () => {
+  const t = await start();
+  try {
+    const a = await mk(t, { username: '0913800444' });
+    const b = await mk(t);
+    const dup = await t.admin.put('/api/users/' + b.id, { phone: '0913800444' });
+    assert.equal(dup.status, 409, JSON.stringify(dup.data)); assert.match(dup.data.error, /Số điện thoại này đã dùng cho tài khoản khác/);
+    // dữ liệu cũ đã trùng (ghi thẳng): chuỗi toàn số trỏ về tên đăng nhập trước
+    t.db.run('UPDATE users SET phone_enc = ? WHERE id = ?', '0913800444', b.id);
+    const r = await login(t, '0913800444');
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const me = await (async () => { const c = t.client(); await c.post('/api/auth/login', { username: '0913800444', password: PW }); return (await c.get('/api/me')).data.user.id; })();
+    assert.equal(me, a.id);
+    // tạo tên đăng nhập toàn số trùng SĐT của tài khoản khác
+    const x = await mk(t, { phone: '0911222333' });
+    const bad = await t.admin.post('/api/users', { username: '0911222333', full_name: 'Trùng', password: PW, roles: ['nurse'] });
+    assert.equal(bad.status, 409, JSON.stringify(bad.data)); assert.match(bad.data.error, /Tên đăng nhập trùng số điện thoại của tài khoản khác/);
+    assert.ok(x.id);
+  } finally { await t.stop(); }
+});
+
+test('ST (AU6): tự đổi email / SĐT của mình qua PUT /api/users/:id bị 403; giá trị không đổi thì lưu bình thường', async () => {
+  const t = await start();
+  try {
+    const me = (await t.admin.get('/api/me')).data.user;
+    const cur = (await t.admin.get('/api/auth/contact')).data;
+    const same = await t.admin.put('/api/users/' + me.id, { full_name: me.full_name, email: cur.email || '', phone: cur.phone || '' });
+    assert.equal(same.status, 200, JSON.stringify(same.data));
+    const e = await t.admin.put('/api/users/' + me.id, { email: 'moi@x.vn' });
+    assert.equal(e.status, 403); assert.match(e.data.error, /Email, số điện thoại đăng nhập/);
+    const p = await t.admin.put('/api/users/' + me.id, { phone: '0912000111' });
+    assert.equal(p.status, 403);
+    // người khác vẫn sửa được
+    const o = await mk(t);
+    assert.equal((await t.admin.put('/api/users/' + o.id, { email: 'khac@x.vn' })).status, 200);
+  } finally { await t.stop(); }
 });

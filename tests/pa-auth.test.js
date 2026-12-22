@@ -205,10 +205,13 @@ test('PA-auth: thêm email cho tài khoản SĐT (mã tới email mới), trùng
     assert.equal((await c.post('/api/patient/account/contact/otp', { kind: 'x', value: mail })).status, 400);
     assert.equal((await c.post('/api/patient/account/contact/otp', { kind: 'email', value: 'abc' })).status, 400);
     assert.equal((await c.post('/api/patient/account/contact/otp', { kind: 'phone', value: mail })).status, 400);
-    // email đã thuộc tài khoản khác: 409 lời chung, không gửi thư
+    // email đã thuộc tài khoản khác: bước gửi mã đi đúng đường như địa chỉ trống (200, cùng dạng phản hồi); 409 lời chung chỉ ở bước verify sau khi mã đúng (AU1)
     const taken = await c.post('/api/patient/account/contact/otp', { kind: 'email', value: other.email });
-    assert.equal(taken.status, 409); assert.ok(!/tài khoản|đã (được )?(dùng|đăng ký)/i.test(taken.data.error), taken.data.error);
-    assert.equal(s.emailSvc().mockOutbox().filter((m) => m.to === other.email).length, 1, 'chỉ thư đăng nhập lúc đăng ký');
+    assert.equal(taken.status, 200, JSON.stringify(taken.data));
+    const freeMail = await c.post('/api/patient/account/contact/otp', { kind: 'email', value: newMail() });
+    assert.deepEqual(Object.keys(taken.data).sort(), Object.keys(freeMail.data).sort(), 'cùng dạng phản hồi');
+    const t409 = await c.post('/api/patient/account/contact/verify', { kind: 'email', value: other.email, code: taken.data.dev_code });
+    assert.equal(t409.status, 409); assert.ok(!/đã (được )?(dùng|đăng ký)|của (người|tài khoản) khác/i.test(t409.data.error), t409.data.error); assert.match(t409.data.error, /Nếu đây là tài khoản cũ của bạn, hãy đăng nhập bằng nó/);
     const before = s.emailSvc().mockOutbox().length;
     const co = await c.post('/api/patient/account/contact/otp', { kind: 'email', value: mail });
     assert.equal(co.status, 200); assert.equal(co.data.channel, 'email');
@@ -240,7 +243,8 @@ test('PA-auth: thêm email cho tài khoản SĐT (mã tới email mới), trùng
     assert.equal((await c.post('/api/patient/account/contact/otp', { kind: 'email', value: mail2 })).status, 400);
     assert.equal((await other.post('/api/patient/account/contact/otp', { kind: 'email', value: mail })).status, 403, 'tài khoản kia cũng phải xác nhận lại');
     // thêm SĐT cho tài khoản email: trùng SĐT tài khoản khác -> 409
-    assert.equal((await other.post('/api/patient/account/contact/otp', { kind: 'phone', value: phone })).status, 409);
+    const ph409 = await other.post('/api/patient/account/contact/otp', { kind: 'phone', value: phone });
+    assert.equal(ph409.status, 200); assert.equal((await other.post('/api/patient/account/contact/verify', { kind: 'phone', value: phone, code: ph409.data.dev_code })).status, 409);
     // bỏ: không bỏ định danh cuối cùng
     assert.equal((await other.post('/api/patient/account/contact/remove', { kind: 'email' })).status, 403);
     await other.elevate();

@@ -174,7 +174,7 @@ const codeOf = (id) => /^Ma nhan thuoc (\d{6}) /.exec(s.inClinic(TC, (sv, db, e)
 test('app-notify: mã nhận hàng gửi trong app cho đơn của người đã liên kết; không có app thì SMS; dùng mã để giao được', async () => {
   const { bn, pid } = await appPatient('Có App 6', '0911000009');
   const noApp = newPatient('Không App 6', '0911000010');
-  const d1 = mkDelivery(pid, 'GHN1', '0912000001'), d2 = mkDelivery(noApp, 'GHN2', '0912000002');
+  const d1 = mkDelivery(pid, 'GHN1', null), d2 = mkDelivery(noApp, 'GHN2', '0912000002');
   for (const id of [d1, d2]) assert.equal((await disp.post(`/api/delivery/${id}/assign`, { user_id: shipperId() })).status, 200);
   const n0 = (await inbox(bn)).length;
   const pk = await ship.post(`/api/delivery/${d1}/pickup`, {});
@@ -304,4 +304,158 @@ test('app-notify: khuyến mãi qua app cần đồng ý tiếp thị + chưa t�
   await crmDispatch();
   assert.equal(outRow(late).status, 'cancelled'); assert.match(outRow(late).error, /không còn đồng ý/);
   assert.equal((await inbox(no.bn)).length, n1);
+});
+
+// ================= Đợt 8 FX-NOTIFY (NF2-NF11) =================
+const svc = (name) => s.inClinic(TC, (sv, db, e) => e.app.ctx.services[name]);
+const platPatients = () => s.inClinic(TC, (sv, db, e) => e.app.ctx.platform.services.patients);
+let sharedP;   // một tài khoản app dùng chung cho nhiều test NF (giới hạn OTP theo IP: 20 lần)
+const shared = async () => (sharedP ??= await appPatient('NF chung', '0911100001'));
+const supportsMerged = () => /patientIds/.test(String(platPatients().notifyPatient));   // phát hiện tính năng: FX-AUTH làm notifyPatient nhận patientIds
+const sixDigit = (id) => s.inClinic(TC, (sv, db, e) => e.app.ctx.services.delivery.mockOutbox().filter((x) => x.delivery_id === id && /\d{6}/.test(x.text)).length);
+
+test('NF2: cổng SMS chạy thật (live) thì hộp tin thử không giữ mã nhận thuốc, kể cả khi không production và đi qua app', async () => {
+  const { pid } = await shared();
+  const d = mkDelivery(pid, 'NF2A', '0912100001');
+  assert.equal((await disp.post(`/api/delivery/${d}/assign`, { user_id: shipperId() })).status, 200);
+  const live = s.sms.live; s.sms.live = () => true;
+  try {
+    assert.equal((await ship.post(`/api/delivery/${d}/pickup`, {})).status, 200);
+    assert.equal(sixDigit(d), 0, 'không có mã 6 số trong hộp tin thử');
+    assert.equal((await mgr.get('/api/delivery/mock-outbox')).status, 404);
+  } finally { s.sms.live = live; }
+});
+
+test('NF3: hồ sơ app liên kết đã gộp vào hồ sơ khác: nhắc cho hồ sơ chính vẫn vào app (app_then_sms và app_only), mã nhận thuốc đi qua app', async (t) => {
+  if (!supportsMerged()) return t.skip('notifyPatient chưa nhận patientIds (chờ FX-AUTH)');
+  const { bn, pid: A } = await appPatient('NF3 phụ', '0911100002');
+  const B = newPatient('NF3 chính', '0911100003');
+  tdb((db) => db.run('UPDATE patients SET merged_into = ? WHERE id = ?', B, A));
+  for (const mode of ['app_then_sms', 'app_only']) {
+    await channelMode(mode);
+    const n0 = (await inbox(bn)).length, c0 = calls.length;
+    const r = addRem(B, 'appointment', addAppt(B, 'NF3' + mode.length, '2099-05-0' + (mode.length % 9 + 1) + 'T09:30'));
+    await dispatchRem();
+    assert.equal(remRow(r).channel, 'app', mode); assert.equal((await inbox(bn)).length, n0 + 1, mode); assert.equal(calls.length, c0, mode);
+  }
+  await channelMode('app_then_sms');
+  const d = mkDelivery(B, 'NF3D', null);
+  assert.equal((await disp.post(`/api/delivery/${d}/assign`, { user_id: shipperId() })).status, 200);
+  const n0 = (await inbox(bn)).length, c0 = calls.length;
+  assert.equal((await ship.post(`/api/delivery/${d}/pickup`, {})).status, 200);
+  assert.equal((await inbox(bn)).length, n0 + 1); assert.equal(calls.length, c0);
+});
+
+test('NF4: khuyến mãi app, dự phòng email, khách chưa có app: tin email có dòng từ chối', async () => {
+  const pid = newPatient('NF4', '0911100004', { consent: true });
+  tdb((db) => db.run("UPDATE patients SET email = 'nf4@example.com' WHERE id = ?", pid));
+  const camp = (await mgr.post('/api/crm/campaigns', { name: 'NF4', kind: 'promo', channel: 'app', fallback_channel: 'email', template: 'Ưu đãi {ten}: giảm 20%.' })).data.id;
+  addOut(pid, { category: 'marketing', body: '[QC] Ưu đãi giảm 20%.', key: 'nf4:1', campaign: camp });
+  await crmDispatch();
+  const fb = tdb((db) => db.get("SELECT * FROM crm_outbox WHERE dedupe_key = 'nf4:1:fb:email'"));
+  assert.ok(fb, 'có tin dự phòng email'); assert.match(fb.body, /Soạn HUY để từ chối nhận tin/);
+});
+
+test('NF5: dịch vụ crm.patientMarketing / patientOptout: rút đồng ý, hủy tin tiếp thị đang chờ, không chặn tin chăm sóc, ghi nhật ký', async () => {
+  const crm = svc('crm');
+  const { bn, pid } = await appPatient('NF5', '0911100005');
+  assert.deepEqual(crm.patientMarketing({ patientId: pid }), { consent: true });
+  const mk = addOut(pid, { category: 'marketing', body: '[QC] Ưu đãi', key: 'nf5:mk' });
+  const r = crm.patientOptout({ patientId: pid, source: 'app' });
+  assert.deepEqual([r.ok, r.cancelled], [true, 1]);
+  assert.equal(outRow(mk).status, 'cancelled'); assert.match(outRow(mk).error, /rút đồng ý/);
+  assert.deepEqual(crm.patientMarketing({ patientId: pid }), { consent: false });
+  const log = tdb((db) => db.get("SELECT * FROM crm_consent_log WHERE patient_id = ? AND action = 'withdraw'", pid));
+  assert.equal(log.source, 'app'); assert.match(log.evidence, /Tự rút đồng ý trong app/);
+  assert.ok(tdb((db) => db.get("SELECT 1 x FROM audit_log WHERE action = 'marketing_optout' AND entity_id = ?", String(pid))));
+  // chạy lại chiến dịch khuyến mãi: không có tin mới cho người đã rút; tin chăm sóc vẫn đi
+  const c = (await mgr.post('/api/crm/campaigns', { name: 'NF5', kind: 'promo', channel: 'app', template: 'Ưu đãi {ten}: giảm 10%.' })).data.id;
+  assert.equal((await mgr.post(`/api/crm/campaigns/${c}/confirm-ad`, { confirm: true, ref: 'nội bộ' })).status, 200);
+  await at(vnInstant(10), async () => assert.equal((await mgr.post(`/api/crm/campaigns/${c}/run`, {})).status, 200));
+  assert.equal(tdb((db) => db.get('SELECT COUNT(*) n FROM crm_outbox WHERE campaign_id = ? AND patient_id = ?', c, pid)).n, 0);
+  const n0 = (await inbox(bn)).length, care = addOut(pid, { body: 'Nhắc bạn tái khám theo hẹn.', key: 'nf5:care' });
+  await crmDispatch();
+  assert.equal(outRow(care).status, 'sent'); assert.equal((await inbox(bn)).length, n0 + 1);
+  // hồ sơ đã gộp: rút ở hồ sơ phụ -> hồ sơ chính cũng rút
+  const main = newPatient('NF5 chính', '0911100006', { consent: true }), sec = newPatient('NF5 phụ', '0911100007', { consent: true });
+  tdb((db) => db.run('UPDATE patients SET merged_into = ? WHERE id = ?', main, sec));
+  assert.deepEqual(crm.patientMarketing({ patientId: sec }), { consent: true });
+  crm.patientOptout({ patientId: sec, source: 'app' });
+  assert.deepEqual(crm.patientMarketing({ patientId: main }), { consent: false });
+});
+
+test('NF6: tin sắp đến lượt trong app không có tên phòng', async () => {
+  const { bn, pid } = await shared();
+  const m0 = (await inbox(bn)).filter((n) => /Sắp đến lượt/.test(n.title)).length;
+  const v = await rec.post('/api/reception/visits', { patient_id: pid, room: 'Phòng Tâm thần' });
+  assert.equal(v.status, 200, JSON.stringify(v.data));
+  const items = (await inbox(bn)).filter((n) => /Sắp đến lượt/.test(n.title));
+  assert.equal(items.length, m0 + 1, JSON.stringify(items));
+  assert.doesNotMatch(items[0].body, /Tâm thần|phòng/i); assert.match(items[0].body, /gần khu khám và theo dõi màn hình gọi số/);
+});
+
+test('NF7: lỗi tạm khi gửi app tin sắp đến lượt: quét lại thì gửi đúng một lần', async () => {
+  const { bn, pid } = await shared();
+  tdb((db) => db.run("UPDATE visits SET status = 'done' WHERE patient_id = ?", pid));   // kết thúc lượt của test NF6
+  const q0 = (await inbox(bn)).filter((n) => /Sắp đến lượt/.test(n.title)).length;
+  const pp = platPatients(), real = pp.notifyPatient;
+  let thrown = 0;
+  pp.notifyPatient = (o) => { if (!thrown++) throw new Error('khóa CSDL'); return real(o); };
+  try {
+    assert.equal((await rec.post('/api/reception/visits', { patient_id: pid, room: 'P1' })).status, 200);
+    assert.equal((await inbox(bn)).filter((n) => /Sắp đến lượt/.test(n.title)).length, q0, 'lần đầu lỗi tạm: chưa gửi');
+    const t = tdb((db) => db.get("SELECT t.notified_at FROM reception_track t JOIN visits v ON v.id = t.visit_id WHERE v.patient_id = ? ORDER BY v.id DESC LIMIT 1", pid));
+    assert.equal(t.notified_at, null, 'chưa đánh dấu đã báo');
+    const r0 = tdb((db) => db.get("SELECT COUNT(*) n FROM reminders WHERE kind = 'queue_ahead' AND patient_id = ?", pid)).n;
+    assert.equal((await rec.post('/api/reception/visits', { patient_id: newPatient('NF7b', '0911100010'), room: 'P1' })).status, 200);   // lần quét sau
+    assert.equal((await inbox(bn)).filter((n) => /Sắp đến lượt/.test(n.title)).length, q0 + 1);
+    assert.equal(tdb((db) => db.get("SELECT status FROM reminders WHERE kind = 'queue_ahead' AND patient_id = ? ORDER BY id DESC LIMIT 1", pid)).status, 'sent'); assert.ok(r0 >= 0);
+  } finally { pp.notifyPatient = real; }
+});
+
+test('NF8: đơn giao cho người khác: mã gửi SMS tới người nhận; số trùng hồ sơ (dạng +84) thì vào app', async () => {
+  const { bn, pid } = await shared();
+  const own = tdb((db) => db.get('SELECT phone FROM patients WHERE id = ?', pid).phone);
+  const d1 = mkDelivery(pid, 'NF8A', '0988000111'), d2 = mkDelivery(pid, 'NF8B', '+84' + own.slice(1));
+  for (const id of [d1, d2]) assert.equal((await disp.post(`/api/delivery/${id}/assign`, { user_id: shipperId() })).status, 200);
+  const n0 = (await inbox(bn)).length;
+  assert.equal((await ship.post(`/api/delivery/${d1}/pickup`, {})).status, 200);
+  assert.equal(calls.length, 1); assert.equal(calls[0].template, 'delivery_otp'); assert.equal(calls[0].to, '0988000111'); assert.equal((await inbox(bn)).length, n0);
+  assert.equal(tdb((db) => db.get('SELECT channel FROM delivery_otp WHERE delivery_id = ?', d1)).channel, 'sms');
+  assert.equal((await ship.post(`/api/delivery/${d2}/pickup`, {})).status, 200);
+  assert.equal(calls.length, 1); assert.equal((await inbox(bn)).length, n0 + 1);
+});
+
+test('NF9: khảo sát kênh app cho khách không có SĐT; kênh SMS không có địa chỉ công khai thì 409', async () => {
+  const { pid } = await shared();
+  tdb((db) => db.run("UPDATE patients SET phone = NULL WHERE id = ?", pid));
+  const visit = (p) => tdb((db) => db.run("INSERT INTO visits(patient_id, status) VALUES (?, 'done')", p).id);
+  const v1 = visit(pid);
+  const r = await mgr.post('/api/crm/surveys/send', { visit_id: v1, channel: 'app' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const o = tdb((db) => db.get("SELECT channel, to_addr, body FROM crm_outbox WHERE dedupe_key = ?", 'survey:' + v1));
+  assert.deepEqual([o.channel, o.to_addr], ['app', 'app:' + pid]); assert.match(o.body, /\/khao-sat\//);
+  const p2 = newPatient('NF9b', '0911100013'), v2 = visit(p2);
+  const r2 = await mgr.post('/api/crm/surveys/send', { visit_id: v2, channel: 'sms' });
+  assert.equal(r2.status, 409, JSON.stringify(r2.data)); assert.match(JSON.stringify(r2.data), /địa chỉ công khai/);
+});
+
+test('NF10: app_only với khách đặt online chưa có hồ sơ: lý do riêng', async () => {
+  await channelMode('app_only');
+  const a = tdb((db) => db.run(`INSERT INTO appointments(code, branch_id, patient_id, guest_name, guest_phone, doctor_id, start_at, end_at, duration_min, status, source)
+    VALUES ('NF10A', 1, NULL, 'Khach Online', '0911100014', (SELECT id FROM users LIMIT 1), '2099-06-05T09:30', '2099-06-05T23:30', 30, 'confirmed', 'online')`).id);
+  const r = tdb((db) => db.run("INSERT INTO reminders(kind, ref_id, patient_id, phone, channel, message) VALUES ('appointment', ?, NULL, '0911100014', 'sms', 'x')", a).id);
+  await dispatchRem();
+  assert.equal(remRow(r).status, 'skipped'); assert.match(remRow(r).error, /chưa có hồ sơ \(đặt online lần đầu\)/);
+  assert.equal(calls.length, 0);
+});
+
+test('NF11: đổi kênh thông báo là cài đặt cả phòng khám: audit ghi giá trị cũ và mới; quản lý một khu vực khi phòng khám có nhiều khu vực bị 403', async () => {
+  await channelMode('sms_only'); await channelMode('app_only');
+  const a = tdb((db) => db.get("SELECT detail FROM audit_log WHERE action = 'update' AND entity = 'reception_notify_config' ORDER BY id DESC LIMIT 1"));
+  assert.deepEqual([JSON.parse(a.detail).from, JSON.parse(a.detail).patient_channel], ['sms_only', 'app_only']);
+  tdb((db) => db.run("INSERT INTO regions(id, code, name) VALUES (97, 'NF11', 'Khu NF11')"));
+  try { assert.equal((await mgr.put('/api/reception/notify-config', { patient_channel: 'app_then_sms' })).status, 403); }
+  finally { tdb((db) => db.run('DELETE FROM regions WHERE id = 97')); }
+  assert.equal((await mgr.put('/api/reception/notify-config', { patient_channel: 'app_then_sms' })).status, 200);
 });

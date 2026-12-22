@@ -185,7 +185,7 @@ test('email: mã OTP (gửi, chờ gửi lại, sai còn lượt, đúng dùng m
   try {
     const r = s.email.otp.send({ email: 'An@X.vn', purpose: 'login', ip: '1.2.3.4' });
     assert.match(r.dev_code, /^\d{6}$/); assert.equal(r.email_masked, 'a*@x.vn');
-    assert.throws(() => s.email.otp.send({ email: 'an@x.vn', purpose: 'login' }), (e) => e.status === 429 && e.extra?.resend_in > 0);
+    assert.throws(() => s.email.otp.send({ email: 'an@x.vn', purpose: 'login', ip: '1.2.3.4' }), (e) => e.status === 429 && e.extra?.resend_in > 0);
     assert.throws(() => s.email.otp.verify({ email: 'an@x.vn', purpose: 'login', code: r.dev_code === '000000' ? '111111' : '000000' }), (e) => e.status === 400 && e.extra?.tries_left === 4);
     assert.throws(() => s.email.otp.verify({ email: 'an@x.vn', purpose: 'reset', code: r.dev_code }), (e) => e.status === 400);
     assert.equal(s.email.otp.verify({ email: ' AN@x.vn', purpose: 'login', code: r.dev_code }), true);
@@ -208,5 +208,28 @@ test('email: API admin hệ thống cần đăng nhập; trạng thái không l�
     assert.equal((await s.call('POST', '/api/platform/email/test', { email: 'thu@x.vn' })).data.mock, true);
     const lg = (await s.call('GET', '/api/platform/email/log')).data.items;
     assert.equal(lg.length, 1); assert.equal(lg[0].email, 'th***@x.vn');
+  } finally { await s.stop(); resetEnv(); }
+});
+
+// Đợt 8 (FX-AUTH): mẫu thư mới cho Đợt 9 và thư báo bảo mật đi qua dịch vụ email (lọc biến, không số liệu, giới hạn +tag gmail).
+test('email: mẫu security_notice / report_ready / payslip_ready / backup_alert gửi qua dịch vụ; biến không hợp lệ bị 400; a+N@gmail.com đếm chung một hộp thư', async () => {
+  resetEnv(); process.env.EMAIL_ADDR_10MIN_MAX = '3';
+  const s = await start();
+  try {
+    const out = () => s.email.mockOutbox();
+    s.email.send({ to: 'nv@x.vn', template: 'report_ready', vars: { report: 'Doanh thu tháng 11', clinic: 'PK Mẫu', link: '/reports?id=3' } });
+    s.email.send({ to: 'nv@x.vn', template: 'payslip_ready', vars: { period: '11/2026', clinic: 'PK Mẫu', link: 'https://pk.example.vn/hr' } });
+    s.email.send({ to: 'qt@x.vn', template: 'backup_alert', vars: { clinic: 'PK Mẫu', problem: 'quá hạn sao lưu', time: '13:34 22/12/2026' } });
+    s.email.send({ to: 'bn@x.vn', template: 'security_notice', vars: { change: 'đổi email', time: '13:34 22/12/2026' } });
+    assert.deepEqual(out().map((m) => m.template), ['report_ready', 'payslip_ready', 'backup_alert', 'security_notice']);
+    assert.ok(out()[0].text.includes('/reports?id=3') && out()[1].subject.includes('11/2026') && out()[2].text.includes('quá hạn sao lưu'));
+    for (const bad of [{ template: 'report_ready', vars: { report: 'a', clinic: 'b', link: 'http://x.vn' } }, { template: 'payslip_ready', vars: { period: '99/2026', clinic: 'b', link: '/x' } },
+      { template: 'backup_alert', vars: { clinic: 'b', problem: 'tùy ý', time: '1' } }, { template: 'security_notice', vars: { change: 'đổi email thành a@b.vn', time: '1' } }])
+      assert.throws(() => s.email.send({ to: 'nv@x.vn', ...bad }), (e) => e.status === 400, JSON.stringify(bad));
+    // +tag và dấu chấm gmail: cùng một hộp thư, tối đa 3 thư / 10 phút
+    for (const a of ['an.b+1@gmail.com', 'anb+2@gmail.com', 'a.nb@googlemail.com']) s.email.send({ to: a, template: 'test', vars: { time: '1' } });
+    assert.throws(() => s.email.send({ to: 'an.b+9@gmail.com', template: 'test', vars: { time: '1' } }), (e) => e.status === 429);
+    s.email.send({ to: 'khac@gmail.com', template: 'test', vars: { time: '1' } });
+    assert.equal(s.email.status().near_limit, false);
   } finally { await s.stop(); resetEnv(); }
 });

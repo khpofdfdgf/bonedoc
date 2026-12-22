@@ -46,6 +46,7 @@ export default function Account({ me, profile }) {
         <div className="pa-list">
           <Item icon="bell" title="Hộp thư thông báo" right={unread ? <Badge tone="bad">{unread} mới</Badge> : null} href="#notifications" />
           <PushToggle realm="patient" />
+          <Item icon="megaphone" title="Tin khuyến mãi" sub="Ngừng nhận tin khuyến mãi của từng phòng khám" href="#marketing" />
           {has('sharing') && <Item icon="shield" title="Chia sẻ giữa các phòng khám" sub="Bật/tắt, xem ai đã xem" href="#sharing" />}
           {has('share_requests') && <Item icon="eye" title="Yêu cầu xem hồ sơ" href="#share_requests" />}
           {has('access_log') && <Item icon="clock" title="Ai đã xem hồ sơ của tôi" href="#access_log" />}

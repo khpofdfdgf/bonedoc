@@ -8,6 +8,7 @@
 // - Đối tác (kind='partner'): chỉ admin tạo; chỉ có vai trò 'partner'; chỉ gọi được route có vai trò 'partner'.
 const T = require('./totp');
 const QR = require('./qr');
+const { ipBucket } = require('./ipbucket');
 const { SCOPES, SCOPE_LABELS } = require('./scope');
 
 const PARTNER_TYPES = {
@@ -126,10 +127,11 @@ function registerAccountRoutes(r, env) {
     const s = String(raw || '').trim();
     if (s.includes('@')) return { rows: db.all('SELECT * FROM users WHERE lower(email) = ?', s.toLowerCase()), key: s.toLowerCase(), kind: 'email' };
     if (/^\+?[\d\s.()-]{8,20}$/.test(s)) {
+      // Thử TÊN ĐĂNG NHẬP đúng y trước (tên toàn số không bị SĐT của người khác che mất), rồi mới tới SĐT.
+      const byName = db.all('SELECT * FROM users WHERE username = ?', s);
+      if (byName.length) return { rows: byName, key: s.toLowerCase(), kind: 'phone' };
       const p = C.normPhone(s);
-      const rows = db.all('SELECT * FROM users WHERE phone_hash = ph_hash(?)', p);
-      if (rows.length) return { rows, key: p, kind: 'phone' };
-      return { rows: db.all('SELECT * FROM users WHERE username = ?', s), key: s.toLowerCase(), kind: 'phone' };   // tên đăng nhập toàn số
+      return { rows: db.all('SELECT * FROM users WHERE phone_hash = ph_hash(?)', p), key: p, kind: 'phone' };
     }
     return { rows: db.all('SELECT * FROM users WHERE username = ?', s), key: s.toLowerCase(), kind: 'name' };
   }
@@ -137,11 +139,15 @@ function registerAccountRoutes(r, env) {
     const username = String(q.body.username || '').slice(0, 100), password = String(q.body.password || '').slice(0, 200);
     const found = findLogin(username), u = found.rows.length === 1 ? found.rows[0] : null;
     // Khóa theo chuỗi đã chuẩn hóa VÀ theo tài khoản tìm được: đổi qua lại tên / email / SĐT không lách được giới hạn.
-    const pairKey = `p:${q.ip}|${found.key}`, acctKey = u ? `p:${q.ip}|#${u.id}` : null, ipKey = `i:${q.ip}`;
-    if (rl.count(pairKey) >= rl.MAX_PAIR || (acctKey && rl.count(acctKey) >= rl.MAX_PAIR) || rl.count(ipKey) >= rl.MAX_IP) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.');
-    const ok = C.verifyPassword(password, u ? u.password_hash : DUMMY_HASH);   // luôn chạy scrypt để không lộ tên tồn tại qua thời gian
+    const ib = ipBucket(q.ip) ?? q.ip;
+    const pairKey = `p:${ib}|${found.key}`, acctKey = u ? `p:${ib}|#${u.id}` : null, ipKey = `i:${ib}`;
+    // Khóa theo chuỗi nhập hoặc theo IP: 429. Khóa theo TÀI KHOẢN thì KHÔNG trả 429 riêng: trả đúng 401 như sai mật khẩu (không kiểm mật khẩu thật,
+    // vẫn chạy kiểm giả) và đếm vào khóa theo chuỗi nhập, để người dò không phân biệt được hai định danh (tên / SĐT / email) có cùng tài khoản.
+    if (rl.count(pairKey) >= rl.MAX_PAIR || rl.count(ipKey) >= rl.MAX_IP) fail(429, 'Đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.');
+    const acctLocked = !!acctKey && rl.count(acctKey) >= rl.MAX_PAIR;
+    const ok = C.verifyPassword(password, u && !acctLocked ? u.password_hash : DUMMY_HASH) && !acctLocked;   // luôn chạy scrypt để không lộ tên tồn tại qua thời gian
     if (!u || !u.active || !ok) {
-      rl.note(pairKey); rl.note(ipKey); if (acctKey) rl.note(acctKey);
+      rl.note(pairKey); rl.note(ipKey); if (acctKey && !acctLocked) rl.note(acctKey);
       if (u) db.run('UPDATE users SET failed_logins = failed_logins + 1 WHERE id = ?', u.id);
       // không ghi chuỗi nhập; trùng định danh (nhiều tài khoản) ghi lý do riêng để quản trị tra
       audit(null, q.ip)('login_failed', 'user', u?.id ?? null, u ? null : (found.rows.length > 1 ? 'ambiguous_identifier' : 'unknown_username'));
@@ -270,7 +276,8 @@ function registerAccountRoutes(r, env) {
     if (phone !== undefined) {
       const p = C.normPhone(String(phone ?? '').trim().slice(0, 30));
       if (p && !/^0[35789]\d{8}$/.test(p)) fail(400, 'Số điện thoại di động không hợp lệ (vd. 0912345678)', { field: 'phone' });
-      if (p && db.get('SELECT 1 FROM users WHERE phone_hash = ph_hash(?) AND id <> ?', p, exceptId ?? 0)) fail(409, 'Số điện thoại này đã dùng cho tài khoản khác', { field: 'phone' });
+      // trùng SĐT của người khác, hoặc trùng TÊN ĐĂNG NHẬP toàn số của người khác (nếu không, chuỗi đó sẽ trỏ nhầm vào tài khoản này)
+      if (p && (db.get('SELECT 1 FROM users WHERE phone_hash = ph_hash(?) AND id <> ?', p, exceptId ?? 0) || db.get('SELECT 1 FROM users WHERE username = ? AND id <> ?', p, exceptId ?? 0))) fail(409, 'Số điện thoại này đã dùng cho tài khoản khác', { field: 'phone' });
       out.phone_enc = p || null;
     }
     return out;
@@ -312,6 +319,8 @@ function registerAccountRoutes(r, env) {
     if (!String(b.full_name || '').trim()) fail(400, 'Thiếu họ tên', { field: 'full_name' });
     if (!passwordOk(b.password)) fail(400, 'Mật khẩu cần ít nhất 10 ký tự, có chữ và số', { field: 'password' });
     if (db.get('SELECT 1 FROM users WHERE username = ?', username)) fail(409, 'Tên đăng nhập đã tồn tại', { field: 'username' });
+    // tên đăng nhập toàn số mà trùng SĐT đã có của tài khoản khác: đăng nhập bằng chuỗi đó sẽ lẫn giữa hai tài khoản
+    if (/^\d+$/.test(username) && db.get('SELECT 1 FROM users WHERE phone_hash = ph_hash(?)', C.normPhone(username))) fail(409, 'Tên đăng nhập trùng số điện thoại của tài khoản khác', { field: 'username' });
     const branch = checkBranch(q, b.branch_id || q.user.branch_id || 1);
     const roles = cleanRoles(q, b.roles, partner ? 'partner' : 'staff');
     let ptype = null, pid = null, prole = null, lic = partner ? null : (b.practice_license_no || null), licExp = null;
@@ -363,6 +372,8 @@ function registerAccountRoutes(r, env) {
     // Chỉ kiểm khi email / SĐT thật sự đổi (dữ liệu cũ có thể trùng; lưu lại vai trò không được bị chặn vì việc đó).
     const chEmail = b.email !== undefined && String(b.email ?? '').trim().toLowerCase() !== String(cur.email ?? '').toLowerCase();
     const chPhone = b.phone !== undefined && C.normPhone(b.phone) !== C.normPhone(cur.phone);
+    // Chính mình mà email / SĐT thật sự đổi: phải qua nút "Email, số điện thoại đăng nhập" (cần mật khẩu hiện tại, /api/auth/contact). Giá trị không đổi thì bỏ qua.
+    if (id === q.user.id && (chEmail || chPhone)) fail(403, 'Dùng nút "Email, số điện thoại đăng nhập" ở thanh trên để đổi email, SĐT của chính mình');
     Object.assign(sets, cleanContact({ email: chEmail ? b.email : undefined, phone: chPhone ? b.phone : undefined }, id));
     if (b.practice_license_no !== undefined && cur.kind !== 'partner') sets.practice_license_no = b.practice_license_no || null;
     if (cur.kind === 'partner' && (b.partner_role !== undefined || b.practice_license_no !== undefined || b.license_expires_at !== undefined)) {   // vị trí trong đối tác + CCHN + hạn CCHN

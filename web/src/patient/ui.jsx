@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../ui/Icon.jsx';
 import { cx } from '../lib/format.js';
+import { safeSvg } from './svgsafe.mjs';
 
 export { Icon };
 
@@ -182,10 +183,10 @@ export function OtpInput({ value, onChange, onDone, autoFocus = true }) {
   );
 }
 
-// Ảnh SVG do máy chủ tạo (mã QR). Chỉ nhận chuỗi bắt đầu bằng <svg và không có script/sự kiện.
+// Ảnh SVG do máy chủ tạo (mã QR: check-in lịch, mã của tôi). CHỈ truyền chuỗi từ máy chủ, không bao giờ chuỗi người dùng nhập.
+// Lọc chặt trong svgsafe.mjs (không script, foreignObject, on*, javascript:, href ngoài #); không hợp lệ thì không vẽ.
 export function Svg({ html, className, label }) {
-  const ok = typeof html === 'string' && /^<svg[\s>]/.test(html) && !/<script|\son\w+=|javascript:/i.test(html);
-  if (!ok) return null;
+  if (!safeSvg(html)) return null;
   return <div className={cx('pa-svg', className)} role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 

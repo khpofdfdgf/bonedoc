@@ -28,7 +28,8 @@ async function pushServer() {
   return { got, base, device, until, stop: () => { srv.close(); srv.closeAllConnections?.(); } };
 }
 const accountId = (s, bn) => s.p.pdb.get('SELECT id FROM pa_accounts WHERE phone_hash = ?', s.p.pdb && require('../core/crypto').forKey(require('../core/crypto').defaultKey()).phoneHash(bn.phone)).id;
-const notify = (s, n) => s.inClinic('PKA', (sv, db, e) => e.app.ctx.platform.services.patients.notify(n));
+// Đợt 8 (NF1): notify gọi từ phòng khám bắt buộc có tenant_code (thiếu thì bỏ qua); các ca ở đây đều là tin của PKA.
+const notify = (s, n) => s.inClinic('PKA', (sv, db, e) => e.app.ctx.platform.services.patients.notify({ tenant_code: 'PKA', ...n }));
 const clock = (s, t) => s.inClinic('PKA', (sv, db, e) => e.app.ctx.platform.services.patients.push._setClock(t == null ? null : () => t));
 const flush = (s, t) => s.inClinic('PKA', (sv, db, e) => e.app.ctx.platform.services.patients.push.flush(t));
 // 21/12/2026 theo giờ Việt Nam (UTC+7)

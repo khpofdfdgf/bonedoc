@@ -201,9 +201,11 @@ test('sms-tenant: mã nhận hàng qua cổng (mẫu, 503 / 429, sends chỉ tă
     const det = (await manager.get(`/api/delivery/${d4}`)).data;
     assert.equal(det.otp?.locked, true);
 
-    // 13: /api/delivery/mock-outbox dùng cùng cờ PROD với core/app.js
+    // 13: /api/delivery/mock-outbox: 404 khi cổng SMS chạy thật hoặc PROD (cùng cờ với core/app.js)
     const core = require('../core/app');
-    assert.equal((await manager.get('/api/delivery/mock-outbox')).status, 200);
+    assert.equal((await manager.get('/api/delivery/mock-outbox')).status, 404, 'cổng SMS chạy thật: không có hộp tin thử');
+    const live = t.sms.live; t.sms.live = () => false;
+    try { assert.equal((await manager.get('/api/delivery/mock-outbox')).status, 200); } finally { t.sms.live = live; }
     core.PROD = true;
     try { assert.equal((await manager.get('/api/delivery/mock-outbox')).status, 404); } finally { core.PROD = false; }
   });

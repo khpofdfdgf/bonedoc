@@ -171,6 +171,7 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
   const [email, setEmail] = useState(u.email || '');
   const [phone, setPhone] = useState(u.phone || '');
   const [dirty, setDirty] = useState(false);
+  const self = Number(u.id) === me.id;
   const warnings = dirty ? roleWarnings(roles, lic, roleNames) : (u.warnings || []).map((x) => x.message);
   const [run, busy] = useAction(async (fn) => { const msg = await fn(); if (msg) toast(msg); return !!msg; }, { after: (ok) => { if (ok) reload(); } });
 
@@ -180,7 +181,8 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
       const r = await api(`/api/adm/users/${u.id}/roles`, 'PUT', { roles });
       if (r.warnings?.length) msg = 'Đã lưu vai trò. ' + r.warnings.map((x) => x.message).join(' ');
     }
-    const body = { expires_at: endOfDay(exp), email: email.trim(), phone: phone.trim() };
+    const body = { expires_at: endOfDay(exp) };
+    if (!self) { body.email = email.trim(); body.phone = phone.trim(); }   // của chính mình: đổi qua nút "Email, số điện thoại đăng nhập" (cần mật khẩu), không gửi ở đây
     if (!isPartner || partnerLicense || u.practice_license_no) body.practice_license_no = lic.trim() || null;
     if (isPartner && positions.length) body.partner_role = prole;   // vị trí trong đối tác (máy chủ kiểm tra CCHN với vị trí hành nghề)
     if (partnerLicense) body.license_expires_at = licExp || null;   // hạn CCHN của đối tác (quá hạn thì không ký báo cáo được)
@@ -241,9 +243,10 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
       <td>
         {(!isPartner || partnerLicense) && <input aria-label={`Số chứng chỉ ${u.username}`} placeholder={partnerLicense ? 'Số CCHN (bắt buộc)' : undefined} value={lic} disabled={!m} onChange={(e) => { setDirty(true); setLic(e.target.value); }} />}
         {partnerLicense && <input type="date" aria-label={`Hạn CCHN ${u.username}`} title="Hạn chứng chỉ hành nghề" value={licExp} disabled={!m} onChange={(e) => setLicExp(e.target.value)} />}
-        <input type="email" aria-label={`Email ${u.username}`} placeholder="Email" autoComplete="off" value={email} disabled={!m} onChange={(e) => setEmail(e.target.value)} />
-        <input type="tel" aria-label={`Số điện thoại ${u.username}`} placeholder="Số điện thoại" autoComplete="off" value={phone} disabled={!m} onChange={(e) => setPhone(e.target.value)} />
+        <input type="email" aria-label={`Email ${u.username}`} placeholder="Email" autoComplete="off" value={email} disabled={!m || self} onChange={(e) => setEmail(e.target.value)} />
+        <input type="tel" aria-label={`Số điện thoại ${u.username}`} placeholder="Số điện thoại" autoComplete="off" value={phone} disabled={!m || self} onChange={(e) => setPhone(e.target.value)} />
         <input type="date" aria-label={`Hạn dùng ${u.username}`} value={exp} disabled={!m} onChange={(e) => setExp(e.target.value)} />
+        {self && <small className="muted" data-f="self-contact-hint">Email, SĐT của chính mình: dùng nút "Email, số điện thoại đăng nhập" ở thanh trên.</small>}
         {u.expired && <Tag tone="bad">Hết hạn</Tag>}
       </td>
       <td>
