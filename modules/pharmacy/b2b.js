@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const U = require('./util');
 const { move, batchState } = require('./stock');
+const PHONE = /^\+?\d[\d\s.\-]{7,14}$/;
 const { today, nowIso, r3, isCtrl, nextCode, branchOf, inScope, checkQty, addDays, daysBetween } = U;
 
 const F = { feature: 'partner_sales' };
@@ -210,6 +211,10 @@ function routes(r, ctx) {
   const totals = (lines) => { const subtotal = lines.reduce((s, l) => s + Math.round(l.list * l.qty), 0), total = lines.reduce((s, l) => s + l.line, 0); return { subtotal, total, discount: subtotal - total }; };
 
   function createOrder(q, partner, items, b) {
+    // Giới hạn dữ liệu đối tác nhập (ghi chú, tên và số điện thoại người nhận sẽ tới người giao).
+    if (b.note != null && String(b.note).length > 500) q.fail(400, 'Ghi chú tối đa 500 ký tự', { field: 'note' });
+    if (b.recipient_name != null && String(b.recipient_name).length > 120) q.fail(400, 'Tên người nhận tối đa 120 ký tự', { field: 'recipient_name' });
+    if (b.recipient_phone != null && b.recipient_phone !== '' && !PHONE.test(String(b.recipient_phone).trim())) q.fail(400, 'Số điện thoại người nhận không hợp lệ', { field: 'recipient_phone' });
     if (!clinicGate(q).ok) q.fail(409, clinicGate(q).reason, { code: 'wholesale_off' });
     const method = b.payment_method === 'cod' ? 'cod' : 'credit';
     if (b.payment_method && !['credit', 'cod'].includes(b.payment_method)) q.fail(400, 'Hình thức thanh toán: credit | cod');
@@ -219,7 +224,7 @@ function routes(r, ctx) {
       const code = nextCode(db, 'DH', 'ph_b2b_orders');
       const id = db.run(`INSERT INTO ph_b2b_orders(code, partner_id, branch_id, status, payment_method, subtotal, discount, total, cod_amount, note, recipient_name, recipient_phone, address, created_at, created_by)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, partner.id, whBranch(q, partner), 'pending', method, t.subtotal, t.discount, t.total, method === 'cod' ? t.total : 0, b.note ?? null,
-      b.recipient_name || partner.contact || partner.name, b.recipient_phone || partner.phone || null, partner.license_address, nowIso(), q.user.id).id;
+      b.recipient_name || partner.contact || partner.name, (b.recipient_phone ? String(b.recipient_phone).trim() : null) || partner.phone || null, partner.license_address, nowIso(), q.user.id).id;
       for (const l of lines) db.run('INSERT INTO ph_b2b_order_items(order_id, drug_id, qty, list_price, unit_price, discount_pct, line_total) VALUES (?,?,?,?,?,?,?)', id, l.drug.id, l.qty, l.list, l.unit, l.pct, l.line);
       q.audit('create', 'ph_b2b_order', id, { code, partner_id: partner.id, total: t.total, method });
       return { id, code, total: t.total, status: 'pending' };
@@ -287,6 +292,7 @@ function routes(r, ctx) {
     return { ...orderView(o), items: itemsOf(o.id) };
   }, F);
   r.post('/api/ph/portal/orders/:id/cancel', ['partner'], (q) => {
+    if (String(q.body.reason ?? '').length > 500) q.fail(400, 'Lý do hủy tối đa 500 ký tự', { field: 'reason' });
     const p = me(q), o = db.get('SELECT * FROM ph_b2b_orders WHERE id = ? AND partner_id = ?', Number(q.params.id), p.id);
     if (!o) q.fail(404, 'Không thấy đơn hàng');
     if (o.status !== 'pending') q.fail(409, 'Chỉ hủy được đơn đang chờ duyệt');

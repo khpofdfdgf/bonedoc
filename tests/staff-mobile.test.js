@@ -35,7 +35,17 @@ test('m0: giờ UTC của SQLite và giờ địa phương (staff/time.js)', asy
 
 test('m0: app theo vai trò (apps.js)', async () => {
   const { APPS, appsFor, appOfScreen } = await import('../web/src/staff/apps.js');
-  const keys = (roles, kind) => appsFor({ roles, kind }).map((a) => a.key);
+  const keys = (roles, kind, perms = []) => appsFor({ roles, kind, perms }).map((a) => a.key);
+  const pkeys = (partner_type, partner_role = null) => appsFor({ kind: 'partner', roles: ['partner'], partner_type, partner_role, perms: [] }).map((a) => a.key);
+  // Đợt 5: đối tác theo loại + vị trí; nhân viên giao hàng; bác sĩ có quyền đọc CĐHA thêm app Đọc phim
+  assert.deepEqual(pkeys('imaging', 'staff'), ['cd']);
+  assert.deepEqual(pkeys('imaging', 'doctor'), ['dp', 'cd'], 'bác sĩ đọc phim: mặc định Đọc phim');
+  assert.deepEqual(pkeys('buyer'), ['mt']);
+  assert.deepEqual(pkeys('logistics'), ['gh']);
+  assert.deepEqual(pkeys('insurer'), [], 'loại đối tác chưa có app');
+  assert.deepEqual(keys(['shipper']), ['gh']);
+  assert.deepEqual(keys(['doctor'], 'staff', ['clinical.imaging_report']), ['bs', 'dp'], 'bác sĩ: mặc định app Bác sĩ');
+  assert.deepEqual(keys(['partner'], 'staff', ['clinical.imaging_report']), [], 'không có vai trò bác sĩ thì không có app Đọc phim');
   assert.deepEqual(keys(['doctor']), ['bs']);
   assert.deepEqual(keys(['receptionist']), ['tt']);
   assert.deepEqual(keys(['nurse']), ['dd']);
@@ -44,7 +54,7 @@ test('m0: app theo vai trò (apps.js)', async () => {
   for (const r of ['owner', 'admin', 'manager']) assert.deepEqual(keys([r]), ['ql']);
   assert.deepEqual(keys(['doctor', 'manager']), ['bs', 'ql'], 'nhiều vai trò: nhiều app');
   assert.deepEqual(keys(['cashier']), [], 'thu ngân chưa có app điện thoại');
-  assert.deepEqual(keys(['imaging'], 'partner'), [], 'đối tác không có app nhân viên');
+  assert.deepEqual(keys(['doctor'], 'partner'), [], 'đối tác không dùng app của nhân viên');
   assert.equal(appOfScreen('ktv_order')?.key, 'ktv');
   assert.equal(appOfScreen('me'), null);
   for (const a of APPS) {

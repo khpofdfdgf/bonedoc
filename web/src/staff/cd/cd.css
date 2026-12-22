@@ -1,0 +1,55 @@
+/* App Ca chụp (đối tác CĐHA, /m): lớp tiền tố cd-. Dùng biến màu của patient.css. */
+.cd-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.cd-small { font-size: 13.5px; }
+.cd-bad { color: var(--bad); }
+.cd-warn { padding: 8px 10px; border-radius: 10px; background: var(--warn-bg); color: var(--text); font-weight: 600; }
+
+.cd-row { display: block; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--border-soft); border-left: 6px solid var(--border-soft); border-radius: var(--radius); padding: 10px 12px; min-height: 44px; }
+.cd-row.p-urgent { border-left-color: #d99a00; }
+.cd-row.p-stat { border-left-color: var(--bad); background: var(--bad-bg); }
+.cd-row-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cd-code { font-weight: 800; letter-spacing: .03em; }
+.cd-name { font-size: 17px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
+.cd-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: 14.5px; color: var(--muted); }
+.cd-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+
+.cd-who { background: var(--surface); border: 1px solid var(--border-soft); border-left: 6px solid var(--brand); border-radius: var(--radius); padding: 12px 14px; }
+.cd-who-name { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.cd-who-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font-size: 16px; color: var(--muted); }
+.cd-who-meta b { color: var(--text); font-weight: 700; }
+.cd-safety { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--bad-bg); border: 2px solid var(--bad); color: var(--bad); font-weight: 700; }
+.cd-safety span { overflow-wrap: anywhere; }
+.cd-note { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); overflow-wrap: anywhere; }
+.cd-note.bad { background: var(--bad-bg); color: var(--bad); }
+.cd-note.ok { background: var(--ok-bg); color: var(--ok); }
+.cd-note.info { background: var(--info-bg); }
+.cd-note b { display: block; }
+
+.cd-files { display: flex; flex-direction: column; }
+.cd-file { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border-soft); }
+.cd-file:last-child { border-bottom: 0; }
+.cd-file-tx { flex: 1; min-width: 0; }
+.cd-file-name { display: block; overflow-wrap: anywhere; font-weight: 600; }
+.cd-file .pa-btn { flex: none; }
+
+.cd-sum { margin: 0; }
+.cd-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.cd-bar i { display: block; height: 100%; background: var(--brand); transition: width .2s; }
+.cd-bar.bad i { background: var(--bad); }
+.cd-ups { display: flex; flex-direction: column; gap: 6px; }
+.cd-up { padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); }
+.cd-up-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cd-up-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+
+.cd-viewer { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #000; color: #e6e8ea; }
+.cd-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: #161a1f; }
+.cd-viewer-bar b { overflow-wrap: anywhere; }
+.cd-viewer-body { flex: 1; min-height: 0; overflow: auto; }
+.cd-viewer .pa-btn { background: #20262d; border: 1px solid #3a424b; color: #e6e8ea; }
+
+.cd-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cd-stat { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 10px 12px; }
+.cd-stat b { display: block; font-size: 24px; line-height: 1.2; }
+.cd-stat span { color: var(--muted); font-size: 14px; }
+.cd-month { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cd-month b { font-size: 18px; }

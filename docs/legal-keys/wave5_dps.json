@@ -1,0 +1,10 @@
+{
+  "_note": "Nhóm DPS đợt 5 (bác sĩ đọc phim của đối tác ký báo cáo CĐHA). Mã KHÔNG đọc khóa nào từ config/legal-params.json; các mục dưới là hằng số trong mã. Nhận định pháp lý lấy từ tóm tắt/báo chí, CHƯA đối chiếu văn bản gốc: cần luật sư/pháp chế duyệt.",
+  "keys": [
+    { "path": "imaging_partner.signature_mode", "default": "mock (chữ ký mô phỏng)", "used_in": "modules/imaging.js POST /api/imaging/ptl/orders/:id/sign", "meaning": "Bệnh án điện tử (TT 13/2025/TT-BYT theo báo chí) cần chữ ký số của người hành nghề; hiện chỉ có mã băm SHA-256 + chữ ký HMAC mô phỏng, không có giá trị pháp lý. Cần tích hợp nhà cung cấp chữ ký số trước khi chạy thật." },
+    { "path": "imaging_partner.teleradiology_scope", "default": "không kiểm tra phạm vi chuyên môn", "used_in": "modules/imaging.js (vị trí doctor + CCHN)", "meaning": "Luật Khám bệnh, chữa bệnh 15/2023/QH15: người hành nghề chỉ làm trong phạm vi hành nghề (CĐHA). Máy chủ chỉ kiểm có CCHN, chưa kiểm phạm vi chuyên môn ghi trên CCHN/thời hạn. Đọc phim từ xa cần hợp đồng nêu điều kiện, trách nhiệm hai bên." },
+    { "path": "imaging_partner.return_for_correction", "default": "phòng khám trả ca submitted, lý do ≥ 5 ký tự, không trả ca completed", "used_in": "modules/imaging.js POST /api/imaging/orders/:id/return", "meaning": "Báo cáo đã ký không sửa trực tiếp; trả về đối tác để làm lại, giữ nhật ký + mã băm cũ (img_ext_returns, audit_log). Cần pháp chế xác nhận cách lưu bản đã ký bị trả (chỉ lưu mã băm, nội dung nháp bị ghi đè khi sửa)." },
+    { "path": "imaging_partner.critical_notification", "default": "bắt buộc critical_note khi nguy kịch", "used_in": "modules/imaging.js", "meaning": "Quy trình báo kết quả nguy kịch (ghi đã báo ai, lúc nào). Cần quy định nội bộ/pháp chế về thời hạn và người nhận." },
+    { "path": "imaging_partner.mobile_reading_notice", "default": "chưa làm ở phần máy chủ", "used_in": "nhóm DPM (app điện thoại)", "meaning": "Đọc phim trên màn hình không chuyên dụng: cần luật sư/chuyên môn xem có cần điều kiện thiết bị đọc phim." }
+  ]
+}

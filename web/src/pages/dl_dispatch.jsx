@@ -87,10 +87,11 @@ function DetailBody({ r, id, onClose, reload, openProof }) {
   const [u, setU] = useState(d.assigned_to ? String(d.assigned_to) : '');
   const [c, setC] = useState(d.carrier_partner_id ? String(d.carrier_partner_id) : '');
   const [sch, setSch] = useState((d.scheduled_at || '').slice(0, 16));
+  const [cn, setCn] = useState(d.courier_note || '');
   const [run, busy] = useAction(async (url, body, msg) => { await api(url, 'POST', body); toast(msg); }, { after: reload });
 
   const assign = () => run(`/api/delivery/${id}/${st === 'failed' ? 'redeliver' : 'assign'}`,
-    { user_id: u ? Number(u) : undefined, carrier_partner_id: c ? Number(c) : undefined, scheduled_at: sch || undefined }, 'Đã gán');
+    { user_id: u ? Number(u) : undefined, carrier_partner_id: c ? Number(c) : undefined, scheduled_at: sch || undefined, courier_note: cn.trim() }, 'Đã gán');
   const askRun = (label, path, msg, field = 'reason') => async () => {
     const why = await promptBox(label, { required: true });
     if (why) run(`/api/delivery/${id}/${path}`, { [field]: why }, msg);
@@ -143,6 +144,7 @@ function DetailBody({ r, id, onClose, reload, openProof }) {
             <Select value={c} onChange={(e) => setC(e.target.value)} placeholder="— không —" options={(carriers.data || []).map((x) => [x.partner_id, x.name])} />
           </Field>
           <Field label="Hẹn giao"><input type="datetime-local" value={sch} onChange={(e) => setSch(e.target.value)} /></Field>
+          <Field label="Ghi chú cho người giao"><input value={cn} maxLength={200} onChange={(e) => setCn(e.target.value)} placeholder="Ghi chú cho người giao. Không ghi bệnh, tên thuốc." /></Field>
         </FormGrid>
       )}
       <Toolbar style={{ marginTop: 10 }}>

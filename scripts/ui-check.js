@@ -41,7 +41,7 @@ const ROOT = path.join(__dirname, '..');
 const A = parseArgs(process.argv.slice(2));
 const PW = process.env.DEMO_PASSWORD || 'Demo@12345';
 const DEFAULT_USERS = ['chu_pk', 'admin_kv1', 'quanly_kv1', 'bacsi_kv1', 'dieuduong_kv1', 'ktv_kv1', 'tieptan_kv1', 'duocsi_kv1',
-  'thungan_kv1', 'ketoan_kv1', 'nhansu_kv1', 'giaohang_kv1', 'doitac_nhathuoc', 'doitac_vanchuyen', 'doitac_cdha'];
+  'thungan_kv1', 'ketoan_kv1', 'nhansu_kv1', 'giaohang_kv1', 'doitac_nhathuoc', 'doitac_vanchuyen', 'doitac_cdha', 'bsdoc_cdha'];
 const list = (v) => (v && v !== true ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
@@ -326,7 +326,10 @@ async function browser(wsUrl) {
   // Ghi nhận theo trang đang xem
   let cur = { errors: [], api: [] };
   const reqs = new Map();
-  const inflight = new Set();
+  // Yêu cầu đang chạy -> lúc bắt đầu. Yêu cầu kéo dài (của service worker, luồng dữ liệu...) chỉ tính là 'bận' trong LONG_REQ_MS đầu:
+  // trang /m có service worker, vài yêu cầu không bao giờ báo xong trên trang nên settle() từng chờ hết thời gian ở mỗi bước.
+  const inflight = new Map();
+  const LONG_REQ_MS = 4000;
   let lastNet = Date.now();
   on('Runtime.exceptionThrown', (p) => cur.errors.push('EXC ' + (p.exceptionDetails.exception?.description || p.exceptionDetails.text || '').split('\n')[0].slice(0, 240)));
   on('Runtime.consoleAPICalled', (p) => { if (p.type === 'error' || p.type === 'assert') cur.errors.push('ERR ' + p.args.map((a) => a.value ?? a.description ?? '').join(' ').split('\n')[0].slice(0, 240)); });
@@ -337,7 +340,7 @@ async function browser(wsUrl) {
     if (e.source === 'network' && /favicon/.test(e.url || '')) return;
     cur.errors.push('LOG ' + (e.text || '').slice(0, 200) + (e.url ? ' ' + e.url.replace(/^https?:\/\/[^/]+/, '') : ''));
   });
-  on('Network.requestWillBeSent', (p) => { reqs.set(p.requestId, { method: p.request.method, url: p.request.url }); if (!p.request.url.startsWith('data:')) inflight.add(p.requestId); lastNet = Date.now(); });
+  on('Network.requestWillBeSent', (p) => { reqs.set(p.requestId, { method: p.request.method, url: p.request.url }); if (!p.request.url.startsWith('data:')) inflight.set(p.requestId, Date.now()); lastNet = Date.now(); });
   const done = (p) => { inflight.delete(p.requestId); lastNet = Date.now(); };
   on('Network.loadingFinished', done);
   on('Network.loadingFailed', (p) => { done(p); const r = reqs.get(p.requestId); if (r && !p.canceled && /^https?:/.test(r.url)) cur.errors.push(`NET ${r.method} ${r.url.replace(/^https?:\/\/[^/]+/, '')} ${p.errorText}`); });
@@ -368,7 +371,10 @@ async function browser(wsUrl) {
     const t0 = Date.now();
     await sleep(250);
     while (Date.now() - t0 < maxMs) {
-      const busy = inflight.size > 0 || Date.now() - lastNet < 450;
+      const now = Date.now();
+      let pending = false;
+      for (const at of inflight.values()) if (now - at < LONG_REQ_MS) { pending = true; break; }
+      const busy = pending || now - lastNet < 450;
       let loading = false;
       try { loading = await ev("!!document.querySelector('#main .loading, #root > .loading') || document.readyState !== 'complete'"); } catch { loading = true; }
       if (!busy && !loading) return false;

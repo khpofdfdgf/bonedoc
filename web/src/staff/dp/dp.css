@@ -1,0 +1,35 @@
+/* App Đọc phim (/m, nhóm DPM): lớp tiền tố dp-. Dùng biến màu của patient.css. */
+.dp-who { background: var(--surface); border: 1px solid var(--border-soft); border-left: 6px solid var(--brand); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+.dp-who-name { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.dp-who-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 16px; font-weight: 600; }
+.dp-who-meta span { white-space: nowrap; }
+.dp-who-title { margin-top: 6px; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+
+.dp-row { display: flex; flex-direction: column; gap: 2px; }
+.dp-row-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dp-row-top b { overflow-wrap: anywhere; }
+.dp-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.dp-tag-src { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border-soft); color: var(--muted); }
+
+.dp-note { padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border-soft); font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.dp-safe { background: var(--warn-bg); border: 2px solid #f0d68a; color: var(--warn-text); font-weight: 600; }
+.dp-return { background: var(--bad-bg); border: 2px solid var(--bad); color: var(--bad); font-weight: 600; }
+.dp-remind { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.dp-crit { border: 2px solid var(--bad); background: var(--bad-bg); border-radius: var(--radius); padding: 10px 12px; }
+.dp-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.dp-sign { background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 10px 12px; font-size: 15px; }
+.dp-sign dt { color: var(--muted); font-size: 12.5px; }
+.dp-sign dd { margin: 0 0 6px; font-weight: 700; overflow-wrap: anywhere; }
+.dp-done-ok { border-left: 6px solid var(--ok, #1a7f4b); }
+.dp-textarea { min-height: 140px; font-size: 16px; line-height: 1.45; }
+.dp-textarea.short { min-height: 84px; }
+
+/* Xem ảnh toàn màn hình */
+.dp-full { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: flex; flex-direction: column; }
+.dp-full-head { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #111; min-height: 52px; }
+.dp-full-head b { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-full-head button { height: 44px; min-width: 44px; border-radius: 10px; border: 1px solid #555; background: #222; color: #fff; font-size: 15px; padding: 0 12px; }
+.dp-full-body { flex: 1; min-height: 0; overflow: auto; }
+.dp-full-foot { padding: 6px 12px 10px; font-size: 12.5px; color: #bbb; background: #111; }
+.dp-sticky { position: sticky; bottom: 0; background: var(--bg, #fff); padding: 8px 0 4px; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
+.st-app .dp-full .dcm-root { color: #fff; }

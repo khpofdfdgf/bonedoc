@@ -1,0 +1,38 @@
+/* App Mua thuốc (/m, đối tác mua thuốc): lớp tiền tố mt-. Màu theo biến của patient.css. */
+.mt-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mt-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 2px; }
+.mt-stat small { color: var(--muted); font-size: 13px; }
+.mt-stat b { font-size: 18px; overflow-wrap: anywhere; }
+.mt-stat.bad { border-color: var(--bad); background: var(--bad-bg); }
+
+.mt-note { display: flex; gap: 8px; align-items: flex-start; border-radius: var(--radius); padding: 10px 12px; font-size: 14px; border: 1px solid var(--border); background: var(--surface); }
+.mt-note.warn { border-color: #f0d68a; background: var(--warn-bg); }
+.mt-note.bad { border-color: var(--bad); background: var(--bad-bg); }
+
+.mt-drug { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 6px; }
+.mt-drug-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.mt-drug-name { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.mt-drug-price { font-weight: 700; white-space: nowrap; }
+.mt-sub { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.mt-flags { display: flex; gap: 6px; flex-wrap: wrap; }
+.mt-add { display: flex; gap: 8px; align-items: center; }
+.mt-add .pa-input { max-width: 110px; text-align: right; font-size: 18px; font-weight: 700; }
+.mt-add .pa-btn { flex: 1; }
+
+.mt-line { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; }
+.mt-line-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.mt-total { display: flex; justify-content: space-between; font-size: 18px; font-weight: 800; padding: 4px 2px; }
+.mt-cartbar { position: sticky; bottom: 8px; z-index: 2; }
+
+.mt-order-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mt-code { font-size: 20px; font-weight: 800; }
+.mt-tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.mt-tl li { position: relative; padding: 0 0 14px 22px; font-size: 14px; color: var(--muted); }
+.mt-tl li::before { content: ""; position: absolute; left: 3px; top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); }
+.mt-tl li::after { content: ""; position: absolute; left: 7px; top: 16px; bottom: -2px; width: 2px; background: var(--border-soft); }
+.mt-tl li:last-child::after { display: none; }
+.mt-tl li.done { color: var(--text); }
+.mt-tl li.done::before { background: var(--ok); border-color: var(--ok); }
+.mt-tl li.bad::before { background: var(--bad); border-color: var(--bad); }
+.mt-tl li b { display: block; font-weight: 700; }
+.mt-lot { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border-soft); }

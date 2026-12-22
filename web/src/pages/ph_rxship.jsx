@@ -52,7 +52,7 @@ function PackCard({ p, canPack, onDone }) {
   const submit = (e) => {
     e.preventDefault();
     const f = formData(e.currentTarget);
-    pack({ recipient_name: f.recipient_name, recipient_phone: f.recipient_phone, address: f.address, cod_amount: Number(f.cod_amount) || 0 });
+    pack({ recipient_name: f.recipient_name, recipient_phone: f.recipient_phone, address: f.address, cod_amount: Number(f.cod_amount) || 0, courier_note: String(f.courier_note || '').trim() || undefined });
   };
   return (
     <form className="card" onSubmit={submit} data-rx={p.prescription_id}>
@@ -76,6 +76,7 @@ function PackCard({ p, canPack, onDone }) {
             <Field label="Điện thoại"><input name="recipient_phone" defaultValue={p.request?.phone || ''} /></Field>
             <Field label="Địa chỉ giao"><input name="address" defaultValue={p.request?.address || ''} /></Field>
             <Field label="Tiền thu hộ (₫)"><input name="cod_amount" type="number" min="0" step="1" defaultValue={0} /></Field>
+            <Field label="Ghi chú cho người giao"><input name="courier_note" maxLength={200} placeholder="Ghi chú cho người giao. Không ghi bệnh, tên thuốc." /></Field>
           </FormGrid>
           <Toolbar style={{ margin: '10px 0 0' }}>
             <Button variant="pri" type="submit" icon="package" busy={busy} disabled={p.has_controlled || !p.signed || p.short || p.expired}>Đóng gói &amp; niêm phong</Button>

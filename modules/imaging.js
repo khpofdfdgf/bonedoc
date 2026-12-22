@@ -3,6 +3,9 @@
 const crypto = require('node:crypto');
 const dicom = require('./imaging/dicom');
 const QR = require('../core/qr');
+const C = require('../core/crypto');
+const { IMAGING_TEMPLATES } = require('./clinical/wave2_data');
+const SIG = require('./imaging/sig');
 
 const MODALITIES = { CT: 'CT (cắt lớp vi tính)', MR: 'MRI (cộng hưởng từ)', XR: 'X-quang', US: 'Siêu âm', MG: 'Nhũ ảnh', OT: 'Khác' };
 const PRIORITIES = { routine: 'Thường', urgent: 'Ưu tiên', stat: 'Khẩn' };
@@ -14,6 +17,7 @@ const CONSENT_TEXT = 'Người bệnh đồng ý để phòng khám gửi họ t
 const LEGAL_DEFAULTS = { max_file_mb: 100, max_order_mb: 2048, retention_years: 10 };
 const STAFF = ['doctor', 'technician', 'receptionist', 'nurse', 'manager'];
 const FIN = ['accountant', 'manager'];
+const DONE_DAYS = 30;   // ca đã hoàn tất hoặc đã hủy chỉ hiện trên cổng đối tác trong số ngày này
 
 const nowIso = () => new Date().toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
 const isStamp = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) && !isNaN(Date.parse(s));
@@ -57,7 +61,18 @@ function migrate(db) {
     CREATE TABLE IF NOT EXISTS img_ext_file_parts(
       file_id INTEGER NOT NULL REFERENCES img_ext_files(id), n INTEGER NOT NULL, data BLOB NOT NULL,       -- data = encryptBuffer(phần)
       PRIMARY KEY(file_id, n));
+    -- Nhật ký trả ca về đối tác (Đợt 5): chỉ thêm, id tăng; nguồn tin đẩy dp_returned lấy mốc từ đây
+    CREATE TABLE IF NOT EXISTS img_ext_returns(
+      id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES img_ext_orders(id), reason TEXT NOT NULL, returned_by INTEGER, prev_hash TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP);
   `);
+  // Cột đợt 5 (bác sĩ đọc phim ký báo cáo, nháp, trả ca)
+  for (const [col, ddl] of [['critical_note', 'TEXT'], ['read_by', 'INTEGER'], ['read_at', 'TEXT'], ['sign_hash', 'TEXT'], ['signature', 'TEXT'], ['report_source', 'TEXT'],
+    ['report_template', 'TEXT'], ['draft_by', 'INTEGER'], ['draft_at', 'TEXT'], ['returned_at', 'TEXT'], ['return_reason', 'TEXT'], ['returned_by', 'INTEGER'], ['hash_ver', 'INTEGER']])
+    if (!db.hasColumn('img_ext_orders', col)) db.exec(`ALTER TABLE img_ext_orders ADD COLUMN ${col} ${ddl}`);
+  // Ảnh chụp báo cáo đã ký lúc trả ca: không mất nội dung đã ký, và biết cờ nguy kịch trước đó
+  for (const [col, ddl] of [['description', 'TEXT'], ['conclusion', 'TEXT'], ['critical', 'INTEGER'], ['critical_note', 'TEXT'], ['radiologist_name', 'TEXT'], ['radiologist_license', 'TEXT'],
+    ['signature', 'TEXT'], ['sign_hash', 'TEXT'], ['read_by', 'INTEGER'], ['read_at', 'TEXT'], ['report_source', 'TEXT'], ['hash_ver', 'INTEGER']])
+    if (!db.hasColumn('img_ext_returns', col)) db.exec(`ALTER TABLE img_ext_returns ADD COLUMN ${col} ${ddl}`);
 }
 
 function routes(r, ctx) {
@@ -109,24 +124,56 @@ function routes(r, ctx) {
     if (!o || o.partner_id !== pid) q.fail(404, 'Không thấy ca chụp');   // cùng thông báo cho ca của đối tác khác: không lộ sự tồn tại
     return o;
   };
-  const ptlView = (o, full) => {
+  // ---- vị trí trong đối tác (Đợt 5): 'doctor' = bác sĩ đọc phim (ký), còn lại = 'staff' (tiếp nhận / KTV). Kiểm ở máy chủ. ----
+  const myRole = (q) => (q.user.partner_role === 'doctor' ? 'doctor' : 'staff');
+  const nameOf = (id) => (id ? db.get('SELECT full_name FROM users WHERE id = ?', id)?.full_name ?? null : null);
+  const iso = () => new Date().toISOString();
+  const imgStat = (id) => db.get(`SELECT COALESCE(SUM(kind IN ('dicom','image')), 0) AS images, COALESCE(SUM(kind = 'report_pdf'), 0) AS pdfs,
+      MIN(CASE WHEN kind IN ('dicom','image') THEN created_at END) AS first_at FROM img_ext_files WHERE order_id = ? AND status = 'ready' AND deleted_at IS NULL`, id);
+  const reportState = (o) => {
+    if (o.status === 'submitted' || o.status === 'completed') return o.report_source === 'doctor' ? 'signed' : 'pdf';
+    if (!OPEN.includes(o.status)) return 'none';
+    if (o.draft_by && !(o.returned_at && String(o.draft_at || '') < o.returned_at)) return 'draft';
+    return o.returned_at ? 'returned' : 'none';
+  };
+  const waitingMin = (first) => (first ? Math.max(0, Math.round((Date.now() - Date.parse(String(first).replace(' ', 'T') + 'Z')) / 60000)) : null);
+  const ptlExtra = (o) => {
+    const st = imgStat(o.id);
+    return { ready_images: st.images, has_report_pdf: st.pdfs > 0, report_state: reportState(o), read_by_name: nameOf(o.read_by), waiting_minutes: waitingMin(st.first_at),
+      // màn "Đã đọc" của app Đọc phim: người ký + mã băm rút gọn ngay trong danh sách (không phải mở từng ca)
+      read_by: o.read_by ?? null, read_at: o.read_at ?? null, sign_hash: o.sign_hash ? String(o.sign_hash).slice(0, 12) : null };
+  };
+  const ptlView = (q, o, full) => {
     const out = { id: o.id, code: o.code, status: o.status, status_label: STATUS_VI[o.status], modality: o.modality, body_part: o.body_part, contrast: !!o.contrast, priority: o.priority,
       note: o.note, clinical_info: o.clinical_info, safety_note: o.safety_note, scheduled_at: o.scheduled_at, performed_at: o.performed_at, created_at: o.created_at,
       mismatch: !!o.mismatch, critical: !!o.critical, submitted_at: o.submitted_at, cancel_reason: o.status === 'cancelled' ? o.cancel_reason : null,
       patient: { full_name: o.patient_name, dob: o.patient_dob, gender: o.patient_gender, ...(settingOn('imaging.share_phone') ? { phone: db.get('SELECT phone FROM patients WHERE id = ?', o.patient_id)?.phone ?? null } : {}) },
-      branch_name: db.get('SELECT name FROM branches WHERE id = ?', o.branch_id)?.name ?? null };
-    if (full) Object.assign(out, { description: o.description, conclusion: o.conclusion, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license,
-      editable: OPEN.includes(o.status), files: filesOf(o.id, true).map(fileMeta) });
+      branch_name: db.get('SELECT name FROM branches WHERE id = ?', o.branch_id)?.name ?? null, ...ptlExtra(o) };
+    if (full) {
+      const open = OPEN.includes(o.status), mine = myRole(q);
+      Object.assign(out, { description: o.description, conclusion: o.conclusion, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license,
+        editable: open, files: filesOf(o.id, true).map(fileMeta), my_role: mine, can_sign: mine === 'doctor' && open, can_submit_pdf: mine === 'staff' && open && out.has_report_pdf && !o.draft_by,
+        locked_by_doctor: mine === 'staff' && open && signedLocked(o), locked_message: mine === 'staff' && open && signedLocked(o) ? SIGNED_MSG : null,
+        returned_at: o.returned_at, return_reason: o.return_reason,
+        report: { description: o.description, conclusion: o.conclusion, critical: !!o.critical, critical_note: o.critical_note, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license,
+          read_by: o.read_by, read_by_name: out.read_by_name, read_at: o.read_at, sign_hash: o.sign_hash, signature: o.signature, signature_mode: o.signature ? 'mock' : null, source: o.report_source,
+          returned_at: o.returned_at, return_reason: o.return_reason, template_key: o.report_template,
+          draft_by_me: !!o.draft_by && o.draft_by === q.user.id && open, draft_by_other: !!o.draft_by && o.draft_by !== q.user.id && open, draft_by_name: open ? nameOf(o.draft_by) : null } });
+    }
     return out;
   };
-
   r.get('/api/imaging/ptl/orders', PTL, (q) => {
     const pid = ptl(q), { status, q: s } = q.query;
-    const rows = db.all(ORDER_SQL + ' WHERE o.partner_id = ? AND (? IS NULL OR o.status = ?) ORDER BY CASE WHEN o.status IN (\'sent\',\'scheduled\',\'in_progress\') THEN 0 ELSE 1 END, o.id DESC LIMIT 300', pid, status ?? null, status ?? null);
+    // Ca đã hoàn tất / đã hủy chỉ hiện DONE_DAYS ngày (ngày địa phương); tên + ngày sinh không nằm lại mãi trên cổng đối tác
+    const cut = new Date(Date.now() - DONE_DAYS * 86400000).toLocaleDateString('sv-SE');
+    const rows = db.all(ORDER_SQL + ` WHERE o.partner_id = ? AND (? IS NULL OR o.status = ?)
+      AND (o.status <> 'completed' OR substr(COALESCE(o.accepted_at, o.submitted_at, ''), 1, 10) >= ?)
+      AND (o.status <> 'cancelled' OR substr(COALESCE(o.cancelled_at, ''), 1, 10) >= ?)
+      ORDER BY CASE WHEN o.status IN ('sent','scheduled','in_progress') THEN 0 ELSE 1 END, o.id DESC LIMIT 300`, pid, status ?? null, status ?? null, cut, cut);
     const k = String(s || '').trim().toLowerCase();
     q.audit('view', 'img_ext_orders', null, { count: rows.length });
     return rows.filter(o => !k || o.code.toLowerCase().includes(k) || String(o.patient_name).toLowerCase().includes(k))
-      .map(o => ({ ...ptlView(o, false), file_count: db.get("SELECT COUNT(*) AS n FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'ready'", o.id).n }));
+      .map(o => ({ ...ptlView(q, o, false), file_count: db.get("SELECT COUNT(*) AS n FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'ready'", o.id).n }));
   });
   r.get('/api/imaging/ptl/lookup', PTL, (q) => {
     const pid = ptl(q), code = String(q.query.code || '').trim().toUpperCase();
@@ -137,7 +184,7 @@ function routes(r, ctx) {
   r.get('/api/imaging/ptl/orders/:id', PTL, (q) => {
     const o = ptlOrder(q, q.params.id);
     q.audit('view', 'img_ext_order', o.id, { code: o.code, patient_id: o.patient_id });
-    return ptlView(o, true);
+    return ptlView(q, o, true);
   });
   r.post('/api/imaging/ptl/orders/:id/status', PTL, (q) => {
     const o = ptlOrder(q, q.params.id), st = q.body.status;
@@ -159,7 +206,7 @@ function routes(r, ctx) {
     if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả hoặc đã đóng, không tải thêm tệp');
     const name = String(b.name || '').replace(/[\\/\0]/g, '_').trim().slice(0, 200), size = b.size, kind = b.kind ?? 'dicom';
     if (!name) q.fail(400, 'Thiếu tên tệp', { field: 'name' });
-    if (!dicom.MAGIC[kind]) q.fail(400, 'Loại tệp phải là dicom, image hoặc report_pdf', { field: 'kind' });
+    if (typeof kind !== 'string' || !Object.hasOwn(dicom.MAGIC, kind)) q.fail(400, 'Loại tệp phải là dicom, image hoặc report_pdf', { field: 'kind' });
     if (!Number.isInteger(size) || size <= 0) q.fail(400, 'Kích thước tệp không hợp lệ', { field: 'size' });
     if (size > lg.max_file_mb * 1048576) q.fail(413, `Tệp quá lớn (tối đa ${lg.max_file_mb} MB mỗi tệp)`, { field: 'size' });
     const used = db.get("SELECT COALESCE(SUM(size), 0) AS s FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status <> 'rejected'", o.id).s;
@@ -189,6 +236,8 @@ function routes(r, ctx) {
   r.post('/api/imaging/ptl/files/:id/complete', PTL, (q) => {
     const f = ptlFile(q, q.params.id), o = orderRow(f.order_id);
     if (f.status !== 'uploading') q.fail(409, 'Tệp đã hoàn tất hoặc bị từ chối');
+    if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả hoặc đã đóng, không hoàn tất thêm tệp');
+    if (!Object.hasOwn(dicom.MAGIC, f.kind)) q.fail(400, 'Loại tệp không hợp lệ');
     const reject = (msg) => {
       db.run('DELETE FROM img_ext_file_parts WHERE file_id = ?', f.id);
       db.run("UPDATE img_ext_files SET status = 'rejected', reject_reason = ? WHERE id = ?", msg, f.id);
@@ -239,38 +288,122 @@ function routes(r, ctx) {
   });
   const reportFields = (q, b) => {
     const t = (k, max) => { const v = b[k] == null ? '' : String(b[k]).trim(); if (v.length > max) q.fail(400, `Quá dài (tối đa ${max} ký tự)`, { field: k }); return v; };
-    return { description: t('description', 20000), conclusion: t('conclusion', 5000), radiologist_name: t('radiologist_name', 120), radiologist_license: t('radiologist_license', 40), critical: +(b.critical === true || b.critical === 1) };
+    return { description: t('description', 20000), conclusion: t('conclusion', 5000), radiologist_name: t('radiologist_name', 120), radiologist_license: t('radiologist_license', 40),
+      critical: +(b.critical === true || b.critical === 1), critical_note: t('critical_note', 500) };
+  };
+  // Mẫu báo cáo CĐHA của phòng khám (modules/clinical/wave2_data.js); mã loại chụp của mẫu 'CR' = X-quang của cổng này
+  const TPL_MOD = { CR: 'XR', DX: 'XR' };
+  const templates = () => IMAGING_TEMPLATES.map(t => ({ key: t.key, label: t.name, modality: TPL_MOD[t.modality] ?? t.modality, description: t.description, conclusion: t.conclusion }));
+  r.get('/api/imaging/ptl/templates', PTL, (q) => {
+    ptl(q);
+    const m = String(q.query.modality || '').toUpperCase(), all = templates(), hit = m ? all.filter(t => t.modality === m || (m === 'MG' && t.modality === 'XR')) : all;
+    return hit.length ? hit : all;   // không có mẫu đúng loại: trả đủ mẫu để bác sĩ chọn
+  });
+  r.get('/api/imaging/ptl/worklist', PTL, (q) => {
+    const pid = ptl(q);
+    if (myRole(q) !== 'doctor') q.fail(403, 'Danh sách chờ đọc chỉ dành cho bác sĩ đọc phim');
+    const rows = db.all(ORDER_SQL + ` WHERE o.partner_id = ? AND o.status IN ('sent','scheduled','in_progress')
+      AND EXISTS (SELECT 1 FROM img_ext_files f WHERE f.order_id = o.id AND f.kind IN ('dicom','image') AND f.status = 'ready' AND f.deleted_at IS NULL) LIMIT 300`, pid);
+    const rank = { stat: 0, urgent: 1, routine: 2 };
+    q.audit('view', 'img_ext_worklist', null, { count: rows.length });
+    return rows.map(o => ({ ...ptlView(q, o, false), file_count: db.get("SELECT COUNT(*) AS n FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'ready'", o.id).n,
+      draft_by_me: !!o.draft_by && o.draft_by === q.user.id, draft_by_other: !!o.draft_by && o.draft_by !== q.user.id }))
+      .sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2) || (b.waiting_minutes ?? 0) - (a.waiting_minutes ?? 0) || a.id - b.id);
+  });
+  // Ca bác sĩ đã ký rồi bị trả: draft_by giữ nguyên bác sĩ đó; nhân viên đối tác không được viết lại / nộp
+  const SIGNED_MSG = 'Bác sĩ đã ký ca này. Chỉ bác sĩ đọc phim sửa và ký lại.';
+  const lastReturn = (orderId) => db.get('SELECT * FROM img_ext_returns WHERE order_id = ? ORDER BY id DESC LIMIT 1', orderId);
+  const signedLocked = (o) => !!(o.draft_by && o.returned_at && lastReturn(o.id)?.report_source === 'doctor');
+  // Cờ nguy kịch bị hạ 1 -> 0 ở lần nộp lại / ký lại sau khi trả ca: ghi dấu vết mức cao
+  const auditCriticalDown = (q, o, nowCritical, via) => {
+    if (lastReturn(o.id)?.critical === 1 && !nowCritical) q.audit('critical_downgrade', 'img_ext_order', o.id, { code: o.code, via, level: 'high' });
+  };
+  const draftConflict = (q, o) => {
+    if (!o.draft_by || o.draft_by === q.user.id) return false;
+    if (q.body.take_over !== true) q.fail(409, `Ca đang có bản nháp của ${nameOf(o.draft_by) || 'bác sĩ khác'}. Chỉ tiếp quản (take_over) khi đã trao đổi với người đó`, { draft_by_other: true });
+    return true;
   };
   r.post('/api/imaging/ptl/orders/:id/report', PTL, (q) => {
     const o = ptlOrder(q, q.params.id);
     if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả, không sửa báo cáo');
     const f = reportFields(q, q.body);
-    db.run('UPDATE img_ext_orders SET description = ?, conclusion = ?, radiologist_name = ?, radiologist_license = ?, critical = ? WHERE id = ?', f.description, f.conclusion, f.radiologist_name, f.radiologist_license, f.critical, o.id);
-    q.audit('report_save', 'img_ext_order', o.id, { critical: f.critical }); return { ok: true };
+    if (myRole(q) === 'doctor') {   // nháp của bác sĩ đọc phim: họ tên + CCHN KHÔNG nhận từ trình duyệt
+      const took = draftConflict(q, o), tk = q.body.template_key == null || q.body.template_key === '' ? null : String(q.body.template_key);
+      if (tk && !IMAGING_TEMPLATES.some(t => t.key === tk)) q.fail(400, 'Mẫu báo cáo không tồn tại', { field: 'template_key' });
+      db.run('UPDATE img_ext_orders SET description = ?, conclusion = ?, critical = ?, critical_note = ?, report_template = ?, draft_by = ?, draft_at = ? WHERE id = ?',
+        f.description, f.conclusion, f.critical, f.critical_note, tk ?? o.report_template, q.user.id, iso(), o.id);
+      if (took) q.audit('report_take_over', 'img_ext_order', o.id, { code: o.code, from_user: o.draft_by, level: 'high' });
+      q.audit('report_save', 'img_ext_order', o.id, { critical: f.critical, role: 'doctor' });
+      return { ok: true, report_state: 'draft' };
+    }
+    if (o.draft_by) q.fail(409, signedLocked(o) ? SIGNED_MSG : 'Ca đang có bản nháp của bác sĩ đọc phim', { signed_by_doctor: signedLocked(o) });
+    db.run('UPDATE img_ext_orders SET description = ?, conclusion = ?, radiologist_name = ?, radiologist_license = ?, critical = ?, critical_note = ? WHERE id = ?', f.description, f.conclusion, f.radiologist_name, f.radiologist_license, f.critical, f.critical_note, o.id);
+    q.audit('report_save', 'img_ext_order', o.id, { critical: f.critical, role: 'staff' });
+    return { ok: true, report_state: reportState(orderRow(o.id)) };
   });
+  // Nộp: đẩy báo cáo vào phòng khám + cảnh báo bác sĩ chỉ định (tin nguy kịch giữ tiền tố '[NGUY KỊCH]' cho nguồn đẩy bs_critical)
+  const finalize = (q, o, set) => {
+    const at = nowIso(), cols = Object.keys(set);
+    db.tx(() => {
+      db.run(`UPDATE img_ext_orders SET status = 'submitted', submitted_at = ?, performed_at = COALESCE(performed_at, ?), ${cols.map(c => c + ' = ?').join(', ')} WHERE id = ?`, at, at, ...cols.map(c => set[c]), o.id);
+      const note = set.critical && set.critical_note ? ` - Đã báo: ${set.critical_note}` : '';
+      const msg = `${set.critical ? '[NGUY KỊCH] ' : ''}Đối tác ${o.partner_name} đã nộp kết quả CĐHA ${o.code}: ${o.patient_code} ${o.patient_name} - ${o.service_name}${o.mismatch ? ' (CÓ TỆP LỆCH THÔNG TIN BỆNH NHÂN, cần kiểm tra)' : ''}${note}`;
+      for (const d of new Set([o.ordering_doctor_id, o.visit_doctor_id].filter(Boolean)))
+        db.run('INSERT INTO clinical_alerts(kind, doctor_id, visit_service_id, patient_id, message) VALUES (?,?,?,?,?)', 'imaging_ext', d, o.visit_service_id, o.patient_id, msg);
+    });
+    return at;
+  };
+  const noUploading = (q, o) => { if (db.get("SELECT 1 AS x FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'uploading'", o.id)) q.fail(409, 'Còn tệp đang tải lên, hãy chờ hoặc xóa tệp đó'); };
   r.post('/api/imaging/ptl/orders/:id/submit', PTL, (q) => {
     let o = ptlOrder(q, q.params.id);
+    if (myRole(q) === 'doctor') q.fail(409, 'Bác sĩ đọc phim dùng "Ký và nộp" (/sign); nộp kết quả PDF của trung tâm do bộ phận tiếp nhận làm');
     if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả hoặc đã đóng');
+    if (o.draft_by) q.fail(409, signedLocked(o) ? SIGNED_MSG : 'Ca đang có bản nháp của bác sĩ đọc phim, hãy để bác sĩ ký và nộp', { signed_by_doctor: signedLocked(o) });
     if (q.body.description !== undefined || q.body.conclusion !== undefined) {   // cho phép gửi báo cáo cùng lúc nộp
       const f = reportFields(q, q.body);
-      db.run('UPDATE img_ext_orders SET description = ?, conclusion = ?, radiologist_name = ?, radiologist_license = ?, critical = ? WHERE id = ?', f.description, f.conclusion, f.radiologist_name, f.radiologist_license, f.critical, o.id);
+      db.run('UPDATE img_ext_orders SET description = ?, conclusion = ?, radiologist_name = ?, radiologist_license = ?, critical = ?, critical_note = ? WHERE id = ?', f.description, f.conclusion, f.radiologist_name, f.radiologist_license, f.critical, f.critical_note, o.id);
       o = orderRow(o.id);
     }
     for (const [k, msg] of [['description', 'Thiếu mô tả hình ảnh'], ['conclusion', 'Thiếu kết luận'], ['radiologist_name', 'Thiếu họ tên bác sĩ đọc phim'], ['radiologist_license', 'Thiếu số chứng chỉ hành nghề bác sĩ đọc phim']])
       if (!String(o[k] || '').trim()) q.fail(400, msg, { field: k });
-    if (db.get("SELECT 1 AS x FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'uploading'", o.id)) q.fail(409, 'Còn tệp đang tải lên, hãy chờ hoặc xóa tệp đó');
-    if (!db.get("SELECT 1 AS x FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'ready'", o.id)) q.fail(400, 'Cần tải ít nhất một tệp ảnh hoặc PDF kết quả');
-    const at = nowIso();
-    db.tx(() => {
-      db.run("UPDATE img_ext_orders SET status = 'submitted', submitted_at = ?, performed_at = COALESCE(performed_at, ?) WHERE id = ?", at, at, o.id);
-      const msg = `${o.critical ? '[NGUY KỊCH] ' : ''}Đối tác ${o.partner_name} đã nộp kết quả CĐHA ${o.code}: ${o.patient_code} ${o.patient_name} - ${o.service_name}${o.mismatch ? ' (CÓ TỆP LỆCH THÔNG TIN BỆNH NHÂN, cần kiểm tra)' : ''}`;
-      for (const d of new Set([o.ordering_doctor_id, o.visit_doctor_id].filter(Boolean)))
-        db.run('INSERT INTO clinical_alerts(kind, doctor_id, visit_service_id, patient_id, message) VALUES (?,?,?,?,?)', 'imaging_ext', d, o.visit_service_id, o.patient_id, msg);
-    });
-    q.audit('submit', 'img_ext_order', o.id, { code: o.code, critical: o.critical, ...(o.critical ? { level: 'high' } : {}) });
+    if (o.critical && String(o.critical_note || '').trim().length < 3) q.fail(400, 'Kết quả nguy kịch: phải ghi đã báo cho ai, lúc nào (critical_note)', { field: 'critical_note' });
+    noUploading(q, o);
+    if (!imgStat(o.id).pdfs) q.fail(400, 'Cần tải PDF kết quả đã ký từ hệ thống của trung tâm (loại report_pdf) trước khi nộp', { field: 'report_pdf' });
+    finalize(q, o, { report_source: 'pdf', critical: o.critical, critical_note: o.critical ? o.critical_note : null });
+    auditCriticalDown(q, o, o.critical, 'submit');
+    q.audit('submit', 'img_ext_order', o.id, { code: o.code, critical: o.critical, source: 'pdf', ...(o.critical ? { level: 'high' } : {}) });
     return { status: 'submitted' };
   });
-  r.get('/api/imaging/ptl/stats', PTL, (q) => {
+  // Bác sĩ đọc phim KÝ và nộp: họ tên + CCHN lấy từ TÀI KHOẢN; chữ ký mô phỏng như approveImaging (modules/clinical/wave2.js)
+  r.post('/api/imaging/ptl/orders/:id/sign', PTL, (q) => {
+    const o = ptlOrder(q, q.params.id), b = q.body;
+    if (myRole(q) !== 'doctor') q.fail(403, 'Chỉ bác sĩ đọc phim (có chứng chỉ hành nghề) được ký báo cáo');
+    const me = db.get('SELECT full_name, practice_license_no FROM users WHERE id = ?', q.user.id), lic = String(me?.practice_license_no || '').trim();
+    if (!lic) q.fail(409, 'Tài khoản chưa có số chứng chỉ hành nghề (CCHN), không ký được. Hãy nhờ quản trị bổ sung');
+    // Hạn CCHN (users.license_expires_at hoặc giấy phép trong hồ sơ nhân sự, core/license.js): quá hạn thì không ký được
+    const lc = ctx.checkLicense ? ctx.checkLicense(q.user.id) : { ok: true };
+    if (!lc.ok) q.fail(409, lc.reason + '. Không ký được; hãy nhờ quản trị cập nhật', { license: 'invalid' });
+    if (!OPEN.includes(o.status)) q.fail(409, 'Ca đã nộp kết quả hoặc đã đóng');
+    noUploading(q, o);
+    const took = draftConflict(q, o);
+    const f = reportFields(q, { description: b.description ?? o.description, conclusion: b.conclusion ?? o.conclusion, critical: b.critical ?? !!o.critical, critical_note: b.critical_note ?? o.critical_note });
+    if (f.description.length < 5) q.fail(400, 'Thiếu mô tả hình ảnh (tối thiểu 5 ký tự)', { field: 'description' });
+    if (f.conclusion.length < 3) q.fail(400, 'Thiếu kết luận (tối thiểu 3 ký tự)', { field: 'conclusion' });
+    if (f.critical && f.critical_note.length < 3) q.fail(400, 'Kết quả nguy kịch: phải ghi đã báo cho ai, lúc nào (critical_note)', { field: 'critical_note' });
+    if (!db.get("SELECT 1 AS x FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'ready'", o.id)) q.fail(400, 'Cần có ít nhất một tệp ảnh hoặc PDF trước khi ký');
+    const name = String(me.full_name || '').trim(), readAt = nowIso();
+    const critNote = f.critical ? f.critical_note : null;
+    // Băm v2: thêm critical_note, partner_id, read_at và sha256 của mọi tệp sẵn sàng (đã sắp xếp)
+    const shas = db.all("SELECT sha256 FROM img_ext_files WHERE order_id = ? AND deleted_at IS NULL AND status = 'ready'", o.id).map(x => x.sha256 || '').sort();
+    const hash = SIG.hashV2([o.code, o.patient_code, o.partner_id, f.description, f.conclusion, f.critical, critNote ?? '', name, lic, readAt, shas]);
+    const signature = SIG.mockSign(hash);
+    finalize(q, o, { description: f.description, conclusion: f.conclusion, critical: f.critical, critical_note: critNote, radiologist_name: name, radiologist_license: lic,
+      read_by: q.user.id, read_at: readAt, sign_hash: hash, signature, report_source: 'doctor', hash_ver: SIG.HASH_VER, draft_by: q.user.id, draft_at: iso() });
+    auditCriticalDown(q, o, f.critical, 'sign');
+    if (took) q.audit('report_take_over', 'img_ext_order', o.id, { code: o.code, from_user: o.draft_by, level: 'high' });
+    q.audit('sign', 'img_ext_order', o.id, { code: o.code, sign_hash: hash, critical: f.critical, note: 'chữ ký mô phỏng; cần chữ ký số thật để có giá trị pháp lý', ...(f.critical ? { level: 'high' } : {}) });
+    return { status: 'submitted', sign_hash: hash, signature, read_at: readAt, signature_mode: 'mock' };
+  });  r.get('/api/imaging/ptl/stats', PTL, (q) => {
     const pid = ptl(q), month = q.query.month ?? nowIso().slice(0, 7);
     if (!isMonth(month)) q.fail(400, 'Tháng không hợp lệ (YYYY-MM)', { field: 'month' });
     const rows = db.all("SELECT code, status, modality, body_part, partner_cost, submitted_at, accepted_at FROM img_ext_orders WHERE partner_id = ? AND status IN ('submitted','completed') AND substr(submitted_at, 1, 7) = ? ORDER BY submitted_at, id", pid, month);
@@ -301,8 +434,9 @@ function routes(r, ctx) {
       patient_id: o.patient_id, patient_name: o.patient_name, patient_code: o.patient_code, service_name: o.service_name, partner_id: o.partner_id, partner_name: o.partner_name, modality: o.modality, body_part: o.body_part,
       contrast: !!o.contrast, priority: o.priority, note: o.note, scheduled_at: o.scheduled_at, performed_at: o.performed_at, submitted_at: o.submitted_at, accepted_at: o.accepted_at, cancel_reason: o.cancel_reason,
       partner_cost: o.partner_cost, price: o.price, mismatch: !!o.mismatch, mismatch_ack: !!o.mismatch_ack_at, critical: !!o.critical, consent_at: o.consent_at, ordering_doctor_name: o.ordering_doctor_name, created_at: o.created_at, can_view: v,
-      can_accept: v && o.status === 'submitted' };
-    if (v) Object.assign(out, { clinical_info: o.clinical_info, safety_note: o.safety_note, description: o.description, conclusion: o.conclusion, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license,
+      can_accept: v && o.status === 'submitted', can_return: v && o.status === 'submitted' && ['doctor', 'technician'].some(x => (q.user.roles || []).includes(x)),
+      read_by_name: nameOf(o.read_by), signed: o.report_source === 'doctor', report_source: o.report_source ?? (['submitted', 'completed'].includes(o.status) ? 'pdf' : null), returned_at: o.returned_at, return_reason: o.return_reason };
+    if (v) Object.assign(out, { sign_hash: o.sign_hash, signature: o.signature, signature_mode: o.signature ? 'mock' : null, read_at: o.read_at, critical_note: o.critical_note, clinical_info: o.clinical_info, safety_note: o.safety_note, description: o.description, conclusion: o.conclusion, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license,
       files: filesOf(o.id).map(fileMeta) });
     return out;
   };
@@ -366,7 +500,30 @@ function routes(r, ctx) {
     db.run("UPDATE img_ext_orders SET status = 'cancelled', cancel_reason = ?, cancelled_at = ? WHERE id = ?", reason.slice(0, 300), nowIso(), o.id);
     q.audit('cancel', 'img_ext_order', o.id, { reason }); return { status: 'cancelled' };
   });
-  r.get('/api/imaging/orders/:id/slip', STAFF, (q) => {
+  // Phòng khám trả ca đã nộp về đối tác sửa: ca -> in_progress, báo cáo thành nháp (giữ nội dung, bỏ chữ ký), ghi lý do + nhật ký
+  r.post('/api/imaging/orders/:id/return', ['doctor', 'technician'], (q) => {
+    const o = loadOrder(q, q.params.id); needView(q, o);
+    if (o.status !== 'submitted') q.fail(409, o.status === 'completed' ? 'Ca đã nhận kết quả, không trả về được' : 'Chỉ trả về được ca đối tác đã nộp kết quả');
+    const reason = String(q.body.reason ?? '').trim();
+    if (reason.length < 5) q.fail(400, 'Phải có lý do trả về (tối thiểu 5 ký tự)', { field: 'reason' });
+    if (reason.length > 500) q.fail(400, 'Lý do quá dài (tối đa 500 ký tự)', { field: 'reason' });
+    const at = new Date().toISOString();
+    // Ca bác sĩ đã ký: giữ bác sĩ đó làm chủ bản nháp (nhân viên đối tác không viết lại được); ca PDF: bỏ chủ nháp để nhân viên nộp lại PDF
+    const keepDoctor = o.report_source === 'doctor' && o.read_by ? o.read_by : null, notify = o.ordering_doctor_id ?? o.visit_doctor_id;
+    db.tx(() => {
+      db.run(`UPDATE img_ext_orders SET status = 'in_progress', submitted_at = NULL, read_by = NULL, read_at = NULL, sign_hash = NULL, signature = NULL, report_source = NULL, hash_ver = NULL, draft_by = ?, draft_at = ?,
+        returned_at = ?, return_reason = ?, returned_by = ? WHERE id = ?`, keepDoctor, null, at, reason, q.user.id, o.id);
+      db.run(`INSERT INTO img_ext_returns(order_id, reason, returned_by, prev_hash, description, conclusion, critical, critical_note, radiologist_name, radiologist_license, signature, sign_hash, read_by, read_at, report_source, hash_ver)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, o.id, reason, q.user.id, o.sign_hash ?? null, o.description ?? null, o.conclusion ?? null, o.critical ? 1 : 0, o.critical_note ?? null, o.radiologist_name ?? null,
+      o.radiologist_license ?? null, o.signature ?? null, o.sign_hash ?? null, o.read_by ?? null, o.read_at ?? null, o.report_source ?? null, o.hash_ver ?? null);
+      // Ca nguy kịch bị trả: báo người chỉ định (nếu không phải người trả); thông điệp trung tính, không dùng tiền tố nguy kịch
+      if (o.critical && notify && notify !== q.user.id)
+        db.run('INSERT INTO clinical_alerts(kind, doctor_id, visit_service_id, patient_id, message) VALUES (?,?,?,?,?)', 'imaging_return', notify, o.visit_service_id, o.patient_id,
+          `Ca CĐHA ${o.code} (${o.patient_code} ${o.patient_name}, ${o.service_name}) đã được trả về đối tác để sửa báo cáo. Lý do: ${reason}. Hãy theo dõi kết quả nộp lại.`);
+    });
+    q.audit('return', 'img_ext_order', o.id, { code: o.code, reason, prev_hash: o.sign_hash ?? null, prev_source: o.report_source ?? null, critical: o.critical ? 1 : 0, level: 'high' });
+    return { status: 'in_progress', returned_at: at };
+  });  r.get('/api/imaging/orders/:id/slip', STAFF, (q) => {
     const o = loadOrder(q, q.params.id), br = db.get('SELECT name, address, phone FROM branches WHERE id = ?', o.branch_id) || {};
     q.audit('print', 'img_ext_order', o.id, { code: o.code });
     const qr = QR.svg(`CDHA:${o.code}`, 4);
@@ -382,7 +539,7 @@ function routes(r, ctx) {
   r.get('/api/imaging/orders/:id/series', STAFF, (q) => {
     const o = loadOrder(q, q.params.id); needView(q, o);
     q.audit('view', 'img_ext_images', o.id, { code: o.code, patient_id: o.patient_id, via: 'staff' });
-    return { order: staffView(q, o), series: seriesOf(o), report: { description: o.description, conclusion: o.conclusion, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license, critical: !!o.critical }, report_pdf: pdfOf(o) };
+    return { order: staffView(q, o), series: seriesOf(o), report: { description: o.description, conclusion: o.conclusion, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license, critical: !!o.critical, critical_note: o.critical_note, read_by_name: nameOf(o.read_by), read_at: o.read_at, sign_hash: o.sign_hash, report_source: o.report_source }, report_pdf: pdfOf(o) };
   });
   r.get('/api/imaging/files/:id/download', STAFF, (q) => {
     const f = db.get('SELECT * FROM img_ext_files WHERE id = ? AND deleted_at IS NULL', Number(q.params.id));

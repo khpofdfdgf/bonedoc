@@ -910,6 +910,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/imaging/orders/:id` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
 | POST | `/api/imaging/orders/:id/accept` |  |  |  | [x] |  | [x] |  |  |  |  |  |  |  |  |
 | POST | `/api/imaging/orders/:id/cancel` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
+| POST | `/api/imaging/orders/:id/return` |  |  |  | [x] |  | [x] |  |  |  |  |  |  |  |  |
 | GET | `/api/imaging/orders/:id/series` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
 | GET | `/api/imaging/orders/:id/slip` |  |  | [x] | [x] | [x] | [x] | [x] |  |  |  |  |  |  |  |
 | GET | `/api/imaging/partners` |  |  | [x] | [x] | [x] | [x] | [x] |  |  | [x] |  |  |  |  |
@@ -923,9 +924,12 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/imaging/ptl/orders/:id/files` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | POST | `/api/imaging/ptl/orders/:id/report` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/orders/:id/series` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| POST | `/api/imaging/ptl/orders/:id/sign` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | POST | `/api/imaging/ptl/orders/:id/status` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | POST | `/api/imaging/ptl/orders/:id/submit` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/ptl/stats` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/templates` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
+| GET | `/api/imaging/ptl/worklist` |  |  |  |  |  |  |  |  |  |  |  |  | [x] |  |
 | GET | `/api/imaging/reconcile` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 
 ### /api/legal/

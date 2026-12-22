@@ -16,7 +16,7 @@ const SOURCES = [
   // Kết quả nguy kịch chưa ai xác nhận quá 30 phút (route gốc /api/clinical/lab/alerts chỉ bác sĩ nhận thấy; quản lý chỉ thấy tình trạng, không thấy nội dung).
   { kind: 'critical_unacked', tables: ['clinical_alerts', 'users'], need: (q) => q.user.allowed(['manager']),
     list: (q, { db }) => db.all(`SELECT a.id, a.created_at, u.full_name AS doctor, COALESCE(u.branch_id, 1) AS branch_id FROM clinical_alerts a LEFT JOIN users u ON u.id = a.doctor_id
-        WHERE a.kind = 'lab_critical' AND a.ack_at IS NULL AND a.created_at <= datetime('now', ?) ORDER BY a.id LIMIT 500`, `-${CRITICAL_MIN} minutes`)
+        WHERE a.kind IN ('lab_critical','imaging_critical') AND a.ack_at IS NULL AND a.created_at <= datetime('now', ?) ORDER BY a.id LIMIT 500`, `-${CRITICAL_MIN} minutes`)
       .filter((x) => q.scope.has(x.branch_id, 'records')).slice(0, 50)   // lấy rộng rồi lọc phạm vi: không bỏ sót
       .map((x) => A(`critical:${x.id}`, 'critical_unacked', 'high', 'Kết quả nguy kịch chưa ai xác nhận', `${x.doctor ? 'BS. ' + x.doctor + ' · ' : ''}đã chờ ${U.minutesSince(x.created_at)} phút`, x.created_at,
         { hint: 'Liên hệ bác sĩ phụ trách để xác nhận đã biết kết quả.' })) },

@@ -201,7 +201,7 @@ module.exports = {
       for (const x of db.all('SELECT user_id, region_id, is_admin FROM user_regions ORDER BY region_id')) (extra[x.user_id] ??= []).push({ region_id: x.region_id, is_admin: x.is_admin });
       const fr = q.query.region_id ? Number(q.query.region_id) : null, fk = ['staff', 'partner', 'owner'].includes(q.query.kind) ? q.query.kind : null;
       const nowIso = new Date().toISOString();
-      return db.all(`SELECT id, username, full_name, roles, branch_id, kind, partner_type, partner_id, expires_at, totp_enabled, practice_license_no, active, failed_logins, locked_until, created_at FROM users ORDER BY id`)
+      return db.all(`SELECT id, username, full_name, roles, branch_id, kind, partner_type, partner_id, partner_role, expires_at, totp_enabled, practice_license_no, license_expires_at, active, failed_logins, locked_until, created_at FROM users ORDER BY id`)
         .filter(u => q.user.isOwner || u.id === q.user.id || q.scope.canAdminBranch(u.branch_id || 1))
         .map(u => ({ ...u, region_id: regionOf[u.branch_id || 1] ?? 1, extra_regions: extra[u.id] || [] }))
         .filter(u => (fr == null || u.region_id === fr || u.extra_regions.some(x => x.region_id === fr)) && (!fk || u.kind === fk))
@@ -252,6 +252,8 @@ module.exports = {
       if (!target) fail(404, 'Không thấy người dùng');
       if (id === q.user.id && !active) fail(400, 'Không thể tự khóa tài khoản của mình');
       if (id !== q.user.id) ctx.accounts.assertManage(q, target);
+      // bật lại tài khoản đối tác = cho xem lại ca của mọi chi nhánh: chỉ admin toàn phòng khám (khóa thì admin khu vực vẫn làm được)
+      if (active && target.kind === 'partner') ctx.accounts.needGlobalAdmin(q);
       if (!active && adminCount() <= 1 && db.get(`SELECT 1 FROM users WHERE id = ? AND ${ADMIN_SQL}`, id)) fail(409, 'Đây là quản trị viên cuối cùng, không thể khóa');
       db.run('UPDATE users SET active = ? WHERE id = ?', active, id);
       if (!active) db.run('DELETE FROM sessions WHERE user_id = ?', id);   // không xóa vật lý, chỉ vô hiệu hóa

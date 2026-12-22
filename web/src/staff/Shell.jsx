@@ -15,7 +15,7 @@ import { StaffCtx, useRoute, useStored, cx } from './lib.js';
 import { AskHost, Empty, Item, Sheet, Spinner, ask } from './ui.js';
 import { appsFor, appOfScreen } from './apps.js';
 import OutboxBanner from '../ui/OutboxBanner.jsx';
-import { bind as bindOutbox, useOutbox } from '../lib/outbox.js';
+import { bind as bindOutbox, clearMine, useOutbox } from '../lib/outbox.js';
 import { syncPushOwner, pauseBeforeLogout } from './pushOwner.js';
 
 const mods = new Map();
@@ -60,7 +60,10 @@ export default function Shell({ me, reload, onLogout }) {
   pendingRef.current = box.pending;
   const logout = useCallback(async () => {
     const n = pendingRef.current;
-    if (n && !(await ask(`Còn ${n} việc chưa gửi được (mất mạng). Đăng xuất thì việc đó vẫn nằm trên máy này và chỉ gửi khi bạn đăng nhập lại. Vẫn đăng xuất?`, { title: 'Còn việc chưa gửi', ok: 'Đăng xuất', cancel: 'Ở lại' }))) return;
+    if (n) {
+      if (!(await ask(`Còn ${n} việc chưa gửi. Đăng xuất sẽ xóa chúng.`, { title: 'Còn việc chưa gửi', ok: 'Đăng xuất', cancel: 'Ở lại' }))) return;
+      await clearMine();   // nháp y khoa không nằm lại trên máy dùng chung
+    }
     await pauseBeforeLogout();   // máy dùng chung: người đã đăng xuất không còn nhận tin đẩy trên máy này
     onLogout();
   }, [onLogout]);

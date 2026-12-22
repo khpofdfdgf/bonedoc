@@ -3,7 +3,7 @@ const L = require('./lib');
 
 const DISPATCH = ['perm:delivery.dispatch'];
 const ACTORS = ['shipper', 'partner'];
-const SHIP_COLS = 'd.id, d.code, d.branch_id, d.status, d.source_type, d.source_id, d.recipient_name, d.recipient_phone, d.address, d.note, d.cod_amount, d.fee, d.requires_cold, d.assigned_to, d.carrier_partner_id, d.attempts, d.scheduled_at, d.picked_at, d.delivered_at, d.created_at, d.updated_at';
+const SHIP_COLS = 'd.id, d.code, d.branch_id, d.status, d.source_type, d.source_id, d.recipient_name, d.recipient_phone, d.address, d.note, d.courier_note, d.cod_amount, d.fee, d.requires_cold, d.assigned_to, d.carrier_partner_id, d.attempts, d.scheduled_at, d.picked_at, d.delivered_at, d.created_at, d.updated_at';
 
 module.exports = function routes(r, ctx) {
   const { services } = ctx;   // db theo yêu cầu lấy từ q.db; ctx.db chỉ dùng cho timer
@@ -57,7 +57,14 @@ module.exports = function routes(r, ctx) {
     };
   };
   const mustDispatch = (q, d) => { if (!who(q, d).dispatch) q.fail(403, 'Đơn không thuộc phạm vi của bạn'); };
-  const mustActor = (q, d) => { if (!who(q, d).actor) q.fail(403, 'Đơn này không được giao cho bạn'); };
+  // Người giao / đối tác vận chuyển: đơn không thuộc mình trả 404 giống đơn không tồn tại (không dò được id). Điều phối giữ 403.
+  const notFound = (q) => { if (q.user.kind !== 'partner' && q.user.can('delivery.dispatch')) q.fail(403, 'Đơn không thuộc phạm vi của bạn'); q.fail(404, 'Không thấy đơn giao'); };
+  const mustActor = (q, d) => { if (!who(q, d).actor) { if (q.user.kind !== 'partner' && q.user.can('delivery.dispatch')) q.fail(403, 'Đơn này không được giao cho bạn'); q.fail(404, 'Không thấy đơn giao'); } };
+  // Người giao không được biết lý do pháp lý có tên thuốc, nhóm thuốc, mã đơn thuốc: chỉ nhận lời chung.
+  const GENERIC_BLOCK = { code: 'not_deliverable', message: 'Đơn không giao được, liên hệ điều phối' };
+  const blocksFor = (w, blocks) => (w.dispatch || !blocks.length ? blocks : [GENERIC_BLOCK]);
+  // Sự kiện người giao được thấy kèm chi tiết; còn lại (lý do hủy, hoàn, phí, giữ ảnh...) là lời tự do của điều phối nên ẩn chi tiết.
+  const ACTOR_EVENTS = new Set(['assign', 'reassign', 'redeliver', 'pickup', 'delivered', 'failed', 'otp_resend', 'otp_reset', 'otp_wrong', 'otp_locked', 'cod_submitted']);
   const move = (q, d, from, to, sets = {}) => {
     const cols = Object.keys(sets);
     const res = q.db.run(`UPDATE deliveries SET status = ?, updated_at = ?${cols.map(c => `, ${c} = ?`).join('')} WHERE id = ? AND status IN (${from.map(() => '?').join(',')})`,
@@ -65,9 +72,11 @@ module.exports = function routes(r, ctx) {
     if (!res.changes) q.fail(409, 'Trạng thái đơn vừa thay đổi, hãy tải lại');
   };
   const reason = (q, v, field = 'reason') => { const s = String(v ?? '').trim(); if (s.length < 3) q.fail(400, 'Cần ghi lý do', { field }); return s.slice(0, 500); };
-  const view = (d, cfg, forActor) => ({
+  const view = (d, cfg, forActor, dispatch = false) => ({
     id: d.id, code: d.code, branch_id: d.branch_id, status: d.status, source_type: d.source_type, recipient_name: d.recipient_name,
-    recipient_phone: forActor ? d.recipient_phone : L.maskPhone(d.recipient_phone), address: d.address, note: d.note,
+    recipient_phone: forActor ? d.recipient_phone : L.maskPhone(d.recipient_phone), address: d.address,
+    // Đơn thuốc: người giao chỉ nhận courier_note do dược sĩ/điều phối đặt (không lộ ghi chú tự do). Đơn đối tác giữ note.
+    note: dispatch || d.source_type !== 'prescription' ? d.note : (d.courier_note ?? null), courier_note: d.courier_note ?? null,
     cod_amount: d.cod_amount || 0, fee: d.fee || 0, requires_cold: d.requires_cold ? 1 : 0, has_seal: d.seal_code ? 1 : 0,
     assigned_to: d.assigned_to, carrier_partner_id: d.carrier_partner_id, attempts: d.attempts || 0, max_attempts: cfg.max_attempts,
     scheduled_at: d.scheduled_at, picked_at: d.picked_at, delivered_at: d.delivered_at, created_at: d.created_at, updated_at: d.updated_at,
@@ -87,6 +96,8 @@ module.exports = function routes(r, ctx) {
     return () => messenger.send({ channel: 'sms', to: phone, delivery_id: d.id,
       text: `Ma nhan thuoc ${code} cho don ${d.code}. Chi doc ma nay cho nhan vien giao khi ban da nhan du hang.` });
   }
+
+  const courierNote = (q, v) => { const s = String(v ?? '').trim(); if (s.length > 200) q.fail(400, 'Ghi chú cho người giao tối đa 200 ký tự', { field: 'courier_note' }); return s || null; };
 
   // ---- Gán người giao / đối tác vận chuyển
   function assign(q, d, from, event) {
@@ -109,6 +120,7 @@ module.exports = function routes(r, ctx) {
       if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/.test(String(b.scheduled_at))) q.fail(400, 'Giờ hẹn không hợp lệ', { field: 'scheduled_at' });
       sets.scheduled_at = String(b.scheduled_at);
     }
+    if (b.courier_note !== undefined) sets.courier_note = courierNote(q, b.courier_note);
     const chk = L.legalCheck(q, ctx, d, cfg);
     if (chk.blocks.length) q.fail(409, chk.blocks[0].message, { blocks: chk.blocks });
     q.db.tx(() => {
@@ -210,7 +222,7 @@ module.exports = function routes(r, ctx) {
     if (q.query.assigned_to) rows = rows.filter(x => x.assigned_to === Number(q.query.assigned_to));
     if (q.query.carrier) rows = rows.filter(x => x.carrier_partner_id === Number(q.query.carrier));
     if (text) rows = rows.filter(x => [x.code, x.recipient_name, x.address, x.recipient_phone].some(v => String(v || '').toLowerCase().includes(text)));
-    let out = rows.map(x => ({ ...view(x, cfg, false), shipper_name: x.shipper_name }));
+    let out = rows.map(x => ({ ...view(x, cfg, false, true), shipper_name: x.shipper_name }));
     if (q.query.overdue === '1') out = out.filter(x => x.overdue);
     return out.slice(0, 500);
   });
@@ -352,7 +364,7 @@ module.exports = function routes(r, ctx) {
   r.get('/api/delivery/:id/proofs/:pid', ['perm:delivery.proof_view', 'shipper'], (q) => {
     const d = load(q, q.params.id), w = who(q, d);
     const viewer = w.dispatch && q.user.can('delivery.proof_view');
-    if (!viewer && !(w.actor && q.user.kind !== 'partner')) q.fail(403, 'Không có quyền xem ảnh xác nhận của đơn này');
+    if (!viewer && !(w.actor && q.user.kind !== 'partner')) { if (w.dispatch || w.actor || q.user.can('delivery.proof_view')) q.fail(403, 'Không có quyền xem ảnh xác nhận của đơn này'); notFound(q); }
     const p = q.db.get('SELECT id, delivery_id, kind, photo, signature, recipient_name, relation, lat, lng, otp_ok, reason, note, by_user, at, purged_at, legal_hold, hold_reason FROM delivery_proofs WHERE id = ? AND delivery_id = ?', Number(q.params.pid), d.id);
     if (!p) q.fail(404, 'Không thấy ảnh xác nhận');
     q.audit('delivery.proof_view', 'delivery_proof', p.id, { delivery_id: d.id, as: viewer ? 'dispatch' : 'shipper' });
@@ -363,11 +375,12 @@ module.exports = function routes(r, ctx) {
   // Chi tiết một đơn (điều phối, người giao, đối tác của đơn).
   const detail = (q) => {
     const d = load(q, q.params.id), w = who(q, d);
-    if (!w.dispatch && !w.actor) q.fail(403, 'Đơn không thuộc phạm vi của bạn');
+    if (!w.dispatch && !w.actor) notFound(q);
     const cfg = cfgOf(q), chk = L.legalCheck(q, ctx, d, cfg);
     const out = {
-      delivery: view(d, cfg, w.actor || w.dispatch), warnings: chk.warnings, blocks: chk.blocks,
-      events: q.db.all('SELECT id, event, from_status, to_status, actor, detail, at FROM delivery_events WHERE delivery_id = ? ORDER BY id', d.id),
+      delivery: view(d, cfg, w.actor || w.dispatch, w.dispatch), warnings: chk.warnings, blocks: blocksFor(w, chk.blocks),
+      events: q.db.all('SELECT id, event, from_status, to_status, actor, detail, at FROM delivery_events WHERE delivery_id = ? ORDER BY id', d.id)
+        .map(e => (w.dispatch || ACTOR_EVENTS.has(e.event) ? e : { ...e, detail: null })),
       proofs: q.db.all('SELECT p.id, p.kind, p.recipient_name, p.relation, p.otp_ok, p.reason, p.note, p.at, p.purged_at, p.legal_hold, (p.photo IS NOT NULL) AS has_photo, (p.signature IS NOT NULL) AS has_signature FROM delivery_proofs p WHERE delivery_id = ? ORDER BY id', d.id),
       can: { dispatch: w.dispatch, actor: w.actor, view_proof: (w.dispatch && q.user.can('delivery.proof_view')) || (w.actor && q.user.kind !== 'partner') },
     };
@@ -404,7 +417,8 @@ module.exports = function routes(r, ctx) {
     q.audit('delivery.return', 'delivery', d.id, why);
     try { ctx.services.pharmacy?.returnDelivery?.(q, d.id); }
     catch (e) {
-      q.db.tx(() => { move(q, { ...d, status: 'returned' }, ['returned'], 'failed'); ev(q, d, 'return_failed', { detail: String(e.message || e).slice(0, 300) }); });
+      q.db.tx(() => { move(q, { ...d, status: 'returned' }, ['returned'], 'failed'); ev(q, d, 'return_failed', { detail: 'Trả hàng không thành công' }); });
+      q.audit('delivery.return_failed', 'delivery', d.id, String(e.message || e).slice(0, 300));
       q.fail(e.status || 409, `Không hoàn được hàng về kho: ${e.message}`);
     }
     return { ok: true, status: 'returned' };
@@ -412,7 +426,7 @@ module.exports = function routes(r, ctx) {
   // Gửi lại mã nhận hàng: người giao (có giới hạn số lần) hoặc điều phối (mở khóa, không giới hạn).
   r.post('/api/delivery/:id/otp', ['perm:delivery.dispatch', 'shipper', 'partner'], (q) => {
     const d = load(q, q.params.id), w = who(q, d), cfg = cfgOf(q);
-    if (!w.dispatch && !w.actor) q.fail(403, 'Đơn không thuộc phạm vi của bạn');
+    if (!w.dispatch && !w.actor) notFound(q);
     if (d.status !== 'in_transit') q.fail(409, 'Chỉ gửi mã khi đơn đang giao');
     const o = q.db.get('SELECT * FROM delivery_otp WHERE delivery_id = ?', d.id);
     if (!w.dispatch) {
@@ -431,7 +445,7 @@ module.exports = function routes(r, ctx) {
     if (d.status !== 'assigned') q.fail(409, 'Đơn chưa ở trạng thái chờ nhận hàng');
     if ((d.attempts || 0) >= cfg.max_attempts) q.fail(409, 'Đã hết số lần giao, đơn phải hoàn về kho');
     const chk = L.legalCheck(q, ctx, d, cfg);
-    if (chk.blocks.length) q.fail(409, chk.blocks[0].message, { blocks: chk.blocks });
+    if (chk.blocks.length) q.fail(409, GENERIC_BLOCK.message, { blocks: [GENERIC_BLOCK] });
     if (d.seal_code && String(q.body.seal_code || '').trim().toUpperCase() !== String(d.seal_code).toUpperCase()) q.fail(400, 'Mã niêm phong trên gói không khớp', { field: 'seal_code' });
     if (d.requires_cold && !q.body.cold_ack) q.fail(400, 'Xác nhận đã có thùng giữ lạnh cho đơn này', { field: 'cold_ack' });
     let send;

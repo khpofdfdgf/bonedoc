@@ -5,7 +5,7 @@
 //   - Admin hệ thống: sysadmin (cổng /platform)
 //   - PK001 (phòng khám hiện có, data/clinic.db): chủ chu_pk; khu vực KV1-KV3, mỗi khu vực 1 chi nhánh,
 //     admin_kv1..3, nhân viên từng khu vực; liên khu vực mẫu 1-2 (bệnh nhân, bệnh án) và 2-3 (kho thuốc);
-//     đối tác: doitac_nhathuoc (mua thuốc), doitac_vanchuyen (vận chuyển), doitac_cdha (chẩn đoán hình ảnh: CT, MRI)
+//     đối tác: doitac_nhathuoc (mua thuốc), doitac_vanchuyen (vận chuyển), doitac_cdha (CĐHA: tiếp nhận, KTV chụp), bsdoc_cdha (CĐHA: bác sĩ đọc phim)
 //   - PK002: phòng khám thứ hai (gói Chuẩn), chủ chu_pk2, để thử tách dữ liệu
 // Mật khẩu chung: Demo@12345 (đổi bằng DEMO_PASSWORD).
 const path = require('node:path');
@@ -42,8 +42,8 @@ function seedClinic(code, build) {
   p.tenants.withTenantDb(code, (db) => {
     const user = (username, full_name, roles, branch_id = 1, extra = {}) => {
       if (db.get('SELECT 1 FROM users WHERE username = ?', username)) return db.get('SELECT id FROM users WHERE username = ?', username).id;
-      const id = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, kind, partner_type, partner_id, must_change_password)
-        VALUES (?,?,?,?,?,?,?,?,?,0)`, username, full_name, HASH, roles, branch_id, extra.license || null, extra.kind || 'staff', extra.partner_type || null, extra.partner_id || null).id;
+      const id = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, kind, partner_type, partner_id, partner_role, must_change_password)
+        VALUES (?,?,?,?,?,?,?,?,?,?,0)`, username, full_name, HASH, roles, branch_id, extra.license || null, extra.kind || 'staff', extra.partner_type || null, extra.partner_id || null, extra.partner_role || null).id;
       db.run("INSERT INTO audit_log(action, entity, entity_id, detail) VALUES ('seed_demo_user', 'user', ?, ?)", String(id), JSON.stringify({ username }));
       return id;
     };
@@ -87,19 +87,23 @@ seedClinic('PK001', (db, user) => {
   };
   link('Liên khu vực 1-2', [1, 2], 'patients,records');
   link('Liên khu vực 2-3', [2, 3], 'pharmacy');
-  const partnerRow = (code, name, note) => {
+  const partnerRow = (code, name, note, types = 'other') => {  // types phải chứa loại của tài khoản đối tác gắn vào (core/accounts.js checkPartnerLink)
     if (!db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ph_partners'")) return null;
     const r = db.get('SELECT id FROM ph_partners WHERE code = ?', code);
-    return r ? r.id : db.run("INSERT INTO ph_partners(code, name, types, notes) VALUES (?,?, 'other', ?)", code, name, note).id;
+    if (r) { db.run('UPDATE ph_partners SET types = ? WHERE id = ?', types, r.id); return r.id; }
+    return db.run('INSERT INTO ph_partners(code, name, types, notes) VALUES (?,?,?,?)', code, name, types, note).id;
   };
-  user('doitac_nhathuoc', 'Nhà thuốc Minh An (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'buyer', partner_id: partnerRow('DT-NTMA', 'Nhà thuốc Minh An (mẫu)', 'Đối tác mua thuốc (mẫu)') });
-  user('doitac_vanchuyen', 'Giao hàng Nhanh (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'logistics', partner_id: partnerRow('DT-GHN', 'Giao hàng Nhanh (mẫu)', 'Đối tác vận chuyển (mẫu)') });
+  user('doitac_nhathuoc', 'Nhà thuốc Minh An (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'buyer', partner_id: partnerRow('DT-NTMA', 'Nhà thuốc Minh An (mẫu)', 'Đối tác mua thuốc (mẫu)', 'buyer') });
+  user('doitac_vanchuyen', 'Giao hàng Nhanh (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'logistics', partner_id: partnerRow('DT-GHN', 'Giao hàng Nhanh (mẫu)', 'Đối tác vận chuyển (mẫu)', 'logistics') });
   // Trung tâm chẩn đoán hình ảnh: nhận ca chụp CT/MRI do phòng khám gửi, tải ảnh DICOM và kết quả đọc lên cổng đối tác.
   const cdha = partnerRow('DT-CDHA', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'Đối tác chẩn đoán hình ảnh: CT, MRI (mẫu)');
   if (cdha) db.run("UPDATE ph_partners SET types = 'imaging', address = COALESCE(address, '25 Lý Thường Kiệt, Hà Nội'), phone = COALESCE(phone, '0243000111') WHERE id = ?", cdha);
-  user('doitac_cdha', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'imaging', partner_id: cdha });
+  // Hai vị trí của đối tác CĐHA: tiếp nhận/KTV chụp (tải ảnh) và bác sĩ đọc phim (đọc ảnh, ký báo cáo; cần CCHN).
+  user('doitac_cdha', 'Trung tâm CĐHA Hòa Bình (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'imaging', partner_id: cdha, partner_role: 'staff' });
+  db.run("UPDATE users SET partner_role = 'staff' WHERE username = 'doitac_cdha' AND partner_role IS NULL");   // dữ liệu mẫu cũ
+  user('bsdoc_cdha', 'BS. Đọc phim CĐHA Hòa Bình (mẫu)', 'partner', 1, { kind: 'partner', partner_type: 'imaging', partner_id: cdha, partner_role: 'doctor', license: 'CCHN-CDHA-0001' });
   imagingServices(db);
-  out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển'], ['PK001', 'doitac_cdha', 'Đối tác chẩn đoán hình ảnh (CT, MRI)']);
+  out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển'], ['PK001', 'doitac_cdha', 'Đối tác CĐHA: tiếp nhận, KTV chụp'], ['PK001', 'bsdoc_cdha', 'Đối tác CĐHA: bác sĩ đọc phim']);
 });
 
 if (!p.tenants.rowOf('PK002')) p.createTenant({ code: 'PK002', name: 'Phòng khám Mẫu 2', plan_code: 'standard', owner_username: 'chu_pk2', owner_password: PW });

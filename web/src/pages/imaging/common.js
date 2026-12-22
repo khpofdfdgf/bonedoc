@@ -6,6 +6,9 @@ export const PRIORITIES = { routine: 'Thường', urgent: 'Ưu tiên', stat: 'Kh
 export const STATUS = {
   sent: ['warn', 'Đã gửi'], scheduled: ['warn', 'Đã hẹn'], in_progress: ['warn', 'Đang chụp'], submitted: ['ok', 'Đã nộp kết quả'], completed: ['ok', 'Đã nhận kết quả'], cancelled: ['bad', 'Đã hủy'],
 };
+// Trạng thái báo cáo (report_state của máy chủ): [màu, nhãn]
+export const REPORT_STATE = { draft: ['warn', 'Nháp'], signed: ['ok', 'Đã ký'], pdf: ['ok', 'PDF của trung tâm'], returned: ['bad', 'Bị trả lại'] };
+export const SOURCE_LABEL = { doctor: 'Bác sĩ đọc phim ký trên hệ thống (chữ ký mô phỏng)', pdf: 'PDF kết quả của trung tâm' };
 export const MATCH = { ok: 'Khớp hồ sơ', mismatch: 'LỆCH hồ sơ', unknown: 'Không có thông tin để đối chiếu' };
 
 export const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);

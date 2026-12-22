@@ -44,5 +44,7 @@ function migrate(db) {
   CREATE TABLE IF NOT EXISTS delivery_config(
     key TEXT PRIMARY KEY, value TEXT, updated_by INTEGER, updated_at TEXT);
   `);
+  // Ghi chú ngắn dành cho người giao (đơn thuốc): thay cho ghi chú tự do deliveries.note, vốn không tới người giao.
+  if (!db.hasColumn('deliveries', 'courier_note')) db.exec('ALTER TABLE deliveries ADD COLUMN courier_note TEXT');
 }
 module.exports = { migrate };

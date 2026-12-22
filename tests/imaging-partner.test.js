@@ -6,6 +6,7 @@ const C = require('../core/crypto');
 const { makeDicom, makeSeries } = require('./fixtures/dicom');
 const dicomLib = require('../modules/imaging/dicom');
 
+const PDF_BUF = Buffer.from('%PDF-1.4\nthử\n%%EOF');
 let s, bs, bs2, ktv, tt, ql, kt, ptA, ptB, bsPKB;
 let ids = {};   // dữ liệu mẫu PKA
 
@@ -238,6 +239,8 @@ test('HA: tệp lệch bệnh nhân bị đánh dấu, báo cả hai phía, phò
   assert.equal((await bs.get(`/api/imaging/orders/${o.id}`)).data.mismatch, true);
   // hoàn tất báo cáo + nộp
   assert.equal((await ptA.post(`/api/imaging/ptl/orders/${o.id}/report`, { description: 'Không thấy tổn thương', conclusion: 'Bình thường', radiologist_name: 'BS. Lê Minh', radiologist_license: '001234/HCM-CCHN' })).status, 200);
+  assert.equal((await ptA.post(`/api/imaging/ptl/orders/${o.id}/submit`, {})).status, 400, 'đợt 5: tiếp nhận nộp phải có PDF kết quả');
+  assert.equal((await upload(ptA, o.id, 'kq.pdf', PDF_BUF, 'report_pdf')).done.status, 200);
   assert.equal((await ptA.post(`/api/imaging/ptl/orders/${o.id}/submit`, {})).status, 200);
   const alert = s.inClinic('PKA', (sv, db) => db.get("SELECT * FROM clinical_alerts WHERE kind = 'imaging_ext' AND visit_service_id = ?", ids.vs2));
   assert.match(alert.message, /LỆCH/);
@@ -272,14 +275,14 @@ test('HA: báo cáo, hẹn giờ, nộp kết quả -> cảnh báo bác sĩ ch�
   assert.equal((await ptA.post(`/api/imaging/ptl/orders/${id}/report`, { description: 'Không thấy xuất huyết.', conclusion: 'Nhồi máu não cấp', radiologist_name: 'BS. Lê Minh', radiologist_license: '', critical: true })).status, 200);
   r = await ptA.post(`/api/imaging/ptl/orders/${id}/submit`, {});
   assert.equal(r.status, 400); assert.equal(r.data.field, 'radiologist_license');
-  assert.equal((await ptA.post(`/api/imaging/ptl/orders/${id}/report`, { description: 'Không thấy xuất huyết.', conclusion: 'Nhồi máu não cấp', radiologist_name: 'BS. Lê Minh', radiologist_license: '001234/HCM-CCHN', critical: true })).status, 200);
+  assert.equal((await ptA.post(`/api/imaging/ptl/orders/${id}/report`, { description: 'Không thấy xuất huyết.', conclusion: 'Nhồi máu não cấp', radiologist_name: 'BS. Lê Minh', radiologist_license: '001234/HCM-CCHN', critical: true, critical_note: 'Đã báo BS Nam qua điện thoại lúc 10:05' })).status, 200);
   // chưa có phòng khám nhận: không accept được
   assert.equal((await bs.post(`/api/imaging/orders/${id}/accept`, {})).status, 409);
   // ca không có tệp nào không nộp được
   const vsE = newVs(); ids.vsE = vsE; const e = await mkOrder({}, 'vsE');
   await ptA.post(`/api/imaging/ptl/orders/${e.id}/report`, { description: 'a', conclusion: 'b', radiologist_name: 'c', radiologist_license: 'd' });
   r = await ptA.post(`/api/imaging/ptl/orders/${e.id}/submit`, {});
-  assert.equal(r.status, 400); assert.match(r.data.error, /ít nhất một tệp/);
+  assert.equal(r.status, 400); assert.equal(r.data.field, 'report_pdf'); assert.match(r.data.error, /PDF/);
   // nộp
   assert.equal((await ptA.post(`/api/imaging/ptl/orders/${id}/submit`, {})).status, 200);
   const alerts = s.inClinic('PKA', (sv, db) => db.all("SELECT doctor_id, message, patient_id FROM clinical_alerts WHERE kind = 'imaging_ext' AND visit_service_id = ?", ids.vs));

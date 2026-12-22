@@ -198,7 +198,9 @@ function migrateShared(db) {
   // ---- Tài khoản: loại, đối tác, hạn dùng, 2FA
   // kind: owner (chủ phòng khám, đúng 1) | staff (nhân viên) | partner (đối tác, chỉ vào cổng đối tác)
   for (const [col, ddl] of [['kind', "TEXT NOT NULL DEFAULT 'staff'"], ['partner_type', 'TEXT'], ['partner_id', 'INTEGER'], ['expires_at', 'TEXT'],
-    ['totp_secret', 'TEXT'], ['totp_enabled', 'INTEGER DEFAULT 0'], ['totp_last_step', 'INTEGER'], ['backup_codes', 'TEXT'], ['email', 'TEXT']])
+    ['totp_secret', 'TEXT'], ['totp_enabled', 'INTEGER DEFAULT 0'], ['totp_last_step', 'INTEGER'], ['backup_codes', 'TEXT'], ['email', 'TEXT'],
+    ['partner_role', 'TEXT'],    // partner_role: vị trí trong đối tác (core/accounts.js PARTNER_ROLES), vd. CĐHA: staff | doctor
+    ['license_expires_at', 'TEXT']])   // hạn CCHN (YYYY-MM-DD) khi không có hồ sơ nhân sự, vd. bác sĩ đọc phim của đối tác
     if (!db.hasColumn('users', col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} ${ddl}`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_one_owner ON users(kind) WHERE kind = 'owner'");   // mỗi phòng khám đúng 1 tài khoản chủ
 

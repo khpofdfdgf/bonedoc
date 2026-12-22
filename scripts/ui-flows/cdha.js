@@ -190,6 +190,91 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
     return 'đúng';
   });
 
+  // ---- Đợt 5 (DPS): bác sĩ đọc phim của đối tác KÝ báo cáo; phòng khám xem người ký rồi trả ca về ----
+  await step('đợt 5: bác sĩ gửi ca thứ 2 (Khẩn); bác sĩ đọc phim bsdoc_cdha tải 1 tệp DICOM bằng API', async () => {
+    await B.reset();
+    await login('bacsi_kv1');
+    await mobile(false);
+    const svc = must(await F('GET', '/api/clinical/services'), 'dịch vụ').find((x) => x.category === 'imaging');
+    S.vs2 = must(await F('POST', `/api/clinical/encounters/${S.enc}/orders`, { service_id: svc.id, confirm_warnings: true, confirm_duplicate: true }), 'chỉ định CĐHA 2').id;
+    const o = must(await F('POST', '/api/imaging/orders', { visit_service_id: S.vs2, partner_id: S.partner, consent: true, modality: 'CT', body_part: 'Sọ não', priority: 'stat', partner_cost: 300000 }), 'gửi ca 2');
+    S.id2 = o.id; S.code2 = o.code;
+    await B.reset();
+    await login('bsdoc_cdha');
+    const buf = makeDicom({ patientName: `PHAM^VAN CDHA ${stamp}`, birthDate: '19790809', modality: 'CT', instance: 1 });
+    const init = must(await F('POST', `/api/imaging/ptl/orders/${S.id2}/files`, { name: 'ct1.dcm', size: buf.length, kind: 'dicom' }), 'khởi tạo tệp');
+    must(await F('PUT', `/api/imaging/ptl/files/${init.id}/parts/0`, { data: buf.toString('base64') }), 'tải phần');
+    must(await F('POST', `/api/imaging/ptl/files/${init.id}/complete`, {}), 'hoàn tất tệp');
+    const wl = must(await F('GET', '/api/imaging/ptl/worklist'), 'danh sách chờ đọc');
+    if (!wl.some((x) => x.id === S.id2 && x.ready_images === 1)) throw new Error('ca 2 không có trong danh sách chờ đọc');
+    return `ca ${S.code2}`;
+  });
+
+  await step('bác sĩ đọc phim (390 px): thấy mẫu, nguy kịch cần ghi chú, tên + CCHN chỉ đọc, Ký và nộp', async () => {
+    await mobile(true);
+    await open('img_ptl_orders');
+    await B.type('[data-role="img-lookup"]', S.code2);
+    await clickText('[data-page="img_ptl_orders"]', 'Mở ca');
+    if (!(await B.waitFor(`document.querySelector('[data-role="img-sign"]')`))) throw new Error('bác sĩ đọc phim không thấy nút Ký và nộp');
+    if (await B.exists('[data-role="img-submit"]')) throw new Error('bác sĩ không được thấy nút nộp PDF');
+    await B.waitFor(`document.querySelectorAll('[data-role="img-template"] option').length > 1`);
+    await B.select('[data-role="img-template"]', 'ct_head');
+    const desc = await B.waitFor(`document.querySelector('[data-role="img-desc"]').value.length > 20 && document.querySelector('[data-role="img-desc"]').value`);
+    if (!desc) throw new Error('mẫu không điền mô tả');
+    const lic = await B.ev(`[document.querySelector('[data-role="img-rname"]').readOnly, document.querySelector('[data-role="img-rlic"]').readOnly, document.querySelector('[data-role="img-rlic"]').value]`);
+    if (!lic[0] || !lic[1] || !String(lic[2]).includes('CCHN-CDHA-0001')) throw new Error('tên/CCHN phải chỉ đọc và lấy từ tài khoản: ' + JSON.stringify(lic));
+    await B.type('[data-role="img-concl"]', ' Nghi nhồi máu não cấp, cần xử trí ngay.');
+    await B.click('[data-role="img-critical"]');
+    await clickText('[data-page="img_ptl_orders"]', 'Ký và nộp');
+    await B.waitFor(`document.querySelector('${dlg}')`);
+    await clickText(dlg, 'Ký và nộp');
+    const t1 = await toast();
+    if (!/đã báo cho ai|critical_note|nguy kịch/i.test(t1 || '')) throw new Error('nguy kịch thiếu ghi chú phải bị chặn, nhận: ' + t1);
+    await B.type('[data-role="img-cnote"]', 'Đã báo BS chỉ định qua điện thoại lúc 10:05');
+    await clickText('[data-page="img_ptl_orders"]', 'Lưu nháp');
+    await shot('bsdoc-truoc-khi-ky-390');
+    await clickText('[data-page="img_ptl_orders"]', 'Ký và nộp');
+    await B.waitFor(`document.querySelector('${dlg}')`);
+    await clickText(dlg, 'Ký và nộp');
+    if (!(await B.waitFor(`document.querySelector('[data-role="img-signed"]')`, 10000))) throw new Error('chưa thấy thông tin đã ký');
+    if (!(await noHScroll())) throw new Error('trang cuộn ngang ở 390 px');
+    await shot('bsdoc-da-ky-390');
+    return await B.text('[data-role="img-signed"]');
+  });
+
+  await step('bác sĩ phòng khám: thấy người ký + CCHN + mã băm + nguy kịch, Trả về đối tác sửa; đối tác thấy lý do', async () => {
+    await B.reset();
+    await login('bacsi_kv1');
+    await mobile(false);
+    const al = must(await F('GET', '/api/clinical/lab/alerts?open=1'), 'cảnh báo');
+    if (!al.some((a) => a.kind === 'imaging_ext' && a.visit_service_id === S.vs2 && /^\[NGUY KỊCH\]/.test(a.message))) throw new Error('thiếu cảnh báo [NGUY KỊCH] cho ca 2');
+    await open('img_orders');
+    await B.waitFor(`[...document.querySelectorAll('[data-page="img_orders"] tbody tr')].some(r => r.textContent.includes(${JSON.stringify(S.code2)}))`);
+    await B.ev(`[...document.querySelectorAll('[data-page="img_orders"] tbody tr')].find(r => r.textContent.includes(${JSON.stringify(S.code2)})).click()`);
+    if (!(await B.waitFor(`document.querySelector('[data-role="img-signer"]')`))) throw new Error('không thấy người ký');
+    const signer = await B.text('[data-role="img-signer"]');
+    if (!signer.includes('CCHN-CDHA-0001')) throw new Error('người ký thiếu CCHN: ' + signer);
+    await shot('bacsi-thay-nguoi-ky');
+    await clickText('[data-page="img_orders"]', 'Trả về đối tác sửa');
+    await B.waitFor(`document.querySelector('#ask-form')`);
+    await B.type('#ask-form input, #ask-form textarea', 'Thiếu mô tả vùng hố sau');
+    await clickText(dlg, 'Đồng ý');
+    const t = await toast();
+    if (!/Đã trả ca về/.test(t || '')) throw new Error('toast: ' + t);
+    const o = must(await F('GET', `/api/imaging/orders/${S.id2}`), 'ca 2');
+    if (o.status !== 'in_progress' || o.return_reason !== 'Thiếu mô tả vùng hố sau') throw new Error('ca chưa được trả về: ' + o.status);
+    await B.reset();
+    await login('bsdoc_cdha');
+    await mobile(true);
+    await open('img_ptl_orders');
+    await B.type('[data-role="img-lookup"]', S.code2);
+    await clickText('[data-page="img_ptl_orders"]', 'Mở ca');
+    if (!(await B.waitFor(`document.querySelector('[data-role="img-returned"]')`))) throw new Error('đối tác không thấy lý do trả về');
+    if (!(await B.text('[data-role="img-returned"]')).includes('Thiếu mô tả vùng hố sau')) throw new Error('lý do sai');
+    await shot('bsdoc-bi-tra-lai-390');
+    return 'đúng';
+  });
+
   await step('tiếp tân (ca của người khác, không xem được ảnh) và kế toán (đối soát) mở img_orders', async () => {
     await B.reset();
     await login('tieptan_kv1');

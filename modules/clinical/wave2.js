@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const C = require('../../core/crypto');
 const ext = require('./ext');
 const D = require('./wave2_data');
+const SIG = require('../imaging/sig');
 
 const BLOCKED_DEFAULT = ['narcotic', 'psychotropic', 'precursor', 'radioactive', 'toxic', 'special_control'];
 const PHONE_RE = /^(\+84|0)\d{9,10}$/;
@@ -100,6 +101,9 @@ module.exports = {
       user_id INTEGER NOT NULL, client_id TEXT NOT NULL, encounter_id INTEGER, type TEXT NOT NULL, status TEXT NOT NULL,   -- applied | conflict | resolved_local | resolved_server
       payload TEXT, base_rev INTEGER, at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, client_id));
     `);
+    // Đợt 5: kết quả CĐHA nội bộ nguy kịch (critical_note: đã báo cho ai, lúc nào); khi duyệt thì báo bác sĩ chỉ định (clinical_alerts '[NGUY KỊCH]').
+    for (const [col, ddl] of [['critical', 'INTEGER NOT NULL DEFAULT 0'], ['critical_note', 'TEXT'], ['hash_ver', 'INTEGER']])
+      if (!db.hasColumn('clinical_imaging_reports', col)) db.exec(`ALTER TABLE clinical_imaging_reports ADD COLUMN ${col} ${ddl}`);
   },
 
   // ---------- Giao thuốc tận nơi ----------
@@ -320,8 +324,8 @@ ${dr.map(d => `<h2>${esc(d.title || d.base_label)}</h2><div style="max-width:320
       const sc = q.scope.sql('v.branch_id', 'records');
       const s = norm(q.query.q);
       const rows = db.all(IMG_SQL + ` WHERE vs.status <> 'cancelled' AND ${sc.sql} ORDER BY vs.id DESC LIMIT 300`, ...sc.params).map(o => {
-        const rep = db.get('SELECT status FROM clinical_imaging_reports WHERE visit_service_id = ?', o.id);
-        return { id: o.id, service_name: o.service_name, patient_code: o.patient_code, full_name: o.full_name, birth_year: o.dob ? String(o.dob).slice(0, 4) : null, gender: o.gender,
+        const rep = db.get('SELECT status, approved_by, hash, critical FROM clinical_imaging_reports WHERE visit_service_id = ?', o.id);
+        return { approved_by_id: rep?.approved_by ?? null, hash: rep?.hash ? String(rep.hash).slice(0, 12) : null, critical: !!rep?.critical, id: o.id, service_name: o.service_name, patient_code: o.patient_code, full_name: o.full_name, birth_year: o.dob ? String(o.dob).slice(0, 4) : null, gender: o.gender,
           accession: o.accession, created_at: o.created_at, branch_id: o.branch_id, region_id: h.regionOf(q, o.branch_id), report_status: rep?.status ?? 'pending',
           studies: db.get('SELECT COUNT(*) AS n FROM clinical_imaging_studies WHERE visit_service_id = ?', o.id).n };
       }).filter(x => (!st || x.report_status === st) && (!s || norm(x.full_name).includes(s) || norm(x.patient_code).includes(s) || norm(x.service_name).includes(s)));
@@ -336,7 +340,8 @@ ${dr.map(d => `<h2>${esc(d.title || d.base_label)}</h2><div style="max-width:320
       const rep = db.get('SELECT * FROM clinical_imaging_reports WHERE visit_service_id = ?', o.id);
       const visible = rep && (rep.status === 'approved' || reporter);
       q.audit('view', 'patient_record', o.patient_id, { via: 'imaging_report', visit_service_id: o.id, ...(why === 'linked' ? h.srcDetail(q, why, o.branch_id) : {}) });
-      return { order: { id: o.id, service_name: o.service_name, patient_code: o.patient_code, full_name: o.full_name, dx_hint: o.dx_hint, order_note: o.order_note, accession: o.accession },
+      return { order: { id: o.id, service_name: o.service_name, patient_code: o.patient_code, full_name: o.full_name, dx_hint: o.dx_hint, order_note: o.order_note, accession: o.accession,
+          birth_year: o.dob ? String(o.dob).slice(0, 4) : null, dob: o.dob ?? null, gender: o.gender ?? null },   // nhận diện 2 yếu tố trước khi đọc/ký
         report_status: rep ? rep.status : 'pending', report: visible ? repView(db, rep) : null, studies: studiesOf(h, o.id), can_report: reporter, templates: reporter ? D.IMAGING_TEMPLATES : undefined };
     });
     r.post('/api/clinical/imaging/:id/report', ['perm:clinical.imaging_report'], (q) => {
@@ -349,8 +354,12 @@ ${dr.map(d => `<h2>${esc(d.title || d.base_label)}</h2><div style="max-width:320
       const description = String(q.body.description ?? tpl?.description ?? '').trim(), conclusion = String(q.body.conclusion ?? tpl?.conclusion ?? '').trim();
       must(q, description.length >= 5 && description.length <= 4000, 'Cần nhập mô tả hình ảnh (5-4000 ký tự)');
       must(q, conclusion.length >= 3 && conclusion.length <= 2000, 'Cần nhập kết luận (3-2000 ký tự)');
-      if (cur) db.run('UPDATE clinical_imaging_reports SET template_key = ?, description = ?, conclusion = ?, reported_by = ?, reported_at = ? WHERE id = ?', q.body.template_key ?? cur.template_key, description, conclusion, q.user.id, nowIso(), cur.id);
-      else db.run('INSERT INTO clinical_imaging_reports(visit_service_id, template_key, description, conclusion, reported_by, reported_at) VALUES (?,?,?,?,?,?)', o.id, q.body.template_key ?? null, description, conclusion, q.user.id, nowIso());
+      // Nguy kịch: bắt buộc ghi đã báo cho ai, lúc nào (critical_note); giữ nguyên giá trị cũ khi không gửi
+      const critical = q.body.critical !== undefined ? (q.body.critical === true || q.body.critical === 1 ? 1 : 0) : (cur?.critical ? 1 : 0);
+      const criticalNote = critical ? String(q.body.critical_note ?? cur?.critical_note ?? '').trim().slice(0, 500) : null;
+      must(q, !critical || criticalNote.length >= 3, 'Kết quả nguy kịch: phải ghi đã báo cho ai, lúc nào (critical_note)');
+      if (cur) db.run('UPDATE clinical_imaging_reports SET template_key = ?, description = ?, conclusion = ?, critical = ?, critical_note = ?, reported_by = ?, reported_at = ? WHERE id = ?', q.body.template_key ?? cur.template_key, description, conclusion, critical, criticalNote, q.user.id, nowIso(), cur.id);
+      else db.run('INSERT INTO clinical_imaging_reports(visit_service_id, template_key, description, conclusion, critical, critical_note, reported_by, reported_at) VALUES (?,?,?,?,?,?,?,?)', o.id, q.body.template_key ?? null, description, conclusion, critical, criticalNote, q.user.id, nowIso());
       q.audit('imaging_report_save', 'visit_service', o.id, { template: q.body.template_key ?? null });
       return { ok: true, status: 'draft' };
     });
@@ -359,12 +368,29 @@ ${dr.map(d => `<h2>${esc(d.title || d.base_label)}</h2><div style="max-width:320
       const rep = db.get('SELECT * FROM clinical_imaging_reports WHERE visit_service_id = ?', o.id);
       must(q, rep, 'Chưa có báo cáo để duyệt', 409);
       must(q, rep.status === 'draft', 'Báo cáo đã được duyệt', 409);
-      needLicense(q);
+      const lic = needLicense(q);
       const cert = needCert(q);
-      const hash = crypto.createHash('sha256').update(`${o.id}|${o.patient_code}|${rep.description}|${rep.conclusion}|${q.user.id}`).digest('hex');
-      const signature = 'MOCK-SIG-' + crypto.createHmac('sha256', C.sha256('imgsig:' + (process.env.CLINIC_KEY || 'k'))).update(hash).digest('hex').slice(0, 32).toUpperCase();
-      db.run("UPDATE clinical_imaging_reports SET status = 'approved', approved_by = ?, approved_at = ?, hash = ?, signature = ?, cert_serial = ? WHERE id = ?", q.user.id, nowIso(), hash, signature, cert.serial, rep.id);
-      q.audit('imaging_report_approve', 'visit_service', o.id, { hash, cert: cert.serial, note: 'chữ ký mô phỏng; cần nhà cung cấp chữ ký số để có giá trị pháp lý' });
+      // Băm v2 (hash_ver = 2): thêm critical, critical_note, CCHN người duyệt và giờ duyệt. Báo cáo cũ giữ hash_ver NULL (băm v1) nên không bị báo sai.
+      const at = nowIso();
+      const hash = SIG.hashV2([o.id, o.patient_code, rep.description, rep.conclusion, rep.critical ? 1 : 0, rep.critical ? (rep.critical_note ?? '') : '', q.user.id, lic, at]);
+      const signature = SIG.mockSign(hash);
+      db.run("UPDATE clinical_imaging_reports SET status = 'approved', approved_by = ?, approved_at = ?, hash = ?, signature = ?, cert_serial = ?, hash_ver = ? WHERE id = ?", q.user.id, at, hash, signature, cert.serial, SIG.HASH_VER, rep.id);
+      q.audit('imaging_report_approve', 'visit_service', o.id, { hash, cert: cert.serial, note: 'chữ ký mô phỏng; cần nhà cung cấp chữ ký số để có giá trị pháp lý', ...(rep.critical ? { critical: 1, level: 'high' } : {}) });
+      // Nguy kịch: báo bác sĩ chỉ định (tiền tố '[NGUY KỊCH]': nguồn tin đẩy bs_critical gửi tin khẩn). Chỉ định không ghi bác sĩ (lễ tân / dịch vụ tự thêm):
+      // báo bác sĩ của lượt khám. Đã có người chỉ định thì không báo bác sĩ lượt khám. Người duyệt chính là người nhận thì không báo.
+      // Không có ai: vẫn tạo dòng cảnh báo (gắn người duyệt, không tiền tố) để chưa xác nhận quá 30 phút thì quản lý thấy (m_ql/alerts, ql_critical_unacked) + audit mức cao.
+      if (rep.critical) {
+        const orderedBy = db.get('SELECT ordered_by FROM visit_services WHERE id = ?', o.id)?.ordered_by;
+        const target = orderedBy ?? db.get('SELECT doctor_id FROM visits WHERE id = ?', o.visit_id)?.doctor_id ?? null;
+        const text = `Kết quả chẩn đoán hình ảnh: ${o.patient_code} ${o.full_name} - ${o.service_name}: ${rep.conclusion}`;
+        if (target) {
+          if (target !== q.user.id) db.run('INSERT INTO clinical_alerts(kind, doctor_id, visit_service_id, patient_id, message) VALUES (?,?,?,?,?)', 'imaging_critical', target, o.id, o.patient_id, '[NGUY KỊCH] ' + text);
+        } else {
+          db.run('INSERT INTO clinical_alerts(kind, doctor_id, visit_service_id, patient_id, message) VALUES (?,?,?,?,?)', 'imaging_critical', q.user.id, o.id, o.patient_id,
+            'Kết quả nguy kịch chưa có người nhận (chỉ định và lượt khám không ghi bác sĩ). ' + text);
+          q.audit('imaging_critical_unrouted', 'visit_service', o.id, { level: 'high' });
+        }
+      }
       return { ok: true, status: 'approved', hash, signature };
     }
     r.post('/api/clinical/imaging/:id/approve', ['perm:clinical.imaging_report'], (q) => approveImaging(q, q.params.id));
@@ -662,7 +688,8 @@ function repView(db, rep) {
   const by = rep.approved_by ? db.get('SELECT full_name FROM users WHERE id = ?', rep.approved_by)?.full_name : null;
   const rb = db.get('SELECT full_name FROM users WHERE id = ?', rep.reported_by)?.full_name;
   return { visit_service_id: rep.visit_service_id, status: rep.status, template_key: rep.template_key, description: rep.description, conclusion: rep.conclusion, reported_by: rb ?? null, reported_at: rep.reported_at,
-    approved_by: by, approved_at: rep.approved_at, signature: rep.signature, cert_serial: rep.cert_serial, signature_mode: rep.signature ? 'mock' : null };
+    approved_by: by, approved_by_id: rep.approved_by ?? null, approved_at: rep.approved_at, signature: rep.signature, cert_serial: rep.cert_serial, signature_mode: rep.signature ? 'mock' : null,
+    hash: rep.hash ?? null, critical: !!rep.critical, critical_note: rep.critical_note ?? null };
 }
 function studiesOf(h, vsId) {
   const tpl = h.db.get("SELECT value FROM settings WHERE key = 'clinical.pacs_url_template'")?.value || '';

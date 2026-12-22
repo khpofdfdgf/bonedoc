@@ -4,13 +4,16 @@
 
 module.exports = [
   {
-    // Cảnh báo kết quả nguy kịch mới -> đúng bác sĩ đã chỉ định (clinical_alerts.doctor_id), khẩn.
+    // Cảnh báo kết quả NGUY KỊCH mới -> đúng bác sĩ đã chỉ định (clinical_alerts.doctor_id), khẩn.
+    // clinical_alerts còn có tin 'imaging_ext' (đối tác CĐHA nộp kết quả) và 'imaging_critical' (CĐHA nội bộ nguy kịch): chỉ tin có tiền tố '[NGUY KỊCH]' là nguy kịch;
+    // tin thường đi nguồn bs_imaging ("Có kết quả mới"). Chỉ so tiền tố trong SQL, không đọc nội dung tin.
     key: 'bs_critical',
     tables: ['clinical_alerts'],
     every: 30,
     start: (db) => db.get('SELECT COALESCE(MAX(id), 0) AS m FROM clinical_alerts').m,
-    scan: (db, mark) => db.all('SELECT id, doctor_id FROM clinical_alerts WHERE id > ? ORDER BY id LIMIT 200', mark)
-      .map((r) => ({ id: r.id, users: [r.doctor_id] })),
+    scan: (db, mark) => db.all(`SELECT id, doctor_id, (kind = 'lab_critical' OR message LIKE '[NGUY KỊCH]%') AS crit
+        FROM clinical_alerts WHERE id > ? ORDER BY id LIMIT 200`, mark)
+      .map((r) => ({ id: r.id, users: r.crit ? [r.doctor_id] : [] })),
     kind: 'critical',
     quiet: 60,
     urgent: true,
@@ -31,6 +34,23 @@ module.exports = [
         LEFT JOIN clinical_lab_orders l ON l.visit_service_id = vs.id
         WHERE r.id > ? ORDER BY r.id LIMIT 200`, mark)
       .map((r) => ({ id: r.id, users: r.critical || !r.doctor_id || r.doctor_id === r.result_by ? [] : [r.doctor_id] })),
+    kind: 'results',
+    quiet: 900,
+    urgent: false,
+    title: 'Có kết quả mới',
+    body: (n) => (n > 1 ? `Có ${n} kết quả mới cần xem` : 'Có kết quả mới cần xem'),
+    ref: '#bs_results',
+  },
+  {
+    // Đối tác CĐHA nộp kết quả (clinical_alerts kind 'imaging_ext' không có tiền tố '[NGUY KỊCH]') -> bác sĩ chỉ định / bác sĩ lượt khám.
+    // Cùng kind 'results' với bs_results nên bộ quét gộp chung một tin "Có kết quả mới".
+    key: 'bs_imaging',
+    tables: ['clinical_alerts'],
+    every: 60,
+    start: (db) => db.get('SELECT COALESCE(MAX(id), 0) AS m FROM clinical_alerts').m,
+    scan: (db, mark) => db.all(`SELECT id, doctor_id, (kind = 'imaging_ext' AND message NOT LIKE '[NGUY KỊCH]%') AS normal
+        FROM clinical_alerts WHERE id > ? ORDER BY id LIMIT 200`, mark)
+      .map((r) => ({ id: r.id, users: r.normal ? [r.doctor_id] : [] })),
     kind: 'results',
     quiet: 900,
     urgent: false,

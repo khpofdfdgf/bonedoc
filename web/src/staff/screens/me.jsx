@@ -22,7 +22,10 @@ export default function Me({ me }) {
       setPush(await pushState('staff'));
     } finally { setBusy(false); }
   };
-  const roles = (me.user.roles || []).map((r) => me.roles?.[r] || r).join(', ');
+  // Đối tác: loại đối tác + vị trí (vd. "Chẩn đoán hình ảnh · Bác sĩ đọc phim"); nhân viên: các vai trò.
+  const roles = me.user.kind === 'partner'
+    ? [me.partner_types?.[me.user.partner_type] || 'Đối tác', me.partner_roles?.[me.user.partner_type]?.[me.user.partner_role]?.label].filter(Boolean).join(' · ')
+    : (me.user.roles || []).map((r) => me.roles?.[r] || r).join(', ');
   return (
     <Screen title="Tôi">
       <Section title="Tài khoản">

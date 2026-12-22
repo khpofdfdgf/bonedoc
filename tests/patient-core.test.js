@@ -135,13 +135,13 @@ test('nền tảng: route bệnh nhân phải bắt đầu /api/patient/, dịch
     assert.ok(s.p.planOf('pro').features.includes('patient_app'));
     assert.ok(!s.p.planOf('basic').features.includes('patient_app'));
     // loại đối tác CĐHA tạo được tài khoản
-    const admin = await s.staff('PKA', 'chu');
-    const r = await admin.post('/api/users', { kind: 'partner', partner_type: 'imaging', username: 'cdha_test', full_name: 'Trung tâm CĐHA', password: 'Passw0rd123' });
-    assert.equal(r.status, 200, JSON.stringify(r.data));
     const ql = await s.staff('PKA', 'quanly');
     const pt = await ql.post('/api/ph/partners', { name: 'Trung tâm CĐHA Thử', types: ['imaging'] });
     assert.equal(pt.status, 200, JSON.stringify(pt.data));
     assert.ok((await ql.get('/api/ph/partner-options?type=imaging')).data.some(x => x.id === pt.data.id));
+    const admin = await s.staff('PKA', 'chu');
+    const r = await admin.post('/api/users', { kind: 'partner', partner_type: 'imaging', partner_id: pt.data.id, username: 'cdha_test', full_name: 'Trung tâm CĐHA', password: 'Passw0rd123' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
   } finally { await s.stop(); }
 });
 

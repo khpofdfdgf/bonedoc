@@ -61,7 +61,7 @@ module.exports = [
     start: (db) => db.get('SELECT COALESCE(MAX(id), 0) AS m FROM clinical_alerts').m,
     // id tăng dần theo thời gian nên "quá 30 phút" chỉ lọc từ đầu dãy: dòng trẻ hơn chưa trả thì mốc chưa vượt qua nó
     scan: (db, mark) => db.all(`SELECT a.id, COALESCE(u.branch_id, 1) AS branch_id FROM clinical_alerts a LEFT JOIN users u ON u.id = a.doctor_id
-        WHERE a.id > ? AND a.kind = 'lab_critical' AND a.ack_at IS NULL AND a.created_at <= datetime('now', '-30 minutes') ORDER BY a.id LIMIT 200`, mark)
+        WHERE a.id > ? AND a.kind IN ('lab_critical','imaging_critical') AND a.ack_at IS NULL AND a.created_at <= datetime('now', '-30 minutes') ORDER BY a.id LIMIT 200`, mark)
       .map((r) => ({ id: r.id, roles: ['manager'], branch_id: r.branch_id })),
     kind: 'ql_critical',
     quiet: 1800,

@@ -22,7 +22,7 @@ node server.js
 - Cổng quản trị nền tảng: http://127.0.0.1:3000/platform (tài khoản `sysadmin`).
 - Lần đầu, mật khẩu `sysadmin` nằm trong `data/sysadmin-initial-password.txt`. Đăng nhập, đổi mật khẩu, bật 2FA, rồi xóa tệp đó.
 - Dữ liệu mẫu (chỉ để chạy thử, dừng máy chủ trước): `node scripts/seed-platform-demo.js`. Mật khẩu chung `Demo@12345`.
-  - PK001: `chu_pk` (chủ), `admin_kv1..3`, `bacsi_kv1..3`, `tieptan_kv1..3`, `duocsi_kv1..3`, `thungan_kv1..3`, `giaohang_kv1..3`, `ktv_kv1`, `dieuduong_kv1`, `quanly_kv1`, `ketoan_kv1`, `nhansu_kv1`, `doitac_nhathuoc`, `doitac_vanchuyen`, `doitac_cdha` (trung tâm chẩn đoán hình ảnh).
+  - PK001: `chu_pk` (chủ), `admin_kv1..3`, `bacsi_kv1..3`, `tieptan_kv1..3`, `duocsi_kv1..3`, `thungan_kv1..3`, `giaohang_kv1..3`, `ktv_kv1`, `dieuduong_kv1`, `quanly_kv1`, `ketoan_kv1`, `nhansu_kv1`, `doitac_nhathuoc`, `doitac_vanchuyen`, `doitac_cdha` (trung tâm chẩn đoán hình ảnh: tiếp nhận), `bsdoc_cdha` (bác sĩ đọc phim của trung tâm).
   - PK002: `chu_pk2`, `bacsi_pk2`, `tieptan_pk2`.
   - Bảng giá mẫu có thêm dịch vụ CT, MRI (`CT01`, `CT02`, `MR01`, `MR02`) để thử gửi ca cho đối tác.
 - Quên mật khẩu: `node scripts/reset-password.js <tên> --clinic PK001` (hoặc `--platform` cho sysadmin).
@@ -61,6 +61,19 @@ Thiết kế và hợp đồng giữa các phần: `docs/WAVE3_BRIEF.md`, báo c
   Check-in, phát thuốc, lấy mẫu, duyệt cần có mạng.
 - Máy quét dùng camera (BarcodeDetector, không có thì bộ giải mã QR/mã vạch viết bằng JS); luôn có ô gõ tay.
 - Thiết kế: `docs/WAVE4_BRIEF.md`, báo cáo từng nhóm `docs/wave4/*.md`, rà soát bảo mật `docs/wave4/REVIEW.md`.
+
+### App đối tác (cũng ở `/m`, đăng nhập bằng tài khoản đối tác)
+
+| App | Ai dùng | Việc chính |
+|---|---|---|
+| Ca chụp | Đối tác CĐHA (tiếp nhận / KTV chụp) | Nhận ca, quét phiếu hẹn `CDHA:<mã ca>`, hẹn giờ, chụp, tải ảnh từ điện thoại, đối soát |
+| Đọc phim | Bác sĩ đọc phim của đối tác; bác sĩ phòng khám có quyền đọc CĐHA | Chờ đọc, xem ảnh, viết theo mẫu, nguy kịch, ký bằng tài khoản (CCHN còn hạn) |
+| Mua thuốc | Nhà thuốc đối tác | Đặt hàng, theo dõi đơn, công nợ |
+| Giao hàng | Đối tác vận chuyển; nhân viên giao hàng | Nhận hàng, mã nhận hàng, ảnh + chữ ký, thu hộ, nộp tiền |
+
+- Vị trí trong đối tác (tiếp nhận / bác sĩ đọc phim), số CCHN và hạn CCHN: trang Tài khoản (quản trị).
+- Tài khoản mẫu: `doitac_cdha` (tiếp nhận), `bsdoc_cdha` (bác sĩ đọc phim), `doitac_nhathuoc`, `doitac_vanchuyen`, `giaohang_kv1`.
+- Thiết kế: `docs/WAVE5_BRIEF.md`, báo cáo `docs/wave5/*.md`.
 
 ## Giao diện React (`web/`)
 

@@ -8,6 +8,9 @@
 //       label: chữ hiện cho người dùng ("Sinh hiệu - phiếu A012"), KHÔNG chứa chẩn đoán/kết quả.
 //   useOutbox() -> { pending, failed: [{ id, label, error }], flush(), discard(id), offline, needLogin }   (của người đang bind)
 //   flush() -> Promise<void>
+//   clearMine() -> Promise<void>   xóa mọi việc của người đang bind (gọi khi đăng xuất, sau khi người dùng đồng ý)
+//   Hạn theo việc: nháp dp (key 'dp:') 8 giờ, việc khác 24 giờ. 409 của việc 'dp:' = xung đột (failed + lời báo), việc khác = trùng.
+//   take_over không bao giờ nằm trong thân xếp hàng.
 // Lưu: IndexedDB 'bonedoc-outbox'. Thân yêu cầu mã hóa AES-GCM bằng khóa WebCrypto KHÔNG TRÍCH XUẤT được (lưu trong chính IndexedDB:
 // mã nguồn trang không đọc được byte của khóa). Không dùng localStorage/Cache Storage. Logic thuần: outbox-core.js.
 import { useSyncExternalStore } from 'react';
@@ -113,7 +116,7 @@ export async function send({ method = 'POST', url, body, label, key } = {}) {
   await reload();
   if (!core.hasRoom(S.items, S.userId, S.clinic)) throw new Error('Hộp thư đi đầy, hãy gửi hoặc bỏ bớt việc chờ');
   const now = Date.now();
-  const item = { userId: S.userId, clinic: S.clinic, method, url, label: String(label || 'Việc chờ gửi').slice(0, 80), key: key || null, createdAt: now, attempts: 0, nextAt: now + core.BASE_DELAY_MS, status: 'pending', body: await seal(body) };
+  const item = { userId: S.userId, clinic: S.clinic, method, url, label: String(label || 'Việc chờ gửi').slice(0, 80), key: key || null, createdAt: now, attempts: 0, nextAt: now + core.BASE_DELAY_MS, status: 'pending', body: await seal(core.queueBody(body)) };
   const next = core.enqueue(S.items, item);
   const replaced = S.items.filter((x) => !next.includes(x));
   try { item.id = await idbAdd(item); } catch { item.id = --S.memId; }
@@ -137,7 +140,7 @@ async function run(force) {
     await reload();
     const now = Date.now(), me = { userId: S.userId, clinic: S.clinic };
     // quá hạn của MỌI người trên máy: bỏ thân yêu cầu (máy dùng chung, người kia có thể không quay lại)
-    for (const it of core.expiredAll(S.items, now)) await patchItem(it, core.expirePatch());
+    for (const it of core.expiredAll(S.items, now)) await patchItem(it, core.expirePatch(it));
     const list = core.due(S.items, { ...me, now, force });
     if (!list.length) return;
     // Chắc chắn phiên hiện tại là của người đã xếp hàng việc này (máy dùng chung)
@@ -156,10 +159,11 @@ async function run(force) {
         r = { status: res.status }; msg = res.data?.error || '';
       } catch (e) { r = { network: true }; }
       S.netFail = !!r.network;
-      const oc = core.classify(r);
+      const oc = core.classify(r, it);
       const a = core.applyOutcome(it, oc, Date.now(), { error: msg, jitter: Math.random() });
       if (a.stop) { S.needLogin = true; break; }
       if (a.remove) { await removeItem(it); if (oc === 'ok') sent++; } else await patchItem(it, a.patch);
+      if (oc === 'conflict') toast('Nháp báo cáo chưa lưu: ca đã có người khác sửa hoặc đã ký. Mở ca để xem.', true);
       if (r.network) break;   // mất mạng giữa chừng: dừng lượt
     }
     if (sent) toast(`Đã gửi ${sent} việc chờ`);
@@ -170,6 +174,14 @@ async function run(force) {
   } catch { /* lần sau thử lại */ } finally { S.running = false; emit(); }
 }
 export const flush = () => run(true);
+
+// Đăng xuất: xóa mọi việc (chờ + không gửi được) của người đang bind khỏi máy. Gọi sau khi người dùng đồng ý.
+export async function clearMine() {
+  if (S.userId == null) return;
+  await reload();
+  for (const it of core.ofUser(S.items, S.userId)) await removeItem(it);
+  emit();
+}
 
 function startTimers() {
   if (S.timers || typeof window === 'undefined') return;

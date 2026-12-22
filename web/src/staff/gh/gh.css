@@ -1,0 +1,39 @@
+/* App Giao hàng (/m): lớp tiền tố gh-. Màu theo biến của patient.css. */
+.gh-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; box-shadow: var(--shadow); }
+.gh-card.cold { border-left: 5px solid var(--info); }
+.gh-card.late { border-left: 5px solid var(--bad); }
+/* thẻ bấm được là <button>: gỡ kiểu button của base.css (căn giữa, không xuống dòng, cao cố định) */
+.gh-card.tap { text-align: left; width: 100%; font: inherit; color: inherit; cursor: pointer; justify-content: stretch; align-items: stretch; white-space: normal; height: auto; padding: 12px 14px; border-color: var(--border); background: var(--surface); }
+.gh-card.tap:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border); }
+.gh-card.cold.tap, .gh-card.cold.tap:hover { border-left: 5px solid var(--info); }
+.gh-card.late.tap, .gh-card.late.tap:hover { border-left: 5px solid var(--bad); }
+.gh-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.gh-flags { display: flex; gap: 6px; flex-wrap: wrap; }
+.gh-code { font-weight: 800; font-size: 16px; letter-spacing: .02em; }
+.gh-name { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.gh-sub { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; }
+.gh-sub svg { flex: none; margin-top: 2px; }
+.gh-cod { font-size: 18px; font-weight: 800; color: var(--bad); }
+.gh-ident { background: var(--surface); border: 2px solid var(--brand); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 3px; }
+.gh-ident .gh-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.gh-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gh-actions a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; font-weight: 600; }
+.gh-note { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; font-weight: 600; border-radius: 12px; padding: 8px 10px; background: var(--info-bg); color: var(--info); }
+.gh-note.warn { background: var(--warn-bg); color: var(--warn-text); }
+.gh-note.bad { background: var(--bad-bg); color: var(--bad); }
+.gh-note.ok { background: var(--ok-bg); color: var(--ok); }
+.gh-step { font-size: 13px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: .04em; }
+.gh-photo { max-width: 100%; max-height: 220px; border-radius: 12px; border: 1px solid var(--border); object-fit: contain; background: var(--surface-2); }
+.gh-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.gh-pad { width: 100%; height: 160px; border: 2px dashed var(--border); border-radius: 12px; background: #fff; touch-action: none; display: block; }
+.gh-pad.on { border-color: var(--brand); }
+.gh-seal { text-align: center; font-size: 28px; font-weight: 800; letter-spacing: .1em; }
+.gh-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gh-sum > div { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px; text-align: center; display: grid; }
+.gh-sum b { font-size: 16px; }
+.gh-sum span { font-size: 12px; color: var(--muted); }
+.gh-line { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-soft); font-size: 14px; }
+.gh-line:last-child { border-bottom: 0; }
+.gh-line > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gh-time { font-size: 12px; color: var(--muted); min-width: 92px; }
+.gh-queued { background: var(--warn-bg); color: var(--warn-text); border-radius: 12px; padding: 10px 12px; font-weight: 600; }

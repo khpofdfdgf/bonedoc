@@ -7,7 +7,7 @@ import { useSession } from '../lib/session.js';
 import { money, qs, today } from '../lib/format.js';
 import { printHtml } from '../lib/print.js';
 import { Async, Button, Card, Empty, Field, Icon, Modal, Stat, Stats, Table, Tabs, Tag, confirmBox, promptBox, toast } from '../ui/index.js';
-import { MATCH, MODALITIES, PRIORITIES, STATUS, fmtSize, stamp } from './imaging/common.js';
+import { MATCH, MODALITIES, PRIORITIES, SOURCE_LABEL, STATUS, fmtSize, stamp } from './imaging/common.js';
 import ViewerPanel from './imaging/ViewerPanel.jsx';
 import s from './imaging/imaging.module.css';
 
@@ -67,7 +67,7 @@ function Orders({ onOpen }) {
               { key: 'partner_name', label: 'Đối tác' },
               { key: 'modality', label: 'Loại', render: (x) => MODALITIES[x.modality] },
               { key: 'file_count', label: 'Ảnh/tệp', num: true },
-              { key: 'status', label: 'Trạng thái', render: (x) => <><Tag tone={STATUS[x.status][0]}>{STATUS[x.status][1]}</Tag>{x.critical && <Tag tone="bad">Nguy kịch</Tag>}{x.mismatch && <Tag tone="bad">Lệch hồ sơ</Tag>}</> },
+              { key: 'status', label: 'Trạng thái', render: (x) => <><Tag tone={STATUS[x.status][0]}>{STATUS[x.status][1]}</Tag>{x.signed && <Tag tone="ok">Đã ký</Tag>}{x.critical && <Tag tone="bad">Nguy kịch</Tag>}{x.mismatch && <Tag tone="bad">Lệch hồ sơ</Tag>}</> },
             ]} />
           </Card>
         )}
@@ -165,12 +165,18 @@ function Body({ o, reload, onBack }) {
   }, { ok: 'Đã nhận kết quả: chỉ định hoàn thành và ảnh được liên kết vào bệnh án', after: reload });
   const [cancelRun, cancelling] = useAction((reason) => api(`${A}/orders/${o.id}/cancel`, 'POST', { reason }), { ok: 'Đã hủy ca', after: reload });
   const cancel = async () => { const r = await promptBox('Lý do hủy ca gửi đối tác', { required: true }); if (r) cancelRun(r); };
+  const [returnRun, returning] = useAction((reason) => api(`${A}/orders/${o.id}/return`, 'POST', { reason }), { ok: 'Đã trả ca về đối tác để sửa', after: reload });
+  const giveBack = async () => {
+    const r = await promptBox('Lý do trả về đối tác sửa (tối thiểu 5 ký tự). Báo cáo đã ký sẽ thành nháp, chữ ký bị gỡ; ca được ghi nhật ký.', { required: true });
+    if (r && r.trim().length >= 5) returnRun(r.trim()); else if (r) toast('Lý do tối thiểu 5 ký tự', true);
+  };
   return (
     <>
       <Card title={`Ca ${o.code}`} icon="scan" actions={<><Tag tone={STATUS[o.status][0]}>{STATUS[o.status][1]}</Tag><Button icon="printer" onClick={() => printSlip(o.id)}>In phiếu hẹn</Button></>}>
         {o.mismatch && <div className={`${s.alert} ${s.bad}`} role="alert"><Icon name="alert-triangle" size={16} /> Có tệp ảnh lệch họ tên/ngày sinh so với hồ sơ bệnh nhân{o.mismatch_ack ? ' (đã được xác nhận khi nhận kết quả)' : '. Phải kiểm tra và xác nhận trước khi nhận kết quả'}.</div>}
         {o.critical && <div className={`${s.alert} ${s.bad}`} role="alert">Đối tác đánh dấu kết quả NGUY KỊCH.</div>}
         {o.cancel_reason && <div className={s.alert}>Đã hủy: {o.cancel_reason}</div>}
+        {o.return_reason && open && <div className={s.alert} role="status" data-role="img-returned-note">Đã trả về đối tác sửa ({stamp(o.returned_at)}): {o.return_reason}</div>}
         <dl className={s.kv}>
           <dt>Bệnh nhân</dt><dd><b>{o.patient_name}</b> <span className="muted">{o.patient_code}</span></dd>
           <dt>Dịch vụ</dt><dd>{o.service_name} · lượt khám {o.visit_code}</dd>
@@ -191,6 +197,9 @@ function Body({ o, reload, onBack }) {
                 <dt>Mô tả</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{o.description}</dd>
                 <dt>Kết luận</dt><dd style={{ whiteSpace: 'pre-wrap' }}><b>{o.conclusion}</b></dd>
                 <dt>Bác sĩ đọc phim</dt><dd>{o.radiologist_name} · CCHN {o.radiologist_license}</dd>
+                <dt>Nguồn kết quả</dt><dd data-role="img-source">{SOURCE_LABEL[o.report_source] || ''}</dd>
+                {o.signed && <><dt>Người ký</dt><dd data-role="img-signer">{o.read_by_name} · CCHN {o.radiologist_license} · lúc {stamp(o.read_at)}</dd><dt>Mã băm (SHA-256)</dt><dd style={{ wordBreak: 'break-all' }}><code>{o.sign_hash}</code></dd></>}
+                {o.critical && o.critical_note && <><dt>Đã báo nguy kịch</dt><dd>{o.critical_note}</dd></>}
               </dl>
             </Card>
           )}
@@ -208,6 +217,7 @@ function Body({ o, reload, onBack }) {
       )}
       <div className={s.sticky}>
         {o.can_accept && <Button variant="pri" icon="check" busy={accepting} onClick={accept} data-role="img-accept">Nhận kết quả</Button>}
+        {o.can_return && <Button icon="arrow-left" busy={returning} onClick={giveBack} data-role="img-return">Trả về đối tác sửa</Button>}
         {open && <Button variant="danger" icon="x" busy={cancelling} onClick={cancel}>Hủy ca</Button>}
         <Button variant="ghost" onClick={onBack}>Đóng</Button>
       </div>

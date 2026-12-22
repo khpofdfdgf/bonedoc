@@ -55,7 +55,10 @@ function routes(r, ctx) {
     return res;
   }
   const SEND_LIMIT = 20;   // tối đa 20 kết nối tới máy chủ đẩy cùng lúc
-  const activeUserSql = "u.active = 1 AND (u.expires_at IS NULL OR u.expires_at > ?) AND u.kind <> 'partner'";
+  // Người nhận đang hoạt động. Tài khoản đối tác chỉ nhận tin theo danh sách người nhận CỤ THỂ (toUsers, nguồn trả users),
+  // không bao giờ theo vai trò (vai trò 'partner' gồm mọi loại đối tác): activeSql cho danh sách cụ thể, activeUserSql cho theo vai trò.
+  const activeSql = 'u.active = 1 AND (u.expires_at IS NULL OR u.expires_at > ?)';
+  const activeUserSql = activeSql + " AND u.kind <> 'partner'";
 
   // ---------- Dịch vụ cho module khác: ctx.services.push ----------
   async function toUsers(userIds, msg) {
@@ -63,7 +66,7 @@ function routes(r, ctx) {
     if (!ids.length) return 0;
     const m = norm(msg);
     let rows;
-    try { rows = db.all(`SELECT s.* FROM push_subs s JOIN users u ON u.id = s.user_id WHERE ${activeUserSql} AND s.user_id IN (${ids.map(() => '?').join(',')})`, now(), ...ids); } catch { return 0; }
+    try { rows = db.all(`SELECT s.* FROM push_subs s JOIN users u ON u.id = s.user_id WHERE ${activeSql} AND s.user_id IN (${ids.map(() => '?').join(',')})`, now(), ...ids); } catch { return 0; }
     const out = await W.mapLimit(rows, SEND_LIMIT, (row) => deliver(row, m));
     return out.filter((x) => x.ok).length;
   }
@@ -157,7 +160,7 @@ function routes(r, ctx) {
     try {
       if (!db.get('SELECT 1 AS x FROM push_subs LIMIT 1')) { held.clear(); return 0; }   // chưa ai bật đẩy: không quét
       ensureSources(t);
-      const withSubs = new Set(db.all(`SELECT DISTINCT s.user_id FROM push_subs s JOIN users u ON u.id = s.user_id WHERE ${activeUserSql}`, new Date(t).toISOString()).map((x) => x.user_id));
+      const withSubs = new Set(db.all(`SELECT DISTINCT s.user_id FROM push_subs s JOIN users u ON u.id = s.user_id WHERE ${activeSql}`, new Date(t).toISOString()).map((x) => x.user_id));
       let staff = null;
       const getStaff = () => (staff ??= usersWithRoles(t));
       for (const s of sources) scanSource(s, t, getStaff, withSubs);

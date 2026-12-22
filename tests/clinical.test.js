@@ -1111,7 +1111,7 @@ test('KB-26: báo cáo tỷ lệ tái khám đúng hẹn theo bệnh', async () 
   const s = await setup();
   try {
     const mgr = await s.t.login('manager');
-    const d = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+    const d = (n) => new Date(Date.now() + n * 86400e3).toLocaleDateString('sv-SE');   // ngày địa phương như máy chủ (UTC lệch ngày lúc 00:00-07:00)
     const done = async (pid, icd, fu) => {
       const { e } = await s.begin(pid);
       await s.doc.put(`${A}/encounters/${e}`, { dx_primary_icd: icd, reason: 'khám' });

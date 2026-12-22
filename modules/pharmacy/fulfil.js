@@ -58,6 +58,8 @@ function routes(r, ctx) {
   // Đóng gói: phát thuốc theo FEFO (trừ kho), tạo mã niêm phong và dòng deliveries status 'packed' trong cùng một giao dịch.
   r.post('/api/ph/rx-delivery/:id/pack', PH, async (q) => {
     const id = Number(q.params.id), b = q.body, branch = branchOf(q);
+    const courierNote = String(b.courier_note ?? '').trim();   // ghi chú tới người giao: ngắn, không ghi bệnh hay tên thuốc
+    if (courierNote.length > 200) q.fail(400, 'Ghi chú cho người giao tối đa 200 ký tự', { field: 'courier_note' });
     const req = await reqOf(id);
     if (!req) q.fail(404, 'Đơn thuốc này chưa có yêu cầu giao tận nơi');
     const rx = rxRow(id);
@@ -83,8 +85,8 @@ function routes(r, ctx) {
     const out = dispenseRx(q2, (disp) => {
       if (disp.shortages.length) q.fail(409, 'Thiếu tồn khi phát, hủy đóng gói', { code: 'stock' });
       const code = nextCode(db, 'GT', 'ph_rx_packs');
-      const did = db.run(`INSERT INTO deliveries(code, branch_id, source_type, source_id, patient_id, recipient_name, recipient_phone, address, note, cod_amount, status, requires_cold, seal_code, created_by, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, 'GHT-' + code, branch, 'prescription', id, rx.patient_id, name, phone, address, b.note ?? req.note ?? null, cod, 'packed', +v.has_cold, seal, q.user.id, nowIso()).id;
+      const did = db.run(`INSERT INTO deliveries(code, branch_id, source_type, source_id, patient_id, recipient_name, recipient_phone, address, note, courier_note, cod_amount, status, requires_cold, seal_code, created_by, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, 'GHT-' + code, branch, 'prescription', id, rx.patient_id, name, phone, address, b.note ?? req.note ?? null, courierNote || null, cod, 'packed', +v.has_cold, seal, q.user.id, nowIso()).id;
       db.run('INSERT INTO ph_rx_packs(code, prescription_id, dispense_id, delivery_id, branch_id, seal_code, packed_by, packed_at) VALUES (?,?,?,?,?,?,?,?)', code, id, disp.id, did, branch, seal, q.user.id, nowIso());
       disp.pack = { code, delivery_id: did };
     });

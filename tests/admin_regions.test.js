@@ -74,10 +74,14 @@ test('khu vực: chủ tạo, quản trị khu vực chỉ chi nhánh/tài kho�
     assert.equal((await kv2.put('/api/users/' + staff1.userId, { reset_2fa: true })).status, 403, 'khác khu vực');
     assert.equal((await kv2.put('/api/users/1', { reset_2fa: true })).status, 403, 'không đụng chủ');
     // tài khoản đối tác + hạn dùng
-    const pr = await kv2.post('/api/users', { kind: 'partner', partner_type: 'buyer', partner_id: 7, username: 'doitac1', full_name: 'Nhà thuốc A', password: 'Passw0rd123', branch_id: g.b[2], expires_at: '2099-01-01T00:00:00Z' });
+    // Đợt 5 (bảo mật): tài khoản đối tác thấy ca của mọi chi nhánh, nên admin khu vực KHÔNG tạo được; chủ tạo, và đối tác phải có thật trong danh bạ
+    const pr0 = await kv2.post('/api/users', { kind: 'partner', partner_type: 'buyer', partner_id: 7, username: 'doitac1', full_name: 'Nhà thuốc A', password: 'Passw0rd123', branch_id: g.b[2] });
+    assert.equal(pr0.status, 403, JSON.stringify(pr0.data));
+    const ph7 = t.db.run("INSERT INTO ph_partners(code, name, types) VALUES ('DT-AR1','Nhà thuốc A','buyer')").id;
+    const pr = await t.admin.post('/api/users', { kind: 'partner', partner_type: 'buyer', partner_id: ph7, username: 'doitac1', full_name: 'Nhà thuốc A', password: 'Passw0rd123', branch_id: g.b[2], expires_at: '2099-01-01T00:00:00Z' });
     assert.equal(pr.status, 200, JSON.stringify(pr.data));
     const row = (await kv2.get('/api/adm/users?kind=partner')).data[0];
-    assert.equal(row.kind, 'partner'); assert.equal(row.partner_id, 7); assert.equal(row.roles, 'partner');
+assert.equal(row.kind, 'partner'); assert.equal(row.partner_id, ph7); assert.equal(row.roles, 'partner');
     assert.equal((await kv2.get('/api/adm/partner-profiles')).status, 200);
     // nhật ký theo khu vực
     const a2 = (await kv2.get('/api/adm/audit')).data, uids = new Set(a2.map(x => x.user_id));

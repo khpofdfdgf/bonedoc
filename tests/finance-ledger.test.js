@@ -5,8 +5,9 @@ const { start } = require('./helper');
 const ledger = require('../modules/finance/ledger');
 
 const P = '/api/finance';
-const today = () => new Date().toISOString().slice(0, 10);
-const monthAgo = (n) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 7); };
+// Ngày THEO GIỜ ĐỊA PHƯƠNG như máy chủ (L.today()): ngày UTC lệch một ngày khi chạy 00:00-07:00 giờ Việt Nam.
+const today = () => new Date().toLocaleDateString('sv-SE');
+const monthAgo = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n); return d.toLocaleDateString('sv-SE').slice(0, 7); };
 const [M0, M1, M2, M3] = [0, 1, 2, 3].map(monthAgo);
 let seq = 0;
 

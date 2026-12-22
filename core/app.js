@@ -25,7 +25,7 @@ const { openDb } = require('./db');
 const C = require('./crypto');
 const legal = require('./legal');
 const { makeScope } = require('./scope');
-const { registerAccountRoutes } = require('./accounts');
+const { registerAccountRoutes, PARTNER_ROLES, partnerRoleOf } = require('./accounts');
 
 const ROLES = {
   owner: 'Chủ phòng khám', admin: 'Quản trị khu vực', manager: 'Quản lý', doctor: 'Bác sĩ', nurse: 'Điều dưỡng',
@@ -54,8 +54,10 @@ const ANY = '*';            // mọi người đã đăng nhập (trừ đối t
 const PUBLIC = 'public';    // không cần đăng nhập (dùng rất hạn chế: đặt lịch online...)
 const SESSION_HOURS = 8;
 // Route ANY mà tài khoản đối tác được gọi.
+// Thông báo đẩy (modules/push.js): đối tác đăng ký máy của mình; tin tới đối tác chỉ gửi theo danh sách người nhận cụ thể, không theo vai trò.
 const PARTNER_ANY = new Set(['/api/me', '/api/auth/logout', '/api/auth/password', '/api/auth/2fa', '/api/auth/2fa/setup',
-  '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes']);
+  '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes',
+  '/api/push/key', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/check', '/api/push/test']);
 const SETUP_2FA_OK = new Set(['/api/me', '/api/auth/logout', '/api/auth/password', '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
 // Phòng khám bị hạn chế do quá hạn thanh toán: tính năng bị khóa (mọi yêu cầu, hoặc chỉ ghi).
 const RESTRICTED_ALL = new Set(['reports']);
@@ -125,24 +127,27 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     let roles = u.roles ? u.roles.split(',').filter(Boolean) : [];
     if (u.kind === 'owner') roles = [...new Set(['owner', 'admin', ...roles])];   // chủ phòng khám có mọi quyền quản trị
     if (u.kind === 'partner') roles = ['partner'];
-    const user = { ...u, roles, isOwner: u.kind === 'owner' };
+    const user = { ...u, roles, isOwner: u.kind === 'owner', partner_role: partnerRoleOf(u) };   // vị trí trong đối tác (null với nhân viên)
     user.perms = effectivePerms(user.id, user.roles, u.kind);
     Object.defineProperty(user, 'can', { value: (p) => user.perms.includes(p) });          // không đưa vào JSON
     Object.defineProperty(user, 'allowed', { value: (list) => allowedBy(user, list) });
     return user;
   };
   const hasFeature = (f) => !f || !tenant || (tenant.features || []).includes(f);
-  // Menu cho đối tác: roles có 'partner'; partner_types (tùy chọn) giới hạn loại đối tác, vd. ['logistics'].
+  // Menu cho đối tác: roles có 'partner'; partner_types (tùy chọn) giới hạn loại đối tác, vd. ['logistics'];
+  // partner_roles (tùy chọn) giới hạn vị trí trong đối tác (core/accounts.js PARTNER_ROLES), vd. ['doctor'].
   const visibleMenu = (m, user) => hasFeature(m.feature)
     && (user.kind === 'partner'
       ? Array.isArray(m.roles) && m.roles.includes('partner') && (!m.partner_types || [].concat(m.partner_types).includes(user.partner_type))
+        && (!m.partner_roles || [].concat(m.partner_roles).includes(partnerRoleOf(user)))
       : (m.roles === ANY || user.allowed(m.roles)));
   // 2FA bắt buộc: khi chạy thật (hoặc cài đặt security.require_2fa = 1) với chủ, quản trị khu vực, đối tác mua thuốc.
   const require2fa = (u) => {
     const on = PROD || db.get("SELECT value FROM settings WHERE key = 'security.require_2fa'")?.value === '1';
     if (!on) return false;
     const roles = Array.isArray(u.roles) ? u.roles : String(u.roles || '').split(',');
-    return u.kind === 'owner' || roles.includes('admin') || (u.kind === 'partner' && u.partner_type === 'buyer');
+    // + bác sĩ đọc phim của đối tác (ký báo cáo chẩn đoán hình ảnh)
+    return u.kind === 'owner' || roles.includes('admin') || (u.kind === 'partner' && (u.partner_type === 'buyer' || !!PARTNER_ROLES[u.partner_type]?.[partnerRoleOf(u)]?.license));
   };
 
   // opts (tùy chọn): { maxBody: số byte (tối đa 30 MB; route công khai giữ 32 KB), feature: tính năng gói thuê bao }
@@ -255,7 +260,7 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
       const s = db.get('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?', tokenHash, now.toISOString());
       const idleOk = s && (!s.last_seen || now - new Date(s.last_seen) < IDLE_MINUTES * 60e3);
       if (s && !idleOk) db.run('DELETE FROM sessions WHERE token_hash = ?', tokenHash);
-      const u = idleOk && db.get(`SELECT id, username, full_name, roles, branch_id, must_change_password, practice_license_no, kind, partner_type, partner_id,
+      const u = idleOk && db.get(`SELECT id, username, full_name, roles, branch_id, must_change_password, practice_license_no, kind, partner_type, partner_id, partner_role,
         expires_at, totp_enabled, email FROM users WHERE id = ? AND active = 1`, s.user_id);
       if (u && u.expires_at && u.expires_at <= now.toISOString()) db.run('DELETE FROM sessions WHERE user_id = ?', u.id);   // tài khoản hết hạn
       else if (u) { user = loadUser(u); db.run('UPDATE sessions SET last_seen = ? WHERE token_hash = ?', now.toISOString(), tokenHash); }

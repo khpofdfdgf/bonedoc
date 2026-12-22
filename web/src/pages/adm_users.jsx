@@ -15,8 +15,12 @@ import { PermsModal, RegionsModal } from './admin/UserPanels.jsx';
 
 const KIND = { owner: 'Chủ phòng khám', staff: 'Nhân viên', partner: 'Đối tác' };
 
+// Vị trí trong đối tác (core/accounts.js PARTNER_ROLES): [[khóa, nhãn], ...] của một loại đối tác; [] nếu loại đó không chia vị trí.
+const positionsOf = (partnerRoles, type) => Object.entries(partnerRoles?.[type] || {}).map(([k, v]) => [k, v.label + (v.license ? ' - cần CCHN' : '')]);
+const needsLicense = (partnerRoles, type, role) => !!partnerRoles?.[type]?.[role || Object.keys(partnerRoles?.[type] || {})[0]]?.license;
+
 export default function AdmUsers() {
-  const { user, roles: roleNames, partnerTypes } = useSession();
+  const { user, roles: roleNames, partnerTypes, partnerRoles } = useSession();
   const owner = !!user.owner;
   const [filter, setFilter] = useState({ region_id: '', kind: '' });
   const users = useApi('/api/adm/users' + qs(filter));
@@ -34,7 +38,7 @@ export default function AdmUsers() {
           const scope = Object.fromEntries(perm.roles.map((r) => [r.key, r.scope]));
           return (
             <>
-              <NewUser owner={owner} roleList={roleList} scope={scope} roleNames={roleNames} partnerTypes={partnerTypes} branches={branches} rname={rname} prof={prof} onDone={users.reload} />
+              <NewUser owner={owner} roleList={roleList} scope={scope} roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} branches={branches} rname={rname} prof={prof} onDone={users.reload} />
               <Card title="Danh sách tài khoản" icon="users">
                 <form className="toolbar" onSubmit={(e) => e.preventDefault()}>
                   <Field label="Khu vực">
@@ -52,8 +56,8 @@ export default function AdmUsers() {
                         <thead><tr><th>Tài khoản</th><th>Khu vực</th><th>Vai trò</th><th>Chứng chỉ / hạn dùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
                         <tbody>
                           {rows.map((u) => (
-                            <UserRow key={`${u.id}:${u.roles}:${u.practice_license_no}:${u.expires_at}`} u={u} me={user} roleList={roleList} scope={scope}
-                              roleNames={roleNames} partnerTypes={partnerTypes} rname={rname} reload={users.reload}
+                            <UserRow key={`${u.id}:${u.roles}:${u.practice_license_no}:${u.expires_at}:${u.partner_role}:${u.license_expires_at}`} u={u} me={user} roleList={roleList} scope={scope}
+                              roleNames={roleNames} partnerTypes={partnerTypes} partnerRoles={partnerRoles} rname={rname} reload={users.reload}
                               onPerms={() => setPermsFor(u)} onRegions={() => setRegionsFor(u)} />
                           ))}
                         </tbody>
@@ -73,11 +77,16 @@ export default function AdmUsers() {
   );
 }
 
-function NewUser({ owner, roleList, scope, roleNames, partnerTypes, branches, rname, prof, onDone }) {
+function NewUser({ owner, roleList, scope, roleNames, partnerTypes, partnerRoles, branches, rname, prof, onDone }) {
   const [kind, setKind] = useState('staff');
   const [picked, setPicked] = useState([]);
   const [lic, setLic] = useState('');
+  const [ptype, setPtype] = useState('');
+  const [prole, setProle] = useState('');
   const partner = kind === 'partner';
+  const ptypeV = ptype || Object.keys(partnerTypes || {})[0] || '';   // mặc định: loại đầu tiên (như ô chọn không điều khiển trước đây)
+  const positions = partner ? positionsOf(partnerRoles, ptypeV) : [];
+  const partnerLicense = partner && needsLicense(partnerRoles, ptypeV, prole);
   const [create, saving] = useAction(async (o) => api('/api/users', 'POST', o), { after: onDone });
   const submit = async (e) => {
     e.preventDefault();
@@ -91,7 +100,7 @@ function NewUser({ owner, roleList, scope, roleNames, partnerTypes, branches, rn
     const w = partner ? [] : roleWarnings(o.roles, o.practice_license_no, roleNames);
     toast(w.length ? 'Đã tạo. ' + w.join(' ') : 'Đã tạo');
     f.reset();
-    setKind('staff'); setPicked([]); setLic('');
+    setKind('staff'); setPicked([]); setLic(''); setPtype(''); setProle('');
   };
   const toggle = (k) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   return (
@@ -101,7 +110,7 @@ function NewUser({ owner, roleList, scope, roleNames, partnerTypes, branches, rn
           <Field label="Loại tài khoản">
             <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="staff">Nhân viên</option>
-              <option value="partner">Đối tác (chỉ admin tạo)</option>
+              <option value="partner">Đối tác (chỉ quản trị toàn phòng khám tạo)</option>
             </select>
           </Field>
           <Field label="Chi nhánh (quyết định khu vực chính)">
@@ -114,11 +123,16 @@ function NewUser({ owner, roleList, scope, roleNames, partnerTypes, branches, rn
           {!partner && <Field label="Số chứng chỉ hành nghề"><input name="practice_license_no" value={lic} onChange={(e) => setLic(e.target.value)} /></Field>}
           {partner && (
             <>
-              <Field label="Loại đối tác"><Select name="partner_type" options={partnerTypes || {}} /></Field>
-              <Field label={prof.available ? 'Hồ sơ đối tác' : 'Hồ sơ đối tác (nhập mã hồ sơ)'}>
+              <Field label="Loại đối tác"><Select name="partner_type" value={ptypeV} onChange={(e) => { setPtype(e.target.value); setProle(''); }} options={partnerTypes || {}} /></Field>
+              {positions.length > 0 && (
+                <Field label="Vị trí trong đối tác"><Select name="partner_role" value={prole || positions[0][0]} onChange={(e) => setProle(e.target.value)} options={positions} /></Field>
+              )}
+              {partnerLicense && <Field label="Số chứng chỉ hành nghề (bắt buộc)"><input name="practice_license_no" required value={lic} onChange={(e) => setLic(e.target.value)} /></Field>}
+              {partnerLicense && <Field label="Hạn chứng chỉ hành nghề (quá hạn thì không ký được)"><input name="license_expires_at" type="date" /></Field>}
+              <Field label="Đối tác (chọn từ danh bạ đối tác)">
                 {prof.available
-                  ? <Select name="partner_id" placeholder="- chưa gắn -" options={prof.items.map((p) => [p.id, `${p.name} (${p.types})`])} />
-                  : <input name="partner_id" type="number" min="1" />}
+                  ? <Select name="partner_id" required placeholder="- chọn đối tác -" options={prof.items.filter((p) => String(p.types).split(',').includes(ptypeV)).map((p) => [p.id, `${p.name} (${p.code})`])} />
+                  : <span className="muted">Chưa có danh bạ đối tác nên chưa tạo được tài khoản đối tác.</span>}
               </Field>
             </>
           )}
@@ -139,11 +153,15 @@ function NewUser({ owner, roleList, scope, roleNames, partnerTypes, branches, rn
   );
 }
 
-function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, rname, reload, onPerms, onRegions }) {
+function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles, rname, reload, onPerms, onRegions }) {
   const m = u.can_manage;
   const isPartner = u.kind === 'partner';
+  const positions = isPartner ? positionsOf(partnerRoles, u.partner_type) : [];
+  const [prole, setProle] = useState(u.partner_role || positions[0]?.[0] || '');
+  const partnerLicense = isPartner && needsLicense(partnerRoles, u.partner_type, prole);
   const [roles, setRoles] = useState(() => u.roles.split(',').filter(Boolean));
   const [lic, setLic] = useState(u.practice_license_no || '');
+  const [licExp, setLicExp] = useState(dayOnly(u.license_expires_at));
   const [exp, setExp] = useState(dayOnly(u.expires_at));
   const [dirty, setDirty] = useState(false);
   const warnings = dirty ? roleWarnings(roles, lic, roleNames) : (u.warnings || []).map((x) => x.message);
@@ -156,7 +174,9 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, rname, reloa
       if (r.warnings?.length) msg = 'Đã lưu vai trò. ' + r.warnings.map((x) => x.message).join(' ');
     }
     const body = { expires_at: endOfDay(exp) };
-    if (!isPartner) body.practice_license_no = lic.trim() || null;
+    if (!isPartner || partnerLicense || u.practice_license_no) body.practice_license_no = lic.trim() || null;
+    if (isPartner && positions.length) body.partner_role = prole;   // vị trí trong đối tác (máy chủ kiểm tra CCHN với vị trí hành nghề)
+    if (partnerLicense) body.license_expires_at = licExp || null;   // hạn CCHN của đối tác (quá hạn thì không ký báo cáo được)
     await api('/api/users/' + u.id, 'PUT', body);
     return msg;
   });
@@ -194,7 +214,11 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, rname, reloa
         {u.extra_regions.map((x) => <Tag key={x.region_id}>{rname[x.region_id] || x.region_id}{x.is_admin ? ' (QT)' : ''}</Tag>)}
       </td>
       <td>
-        {isPartner ? <span className="muted">Chỉ cổng đối tác</span> : (
+        {isPartner ? (positions.length ? (
+          <Field label="Vị trí trong đối tác">
+            <Select aria-label={`Vị trí ${u.username}`} value={prole} disabled={!m} onChange={(e) => { setDirty(true); setProle(e.target.value); }} options={positions} />
+          </Field>
+        ) : <span className="muted">Chỉ cổng đối tác</span>) : (
           <>
             <div>
               {roleList.map((r) => (
@@ -207,7 +231,8 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, rname, reloa
         )}
       </td>
       <td>
-        {!isPartner && <input aria-label={`Số chứng chỉ ${u.username}`} value={lic} disabled={!m} onChange={(e) => { setDirty(true); setLic(e.target.value); }} />}
+        {(!isPartner || partnerLicense) && <input aria-label={`Số chứng chỉ ${u.username}`} placeholder={partnerLicense ? 'Số CCHN (bắt buộc)' : undefined} value={lic} disabled={!m} onChange={(e) => { setDirty(true); setLic(e.target.value); }} />}
+        {partnerLicense && <input type="date" aria-label={`Hạn CCHN ${u.username}`} title="Hạn chứng chỉ hành nghề" value={licExp} disabled={!m} onChange={(e) => setLicExp(e.target.value)} />}
         <input type="date" aria-label={`Hạn dùng ${u.username}`} value={exp} disabled={!m} onChange={(e) => setExp(e.target.value)} />
         {u.expired && <Tag tone="bad">Hết hạn</Tag>}
       </td>

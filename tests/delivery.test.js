@@ -40,7 +40,7 @@ async function toTransit(id, who = ship1, assignTo = who.userId) {
 
 test('giao thành công: ảnh, chữ ký, mã nhận hàng, thu hộ, dòng thời gian, mã hóa', async () => {
   const id = mk({ cod: 250000 });
-  assert.equal((await ship1.get(`/api/delivery/${id}`)).status, 403);   // chưa gán thì người giao không xem được
+  assert.equal((await ship1.get(`/api/delivery/${id}`)).status, 404);   // chưa gán thì người giao không xem được (404 như đơn không tồn tại)
   const code = await toTransit(id);
   assert.equal(status(id), 'in_transit');
   assert.equal((await ship1.get('/api/delivery/mine')).data.find(x => x.id === id).status, 'in_transit');
@@ -56,7 +56,7 @@ test('giao thành công: ảnh, chữ ký, mã nhận hàng, thu hộ, dòng th�
   assert.equal((await ship1.post(`/api/delivery/${id}/deliver`, deliverBody(code, { photo: JPEG(1.2e6) }))).status, 413);
   assert.equal(status(id), 'in_transit');
   // người giao khác không giao thay được
-  assert.equal((await ship2.post(`/api/delivery/${id}/deliver`, deliverBody(code))).status, 403);
+  assert.equal((await ship2.post(`/api/delivery/${id}/deliver`, deliverBody(code))).status, 404);
   const ok = await ship1.post(`/api/delivery/${id}/deliver`, deliverBody(code));
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   assert.equal(ok.data.cod_collected, 250000);
@@ -158,7 +158,7 @@ test('quyền xem ảnh xác nhận và nhật ký mỗi lần xem', async () =>
   }
   assert.equal(t.db.all("SELECT id FROM audit_log WHERE action = 'delivery.proof_view'").length, before + 3);
   for (const role of ['receptionist', 'cashier', 'doctor', 'accountant']) assert.equal((await (await t.login(role)).get(url)).status, 403, role);
-  assert.equal((await ship2.get(url)).status, 403);   // người giao khác
+  assert.equal((await ship2.get(url)).status, 404);   // người giao khác (404 như đơn không tồn tại)
   assert.equal((await t.admin.get(url)).status, 403);   // quản trị không tự có quyền xem ảnh
   const list = await manager.get('/api/delivery/proofs');
   assert.ok(list.data.some(p => p.id === pid) && !('photo' in list.data[0]));
@@ -188,6 +188,7 @@ test('tự xóa ảnh sau thời hạn lưu (mặc định 90 ngày, đọc khó
 
 test('đối tác vận chuyển chỉ thấy và thao tác đơn của mình', async () => {
   const mkPartner = async (name, partner_type, partner_id) => {
+    if (!t.db.get('SELECT 1 FROM ph_partners WHERE id = ?', partner_id)) t.db.run('INSERT INTO ph_partners(id, code, name, types, active) VALUES (?,?,?,?,1)', partner_id, 'TP' + partner_id, 'Đối tác ' + partner_id, 'logistics,buyer');
     const r = await t.admin.post('/api/users', { username: name, full_name: name, password: 'Passw0rd123', kind: 'partner', partner_type, partner_id });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const c = t.client(); await c.post('/api/auth/login', { username: name, password: 'Passw0rd123' });
@@ -203,8 +204,8 @@ test('đối tác vận chuyển chỉ thấy và thao tác đơn của mình', 
   assert.deepEqual(list.map(x => x.id), [mineId]);
   assert.deepEqual((await b.get('/api/delivery/portal/orders')).data.map(x => x.id), [otherId]);
   assert.equal((await buyer.get('/api/delivery/portal/orders')).status, 403);   // không phải đối tác vận chuyển
-  assert.equal((await a.get(`/api/delivery/${otherId}`)).status, 403);
-  assert.equal((await a.post(`/api/delivery/${otherId}/pickup`, {})).status, 403);
+  assert.equal((await a.get(`/api/delivery/${otherId}`)).status, 404);
+  assert.equal((await a.post(`/api/delivery/${otherId}/pickup`, {})).status, 404);
   assert.equal((await a.get('/api/delivery/list')).status, 403);   // không vào được màn hình điều phối
   assert.equal((await a.get('/api/delivery/config')).status, 403);
   // đối tác tự lấy hàng và giao
@@ -266,7 +267,7 @@ test('phạm vi khu vực: điều phối và người giao', async () => {
   assert.equal((await disp2.post(`/api/delivery/${d2}/assign`, { user_id: shipB.userId })).status, 200);
   // người giao chỉ thấy đơn gán cho mình
   assert.deepEqual((await shipB.get('/api/delivery/mine')).data.map(x => x.id), [d2]);
-  assert.equal((await ship1.get(`/api/delivery/${d2}`)).status, 403);
+  assert.equal((await ship1.get(`/api/delivery/${d2}`)).status, 404);
   // liên kết kho thuốc KV1-KV2: điều phối KV1 thấy đơn KV2
   const link = t.db.run("INSERT INTO region_links(name, scopes, active) VALUES ('KV1-KV2', 'pharmacy', 1)").id;
   t.db.run('INSERT INTO region_link_members(link_id, region_id) VALUES (?,1),(?,2)', link, link);

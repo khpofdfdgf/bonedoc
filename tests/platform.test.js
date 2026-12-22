@@ -157,7 +157,9 @@ test('nền tảng: khu vực, quản trị khu vực, liên khu vực theo gói
 
     // Đối tác: chỉ admin tạo, chỉ vào được route của đối tác
     assert.equal((await d1.post('/api/users', { kind: 'partner', username: 'nt_x', full_name: 'NT', password: 'Passw0rd123', partner_type: 'buyer' })).status, 403);
-    await s.mkUser(own, { kind: 'partner', username: 'nt_minhan', full_name: 'Nhà thuốc Minh An', partner_type: 'buyer', roles: ['doctor'] });
+    // tài khoản đối tác phải gắn một đối tác có thật, đúng loại (Đợt 5 A2)
+    const ptn = s.p.tenants.withTenantDb('PKR', (db) => db.run("INSERT INTO ph_partners(code, name, types) VALUES ('DT-MA', 'Nhà thuốc Minh An', 'buyer')").id);
+    await s.mkUser(own, { kind: 'partner', username: 'nt_minhan', full_name: 'Nhà thuốc Minh An', partner_type: 'buyer', partner_id: ptn, roles: ['doctor'] });
     const pa = await s.login('PKR', 'nt_minhan', 'Passw0rd123');
     const me = (await pa.get('/api/me')).data;
     assert.deepEqual(me.user.roles, ['partner'], 'đối tác chỉ có vai trò partner dù bị gán thêm');

@@ -52,7 +52,7 @@ if (want('pages')) {
   jobs.push({ name: 'pages', cmd: [node, check, '--platform', '--require-react', '--urls', '/modules/reception_booking.html?clinic=PK001,/modules/queue_tv.html?clinic=PK001,/app,/m/', '--out', path.join(OUT, 'pages')], parse: parseCheck });
 }
 if (want('mobile')) {
-  jobs.push({ name: 'mobile', cmd: [node, check, '--require-react', '--width', '390', '--height', '844', '--users', 'giaohang_kv1,doitac_nhathuoc,doitac_vanchuyen,doitac_cdha,tieptan_kv1,bacsi_kv1,nhansu_kv1', '--out', path.join(OUT, 'mobile')], parse: parseCheck });
+  jobs.push({ name: 'mobile', cmd: [node, check, '--require-react', '--width', '390', '--height', '844', '--users', 'giaohang_kv1,doitac_nhathuoc,doitac_vanchuyen,doitac_cdha,bsdoc_cdha,tieptan_kv1,bacsi_kv1,nhansu_kv1', '--out', path.join(OUT, 'mobile')], parse: parseCheck });
 }
 const flowDir = path.join(ROOT, 'scripts', 'ui-flows');
 const onlyFlows = list(opt('flows'));

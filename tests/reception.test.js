@@ -967,7 +967,8 @@ test('reception TD-22/27: vắng cuối ngày, gọi lại, cờ 3 lần, bệnh
     assert.equal(t.db.get('SELECT status FROM appointments WHERE id = ?', ids[0]).status, 'no_show');
     // hôm nay: trước 23:59 chưa chuyển, từ 23:59 chuyển
     const a3 = (await rec.post('/api/reception/appointments', { patient_id: p2.id, doctor_id: doc.userId, start_at: `${workday(2)}T11:00` })).data;
-    t.db.run('UPDATE appointments SET start_at = ?, end_at = ? WHERE id = ?', `${fmt(new Date())}T11:00`, `${fmt(new Date())}T11:15`, a3.id);
+    // 00:00 hôm nay: luôn đã qua giờ hẹn (thống kê bỏ hẹn chỉ tính lịch có start_at < bây giờ; 11:00 thì chạy trước 11 giờ sáng sẽ thiếu)
+    t.db.run('UPDATE appointments SET start_at = ?, end_at = ? WHERE id = ?', `${fmt(new Date())}T00:00`, `${fmt(new Date())}T00:15`, a3.id);
     assert.equal((await mgr.post('/api/reception/noshow/sweep', { as_of: `${fmt(new Date())}T23:58` })).data.changed, 0);
     assert.equal((await mgr.post('/api/reception/noshow/sweep', { as_of: `${fmt(new Date())}T23:59` })).data.changed, 1);
     // cờ: 3 lần liên tiếp -> đặt lịch mới báo cờ

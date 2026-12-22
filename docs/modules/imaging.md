@@ -26,4 +26,15 @@ Quyền xem ảnh/báo cáo: bác sĩ chỉ định, bác sĩ của lượt khá
 `resultsForPatient({patientIds})`, `fileForPatient({patientIds, fileId})`, `studiesFor(visitServiceId)` đúng hợp đồng 6.3 (chỉ ca `completed` cho app bệnh nhân).
 
 ## Việc ngoài phạm vi / giới hạn
-Chưa có tác vụ xóa ảnh theo thời hạn lưu; phần tải lên giữ trong RAM khi ghép (tệp ≤ 100 MB); chưa trả lại ca đã nộp cho đối tác sửa; hủy ca chỉ khi chưa nộp.
+Chưa có tác vụ xóa ảnh theo thời hạn lưu; phần tải lên giữ trong RAM khi ghép (tệp ≤ 100 MB); hủy ca chỉ khi chưa nộp; ca completed không trả về được.
+
+## Đợt 5 (nhóm DPS): vị trí đối tác, bác sĩ đọc phim KÝ báo cáo, trả ca
+Vị trí lấy từ `q.user.partner_role` (`core/accounts.js`; mặc định `staff`), kiểm ở máy chủ. Cột mới của `img_ext_orders` (ALTER có kiểm `hasColumn`): `critical_note, read_by, read_at, sign_hash, signature, report_source ('doctor'|'pdf'), report_template, draft_by, draft_at, returned_at, return_reason, returned_by`. Bảng mới `img_ext_returns` (nhật ký trả ca, id tăng, `prev_hash`).
+- `staff` (tiếp nhận/KTV): mọi việc của cổng cũ trừ ký. `POST /ptl/orders/:id/report` lưu mô tả/kết luận/họ tên/CCHN gõ tay (409 nếu đang có nháp của bác sĩ). `POST /submit` chỉ khi có tệp `report_pdf` sẵn sàng (400 `field: report_pdf`), `report_source = 'pdf'`. `doctor` gọi `/submit`: 409.
+- `doctor` (bác sĩ đọc phim, có CCHN): `GET /ptl/worklist` (staff 403; ca mở có ≥ 1 ảnh sẵn sàng; Khẩn -> Ưu tiên -> chờ lâu trước), `GET /ptl/templates?modality=` (mẫu của `modules/clinical/wave2_data.js`; không có mẫu đúng loại thì trả đủ), `POST /report` (nháp; tên/CCHN gõ tay bị bỏ qua; nháp người khác 409 `draft_by_other` trừ `take_over: true`, có nhật ký `report_take_over`), `POST /sign`.
+- `/sign`: 403 không phải bác sĩ đọc phim; 409 thiếu CCHN / ca không mở / còn tệp đang tải / nháp người khác; 400 thiếu mô tả (≥ 5), kết luận (≥ 3), `critical_note` (≥ 3 khi nguy kịch), chưa có ảnh/PDF. Họ tên + CCHN lấy từ `users`. `sign_hash = SHA-256(mã ca|mã bệnh nhân|mô tả|kết luận|nguy kịch|họ tên|CCHN)`; `signature = 'MOCK-SIG-' + HMAC` như `approveImaging` (chữ ký MÔ PHỎNG, `signature_mode: 'mock'`). Nhật ký `sign`.
+- Nguy kịch: tin `clinical_alerts` 'imaging_ext' giữ tiền tố `[NGUY KỊCH] ` (nguồn `bs_critical` dựa vào đó), kèm "Đã báo: <critical_note>".
+- Trả ca: `POST /api/imaging/orders/:id/return {reason ≥ 5}` (doctor/technician xem được ca; ca `submitted`, `completed` 409): `in_progress`, nội dung giữ làm nháp, bỏ chữ ký/mã băm/nguồn, `returned_at`, `return_reason`, nhật ký `return` (kèm mã băm cũ) + dòng `img_ext_returns`.
+- `report_state` (ptl): `none|draft|signed|pdf|returned`. Danh sách/chi tiết thêm `ready_images, has_report_pdf, read_by_name, waiting_minutes`; chi tiết thêm `report{...}, can_sign, can_submit_pdf, my_role`. Phòng khám: `read_by_name, signed, sign_hash, report_source, returned_at, return_reason, can_return`.
+- Nguồn tin đẩy `modules/push/sources/dp.js`: `dp_ready` (+ `dp_ready_stat` urgent cho ca Khẩn; mốc `img_ext_files.id`, báo ở tệp ảnh sẵn sàng đầu tiên của ca, tệp đang tải chặn mốc tối đa 15 phút), `dp_returned` (bác sĩ, ref `#dp_work`) và `dp_returned_staff` (tiếp nhận, ref `#cd_cases`), mốc `img_ext_returns.id`. Chỉ `users: [id]`.
+- Trang: `img_ptl_orders` đổi theo `my_role`; `img_orders` hiện người ký/CCHN/mã băm/nguồn và nút "Trả về đối tác sửa".

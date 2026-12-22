@@ -9,6 +9,8 @@ function migrate(db) {
     ['facility_type', 'TEXT'], ['license_address', 'TEXT'], ['license_copy_ref', 'TEXT']])
     if (!db.hasColumn('ph_partners', col)) db.exec(`ALTER TABLE ph_partners ADD COLUMN ${col} ${ddl}`);
 
+  if (!db.hasColumn('deliveries', 'courier_note')) db.exec('ALTER TABLE deliveries ADD COLUMN courier_note TEXT');   // ghi chú cho người giao (cùng cột với module delivery)
+
   db.exec(`
   -- Kho bán buôn: một chi nhánh/điểm tồn riêng (branches) gắn giấy chứng nhận đủ điều kiện kinh doanh dược phạm vi bán buôn + GDP. Đơn đối tác chỉ xuất từ đây.
   CREATE TABLE IF NOT EXISTS ph_warehouses(

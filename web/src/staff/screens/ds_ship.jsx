@@ -55,6 +55,7 @@ function Seal({ r, onClose }) {
 
 function Pack({ x, who, done }) {
   const [cod, setCod] = useState('');
+  const [cnote, setCnote] = useState('');
   const why = x.has_controlled ? 'Có thuốc kiểm soát đặc biệt: không đóng gói giao tận nơi (phát tại quầy)'
     : !x.signed ? 'Bác sĩ chưa ký đơn' : x.expired ? 'Đơn thuốc đã quá hạn' : x.short ? 'Thiếu tồn bán được cho đơn này' : null;
   const [pack, busy] = useAction(async () => {
@@ -63,7 +64,7 @@ function Pack({ x, who, done }) {
     if (!Number.isInteger(n) || n < 0) { toast('Tiền thu hộ phải là số nguyên không âm', true); return undefined; }
     const yob = String(who?.dob || '').slice(0, 4);
     if (!(await ask(`Đóng gói đơn ${x.code} cho ${x.patient_name}${yob ? ` (sinh ${yob})` : ''}? Thuốc sẽ được trừ kho theo FEFO.`, { title: 'Xác nhận đóng gói', ok: 'Đóng gói' }))) return undefined;
-    return api(`/api/ph/rx-delivery/${x.prescription_id}/pack`, 'POST', { cod_amount: n });
+    return api(`/api/ph/rx-delivery/${x.prescription_id}/pack`, 'POST', { cod_amount: n, courier_note: cnote.trim() || undefined });
   }, { after: (r) => { if (r) done(r); } });
   return (
     <div className="ds-line" data-pack={x.prescription_id}>
@@ -77,6 +78,7 @@ function Pack({ x, who, done }) {
       {why ? <div className="ds-note bad"><Icon name="alert-triangle" size={18} /><span>{why}</span></div> : (
         <>
           <Field label="Tiền thu hộ (đồng, để trống nếu không thu)"><Input inputMode="numeric" value={cod} onChange={(e) => setCod(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="0" /></Field>
+          <Field label="Ghi chú cho người giao (không bắt buộc)"><Input value={cnote} maxLength={200} onChange={(e) => setCnote(e.target.value)} placeholder="Ghi chú cho người giao. Không ghi bệnh, tên thuốc." /></Field>
           <Btn icon="package" busy={busy} onClick={pack}>Đóng gói</Btn>
         </>
       )}

@@ -14,9 +14,24 @@ const PARTNER_TYPES = {
   buyer: 'Đối tác mua thuốc', insurer: 'Bảo hiểm', lab: 'Xét nghiệm', imaging: 'Chẩn đoán hình ảnh (CT, MRI, X-quang)', corporate: 'Công ty hợp đồng',
   logistics: 'Vận chuyển', supplier: 'Nhà cung cấp', other: 'Khác',
 };
+// Vị trí trong đối tác (users.partner_role) theo loại đối tác. Loại không có ở đây: không chia vị trí (partner_role = null).
+// Vị trí đầu tiên là mặc định (tài khoản cũ chưa có vị trí). license: vị trí hành nghề, bắt buộc có số chứng chỉ hành nghề (CCHN).
+//   CĐHA: 'staff' tiếp nhận ca, chụp, tải ảnh, đối soát; 'doctor' bác sĩ đọc phim: đọc ảnh, viết và ký báo cáo (gồm cả việc của staff).
+const PARTNER_ROLES = {
+  imaging: {
+    staff: { label: 'Tiếp nhận, kỹ thuật viên chụp' },
+    doctor: { label: 'Bác sĩ đọc phim (chẩn đoán hình ảnh)', license: true },
+  },
+};
+// Vị trí hiệu lực của một tài khoản: null với nhân viên và loại đối tác không chia vị trí; giá trị lạ/chưa có -> mặc định.
+function partnerRoleOf(u) {
+  const m = u && u.kind === 'partner' ? PARTNER_ROLES[u.partner_type] : null;
+  if (!m) return null;
+  return m[u.partner_role] ? u.partner_role : Object.keys(m)[0];
+}
 const NOT_BY_ADMIN = new Set(['owner', 'admin', 'partner']);   // admin khu vực không cấp được
 const NOT_BY_OWNER = new Set(['owner', 'partner']);            // 'partner' chỉ gán qua kind=partner
-const USER_COLS = 'id, username, full_name, roles, branch_id, kind, partner_type, partner_id, practice_license_no, active, expires_at, totp_enabled, email, must_change_password, created_at';
+const USER_COLS = 'id, username, full_name, roles, branch_id, kind, partner_type, partner_id, partner_role, practice_license_no, license_expires_at, active, expires_at, totp_enabled, email, must_change_password, created_at';
 
 function registerAccountRoutes(r, env) {
   const { db, C, ROLES, ROLE_SCOPE, fail, ANY, PUBLIC, audit, passwordOk, rl, newSession, PERMS, effectivePerms, overridesOf,
@@ -68,6 +83,21 @@ function registerAccountRoutes(r, env) {
       fail(402, `Gói thuê bao cho tối đa ${max} tài khoản ${partner ? 'đối tác' : 'nhân viên'}. Nâng gói hoặc mua thêm.`, { limit: partner ? 'partners' : 'users' });
   }
   const killSessions = (id) => db.run('DELETE FROM sessions WHERE user_id = ?', id);
+  // Tài khoản đối tác thấy mọi ca gửi tới đối tác đó, từ mọi chi nhánh, và ph_partners không có cột khu vực/chi nhánh.
+  // Vì vậy chỉ chủ phòng khám hoặc admin quản trị MỌI khu vực được tạo / đổi định danh tài khoản đối tác.
+  const globalAdmin = (q) => q.user.isOwner || q.scope.adminRegions().length >= db.get('SELECT COUNT(*) n FROM regions').n;
+  const needGlobalAdmin = (q) => { if (!globalAdmin(q)) fail(403, 'Tài khoản đối tác xem được ca của mọi chi nhánh nên chỉ quản trị viên toàn phòng khám (mọi khu vực) được tạo hoặc đổi. Hãy nhờ quản trị viên toàn phòng khám.'); };
+  const PH_TYPE = { insurer: 'insurance', corporate: 'other', supplier: 'other' };
+  // Đối tác phải có trong danh bạ đối tác, còn hoạt động và đúng loại của tài khoản.
+  function checkPartnerLink(ptype, pid) {
+    if (pid == null || !Number.isInteger(pid) || pid <= 0) fail(400, 'Tài khoản đối tác phải chọn một đối tác', { field: 'partner_id' });
+    if (!db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ph_partners'")) fail(409, 'Chưa có danh bạ đối tác để gắn tài khoản', { field: 'partner_id' });
+    const p = db.get('SELECT id, types, active FROM ph_partners WHERE id = ?', pid);
+    if (!p) fail(400, 'Không thấy đối tác này trong danh bạ đối tác', { field: 'partner_id' });
+    if (!p.active) fail(409, 'Đối tác đã ngừng hợp tác, không gắn tài khoản được', { field: 'partner_id' });
+    const need = PH_TYPE[ptype] || ptype;   // loại tài khoản đối tác -> loại trong danh bạ đối tác (ph_partners.types)
+    if (!String(p.types || '').split(',').map(x => x.trim()).includes(need)) fail(400, `Đối tác này không thuộc loại "${PARTNER_TYPES[ptype] || ptype}"`, { field: 'partner_id' });
+  }
 
   // ---------- Đăng nhập ----------
   const challenges = new Map();   // mã thử thách 2FA -> { userId, exp, tries }
@@ -195,7 +225,7 @@ function registerAccountRoutes(r, env) {
     const t = getTenant();
     return {
       user: { ...q.user, region_id: q.scope.home(), regions: q.scope.own(), owner: q.user.isOwner },
-      roles: ROLES, partner_types: PARTNER_TYPES,
+      roles: ROLES, partner_types: PARTNER_TYPES, partner_roles: PARTNER_ROLES,
       menu: menus.filter(m => visibleMenu(m, q.user)),
       tenant: t ? { code: t.code, name: t.name, status: t.status, plan_code: t.plan_code, plan_name: t.plan_name, features: t.features, limits: t.limits } : null,
       must_setup_2fa: require2fa(q.user) && !q.user.totp_enabled,
@@ -209,7 +239,7 @@ function registerAccountRoutes(r, env) {
     menus: menus.map(m => ({ key: m.key, label: m.label, module: m.module, feature: m.feature || null, roles: m.roles === ANY ? ['*'] : [].concat(m.roles) })),
     routes: routes.map(rt => ({ method: rt.method, path: rt.path, feature: rt.feature || null, roles: rt.roles === ANY ? ['*'] : rt.roles === PUBLIC ? ['public'] : rt.roles })),
     permissions: Object.entries(PERMS).map(([key, p]) => ({ key, ...p })),
-    partner_types: PARTNER_TYPES, scopes: SCOPES.map(k => ({ key: k, label: SCOPE_LABELS[k] })),
+    partner_types: PARTNER_TYPES, partner_roles: PARTNER_ROLES, scopes: SCOPES.map(k => ({ key: k, label: SCOPE_LABELS[k] })),
   }));
 
   // ---------- Tài khoản ----------
@@ -227,6 +257,7 @@ function registerAccountRoutes(r, env) {
   });
   r.post('/api/users', ['admin'], (q) => {
     const b = q.body, partner = b.kind === 'partner';
+    if (partner) needGlobalAdmin(q);
     const username = String(b.username || '').trim();
     if (!/^[A-Za-z0-9._-]{3,50}$/.test(username)) fail(400, 'Tên đăng nhập 3-50 ký tự: chữ không dấu, số, dấu chấm, gạch', { field: 'username' });
     if (!String(b.full_name || '').trim()) fail(400, 'Thiếu họ tên', { field: 'full_name' });
@@ -234,19 +265,35 @@ function registerAccountRoutes(r, env) {
     if (db.get('SELECT 1 FROM users WHERE username = ?', username)) fail(409, 'Tên đăng nhập đã tồn tại', { field: 'username' });
     const branch = checkBranch(q, b.branch_id || q.user.branch_id || 1);
     const roles = cleanRoles(q, b.roles, partner ? 'partner' : 'staff');
-    let ptype = null, pid = null;
+    let ptype = null, pid = null, prole = null, lic = partner ? null : (b.practice_license_no || null), licExp = null;
     if (partner) {
       ptype = String(b.partner_type || '');
       if (!PARTNER_TYPES[ptype]) fail(400, 'Loại đối tác không hợp lệ', { field: 'partner_type' });
       pid = b.partner_id != null && b.partner_id !== '' ? Number(b.partner_id) : null;
+      checkPartnerLink(ptype, pid);
+      ({ prole, lic, licExp } = partnerPosition(ptype, b.partner_role, b.practice_license_no, b.license_expires_at));
     }
     checkLimit(partner);
-    const { id } = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, kind, partner_type, partner_id, expires_at, email)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, username, String(b.full_name).trim(), C.hashPassword(b.password), roles.join(','), branch.id,
-      partner ? null : (b.practice_license_no || null), partner ? 'partner' : 'staff', ptype, pid, iso(b.expires_at, 'expires_at'), b.email || null);
-    q.audit('create', 'user', id, { roles: roles.join(','), kind: partner ? 'partner' : 'staff', partner_type: ptype, branch_id: branch.id });
+    const { id } = db.run(`INSERT INTO users(username, full_name, password_hash, roles, branch_id, practice_license_no, license_expires_at, kind, partner_type, partner_id, partner_role, expires_at, email)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, username, String(b.full_name).trim(), C.hashPassword(b.password), roles.join(','), branch.id,
+      lic, licExp, partner ? 'partner' : 'staff', ptype, pid, prole, iso(b.expires_at, 'expires_at'), b.email || null);
+    q.audit('create', 'user', id, { roles: roles.join(','), kind: partner ? 'partner' : 'staff', partner_type: ptype, partner_role: prole, branch_id: branch.id });
     return { id };
   });
+  // Vị trí + CCHN của tài khoản đối tác: vị trí phải thuộc loại đối tác; vị trí hành nghề (license) bắt buộc có CCHN.
+  // Loại đối tác không chia vị trí: không lưu vị trí, không lưu CCHN.
+  // licenseExpires: hạn CCHN 'YYYY-MM-DD' (tùy chọn; ký báo cáo bị chặn khi quá hạn, core/license.js).
+  function partnerPosition(ptype, role, license, licenseExpires) {
+    const m = PARTNER_ROLES[ptype];
+    if (!m) return { prole: null, lic: null, licExp: null };
+    const r = role == null || role === '' ? Object.keys(m)[0] : String(role);
+    if (!m[r]) fail(400, `Vị trí trong đối tác không hợp lệ (${Object.keys(m).join(', ')})`, { field: 'partner_role' });
+    const lic = String(license ?? '').trim().slice(0, 40) || null;
+    if (m[r].license && !lic) fail(400, `Vị trí "${m[r].label}" cần số chứng chỉ hành nghề`, { field: 'practice_license_no' });
+    const e = licenseExpires == null || licenseExpires === '' ? null : String(licenseExpires).slice(0, 10);
+    if (e && !(/^\d{4}-\d{2}-\d{2}$/.test(e) && !isNaN(Date.parse(e)))) fail(400, 'Hạn chứng chỉ hành nghề không hợp lệ (YYYY-MM-DD)', { field: 'license_expires_at' });
+    return { prole: r, lic, licExp: lic ? e : null };
+  }
   r.put('/api/users/:id', ['admin'], (q) => {
     const b = q.body, id = Number(q.params.id), cur = userRow(id);
     if (!cur) fail(404, 'Không thấy người dùng');
@@ -257,14 +304,25 @@ function registerAccountRoutes(r, env) {
       const extra = Object.keys(b).filter(k => !ok.includes(k));
       if (extra.length) fail(403, b.password ? 'Dùng nút "Đổi mật khẩu" để đổi mật khẩu của chính mình' : 'Không tự đổi vai trò, chi nhánh hoặc trạng thái của chính mình');
     } else assertManage(q, cur);
+    // Tài khoản đối tác: admin khu vực chỉ được khóa (active = false); mọi thay đổi khác (kể cả đặt lại mật khẩu) cần admin toàn phòng khám.
+    if (cur.kind === 'partner' && !globalAdmin(q) && Object.keys(b).some(k => !(k === 'active' && !b.active))) needGlobalAdmin(q);
     const sets = {};
     if (b.roles !== undefined) sets.roles = ownerRoles(cur, cleanRoles(q, b.roles, cur.kind)).join(',');
     if (b.branch_id !== undefined) sets.branch_id = checkBranch(q, b.branch_id).id;
     if (b.full_name !== undefined) { if (!String(b.full_name).trim()) fail(400, 'Thiếu họ tên', { field: 'full_name' }); sets.full_name = String(b.full_name).trim(); }
     if (b.email !== undefined) sets.email = b.email || null;
     if (b.practice_license_no !== undefined && cur.kind !== 'partner') sets.practice_license_no = b.practice_license_no || null;
+    if (cur.kind === 'partner' && (b.partner_role !== undefined || b.practice_license_no !== undefined || b.license_expires_at !== undefined)) {   // vị trí trong đối tác + CCHN + hạn CCHN
+      const p = partnerPosition(cur.partner_type, b.partner_role !== undefined ? b.partner_role : cur.partner_role,
+        b.practice_license_no !== undefined ? b.practice_license_no : cur.practice_license_no,
+        b.license_expires_at !== undefined ? b.license_expires_at : cur.license_expires_at);
+      sets.partner_role = p.prole; sets.practice_license_no = p.lic; sets.license_expires_at = p.licExp;
+    }
     if (b.expires_at !== undefined) sets.expires_at = iso(b.expires_at, 'expires_at');
-    if (b.partner_id !== undefined && cur.kind === 'partner') sets.partner_id = b.partner_id == null || b.partner_id === '' ? null : Number(b.partner_id);
+    if (b.partner_id !== undefined && cur.kind === 'partner') {
+      sets.partner_id = b.partner_id == null || b.partner_id === '' ? null : Number(b.partner_id);
+      checkPartnerLink(cur.partner_type, sets.partner_id);
+    }
     if (b.active !== undefined) { if (b.active && !cur.active) checkLimit(cur.kind === 'partner'); sets.active = b.active ? 1 : 0; }
     if (b.password) {
       // Đặt lại mật khẩu cho NGƯỜI KHÁC: mật khẩu tạm, buộc đổi khi đăng nhập.
@@ -276,7 +334,9 @@ function registerAccountRoutes(r, env) {
     if (keys.length) db.run(`UPDATE users SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ?`, ...keys.map(k => sets[k]), id);
     // Khóa, đặt lại mật khẩu, đặt lại 2FA: đăng xuất mọi phiên đang mở của người đó.
     // (Vai trò, chi nhánh, hạn dùng được đọc lại ở mỗi yêu cầu nên có hiệu lực ngay, không cần đăng xuất.)
-    if (id !== q.user.id && (b.password || b.reset_2fa || (b.active !== undefined && !b.active))) killSessions(id);
+    // Đổi định danh đối tác (đối tác, vị trí, CCHN, hạn CCHN) cũng hủy phiên: quyền cũ không được giữ lại.
+    const identityChanged = cur.kind === 'partner' && ['partner_id', 'partner_role', 'practice_license_no', 'license_expires_at'].some(k => k in sets && String(sets[k] ?? '') !== String(cur[k] ?? ''));
+    if (id !== q.user.id && (b.password || b.reset_2fa || identityChanged || (b.active !== undefined && !b.active))) killSessions(id);
     q.audit('update', 'user', id, { ...b, password: b.password ? '***' : undefined });
     return { ok: true };
   });
@@ -297,6 +357,7 @@ function registerAccountRoutes(r, env) {
     if (!target) fail(404, 'Không thấy người dùng');
     if (id === q.user.id) fail(403, 'Không tự cấp hoặc thu hồi quyền của chính mình; cần một quản trị viên khác');
     assertManage(q, target);
+    if (target.kind === 'partner') needGlobalAdmin(q);   // quyền của tài khoản đối tác áp lên ca mọi chi nhánh
     const norm = (x) => typeof x === 'string' ? { perm: x } : (x && typeof x === 'object' ? x : {});
     const items = [...[].concat(q.body.grant || []).map(x => ({ ...norm(x), effect: 'grant' })), ...[].concat(q.body.deny || []).map(x => ({ ...norm(x), effect: 'deny' }))];
     const seen = new Set();
@@ -425,7 +486,7 @@ function registerAccountRoutes(r, env) {
   });
   r.get('/api/legal', ANY, () => legal.get());
 
-  return { canManage, assertManage, cleanRoles, ownerRoles, checkBranch, PARTNER_TYPES };
+  return { canManage, assertManage, needGlobalAdmin, cleanRoles, ownerRoles, checkBranch, PARTNER_TYPES };
 }
 
-module.exports = { registerAccountRoutes, PARTNER_TYPES };
+module.exports = { registerAccountRoutes, PARTNER_TYPES, PARTNER_ROLES, partnerRoleOf };

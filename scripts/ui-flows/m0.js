@@ -25,11 +25,34 @@ module.exports = async ({ B, base, step, shot, login }) => {
     if (!/Quản lý/.test(t)) throw new Error('thanh app: ' + t);
     return t;
   });
-  await step('đối tác mở /m: không có app, có liên kết bản đầy đủ', async () => {
+  // Đợt 5: đối tác có app theo loại + vị trí (apps.js)
+  await step('đối tác CĐHA (tiếp nhận) mở /m: app Ca chụp; màn Tôi ghi loại + vị trí', async () => {
     await ST.login(B, base, login, 'doitac_cdha');
+    const bar = await B.text('.st-appbar');
+    if (!/Ca chụp/.test(bar)) throw new Error('thanh app: ' + bar);
     await ST.open(B, base, 'me');
     const t = await B.text('[data-screen="me"]');
-    if (!/bản đầy đủ/i.test(t)) throw new Error('nội dung: ' + t.slice(0, 200));
-    return 'ok';
+    if (!/bản đầy đủ/i.test(t) || !/Tiếp nhận/.test(t)) throw new Error('nội dung: ' + t.slice(0, 200));
+    return bar;
+  });
+  await step('bác sĩ đọc phim của đối tác: app Đọc phim mặc định, có thêm app Ca chụp', async () => {
+    await ST.login(B, base, login, 'bsdoc_cdha');
+    const bar = await B.text('.st-appbar');
+    if (!/Đọc phim/.test(bar)) throw new Error('thanh app: ' + bar);
+    if (!(await B.exists('.pa-tabs a[href="#dp_work"]'))) throw new Error('thiếu tab Chờ đọc');
+    await B.click('.st-appbar');
+    const sheet = await B.text('.pa-sheet, [role="dialog"]');
+    if (!/Ca chụp/.test(sheet)) throw new Error('bảng chọn app: ' + sheet.slice(0, 200));
+    return bar;
+  });
+  await step('đối tác mua thuốc và vận chuyển: đúng app', async () => {
+    const out = [];
+    for (const [u, label] of [['doitac_nhathuoc', 'Mua thuốc'], ['doitac_vanchuyen', 'Giao hàng'], ['giaohang_kv1', 'Giao hàng']]) {
+      await ST.login(B, base, login, u);
+      const bar = await B.text('.st-appbar');
+      if (!bar.includes(label)) throw new Error(`${u}: thanh app ${bar}`);
+      out.push(u + '=' + label);
+    }
+    return out.join(', ');
   });
 };
