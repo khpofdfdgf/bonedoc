@@ -1,0 +1,110 @@
+// Phần thuần của cổng email (không gọi mạng, không CSDL): chuẩn hóa / che địa chỉ, mẫu thư, dựng thư MIME (UTF-8),
+// cấu hình nhà cung cấp. Xem docs/modules/email.md.
+const crypto = require('node:crypto');
+
+// Phần trước @ chỉ chữ, số, . _ + - (giống EMAIL_RE của platform/modules/marketing.js)
+const EMAIL_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+const normEmail = (s) => String(s ?? '').trim().toLowerCase();
+const isEmail = (s) => { const e = normEmail(s); return e.length <= 254 && EMAIL_RE.test(e); };
+const maskEmail = (e) => {
+  const [u, d] = String(e || '').split('@');
+  if (!u || !d) return '***';
+  return (u.length <= 2 ? u[0] + '*' : u.slice(0, 2) + '***') + '@' + d;
+};
+const clean = (s) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+const oneLine = (s) => clean(s).replace(/[\r\n]+/g, ' ').trim();
+
+// Mẫu thư. Không ghi thông tin sức khỏe (chẩn đoán, kết quả, tên thuốc) vào thư.
+const TEMPLATES = {
+  otp_login: { kind: 'otp', label: 'Mã đăng nhập app người bệnh', subject: 'Mã đăng nhập Bonedoc: {code}',
+    text: 'Mã đăng nhập app Bonedoc của bạn là {code}.\nMã hết hạn sau {minutes} phút. Không chia sẻ mã này cho bất kỳ ai.\n\nNếu bạn không yêu cầu mã, hãy bỏ qua thư này.' },
+  otp_verify: { kind: 'otp', label: 'Mã xác minh email', subject: 'Mã xác minh email Bonedoc: {code}',
+    text: 'Mã xác minh email cho tài khoản Bonedoc của bạn là {code}.\nMã hết hạn sau {minutes} phút.\n\nNếu bạn không yêu cầu, hãy bỏ qua thư này.' },
+  otp_reset: { kind: 'otp', label: 'Mã đặt lại mật khẩu', subject: 'Mã đặt lại mật khẩu Bonedoc: {code}',
+    text: 'Mã đặt lại mật khẩu app Bonedoc của bạn là {code}.\nMã hết hạn sau {minutes} phút. Không chia sẻ mã này cho bất kỳ ai.\n\nNếu bạn không yêu cầu, hãy bỏ qua thư này: mật khẩu của bạn không đổi.' },
+  otp_elevate: { kind: 'otp', label: 'Mã xác nhận thao tác quan trọng', subject: 'Mã xác nhận Bonedoc: {code}',
+    text: 'Mã xác nhận thao tác trong app Bonedoc của bạn là {code}.\nMã hết hạn sau {minutes} phút. Không chia sẻ mã này cho bất kỳ ai.' },
+  test: { kind: 'notice', label: 'Thư thử của admin hệ thống', subject: 'Bonedoc: thư thử nghiệm',
+    text: 'Đây là thư thử nghiệm của hệ thống Bonedoc, gửi lúc {time}.' },
+};
+const VAR_RULES = { code: { keep: /[^0-9]/g, max: 8 }, minutes: { keep: /[^0-9]/g, max: 4 }, time: { keep: /[^0-9:/ .-]/g, max: 20 } };
+function render(key, vars = {}) {
+  const t = Object.prototype.hasOwnProperty.call(TEMPLATES, key) ? TEMPLATES[key] : null;
+  if (!t) throw new Error(`Mẫu thư không có: ${key}`);
+  const fill = (s) => s.replace(/\{(\w+)\}/g, (_, k) => {
+    if (!Object.prototype.hasOwnProperty.call(vars, k) || vars[k] == null || vars[k] === '') throw new Error(`Mẫu ${key} thiếu giá trị {${k}}`);
+    const rule = VAR_RULES[k] || { keep: /[<>\r\n]/g, max: 120 };
+    const v = oneLine(vars[k]).replace(rule.keep, '').slice(0, rule.max);
+    if (!v) throw new Error(`Mẫu ${key}: giá trị {${k}} không hợp lệ`);
+    return v;
+  });
+  return { kind: t.kind, subject: oneLine(fill(t.subject)), text: fill(t.text) };
+}
+
+// ---------- Dựng thư MIME ----------
+const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+const wrap76 = (s) => s.replace(/(.{76})/g, '$1\r\n');
+// Tiêu đề có dấu: RFC 2047 encoded-word (UTF-8, base64), chia nhỏ để mỗi dòng không quá dài
+function encodeHeader(v) {
+  const s = oneLine(v);
+  if (/^[\x20-\x7e]*$/.test(s)) return s;
+  const chunks = []; let cur = '';
+  for (const ch of s) { if (Buffer.byteLength(cur + ch, 'utf8') > 45) { chunks.push(cur); cur = ''; } cur += ch; }
+  if (cur) chunks.push(cur);
+  return chunks.map((c) => `=?UTF-8?B?${b64(c)}?=`).join('\r\n ');
+}
+const addr = (e, name) => (name ? `${encodeHeader(name)} <${e}>` : `<${e}>`);
+// Ngày theo RFC 5322
+const rfcDate = (d = new Date()) => d.toUTCString().replace('GMT', '+0000');
+function buildMessage({ from, fromName, to, subject, text, messageId, date = new Date() }) {
+  if (!isEmail(from) || !isEmail(to)) throw new Error('Địa chỉ email không hợp lệ');
+  const domain = from.split('@')[1];
+  const id = messageId || `${crypto.randomBytes(12).toString('hex')}@${domain}`;
+  const body = clean(text).replace(/\r?\n/g, '\r\n');
+  const head = [
+    `From: ${addr(normEmail(from), fromName)}`, `To: ${addr(normEmail(to))}`, `Subject: ${encodeHeader(subject)}`, `Date: ${rfcDate(date)}`,
+    `Message-ID: <${id}>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', 'Auto-Submitted: auto-generated',
+  ];
+  return { id, data: head.join('\r\n') + '\r\n\r\n' + wrap76(b64(body)) + '\r\n' };
+}
+
+// ---------- Cấu hình (biến môi trường, đọc mỗi lần) ----------
+const PROVIDERS = {
+  mock: { label: 'Mô phỏng (không gửi thật)', env: [] },
+  smtp: { label: 'Máy chủ thư SMTP', env: ['SMTP_HOST', 'EMAIL_FROM'] },
+  // Cổng riêng: POST JSON { id, to, subject, text } ký HMAC-SHA256 như cổng SMS riêng (header X-Bonedoc-Timestamp, X-Bonedoc-Signature)
+  http: { label: 'Cổng HTTP riêng', env: ['EMAIL_HTTP_URL', 'EMAIL_HTTP_SECRET', 'EMAIL_FROM'] },
+};
+function config(env = process.env) {
+  const provider = String(env.EMAIL_PROVIDER || 'mock').trim().toLowerCase();
+  const p = Object.prototype.hasOwnProperty.call(PROVIDERS, provider) ? provider : 'mock';
+  const missing = PROVIDERS[p].env.filter((k) => !String(env[k] || '').trim());
+  const num = (k, d, min = 1) => { const n = Number(env[k]); return Number.isInteger(n) && n >= min ? n : d; };
+  const from = normEmail(env.EMAIL_FROM);
+  if (p !== 'mock' && from && !isEmail(from)) missing.push('EMAIL_FROM (không hợp lệ)');
+  const port = num('SMTP_PORT', 465);
+  const secure = ['tls', 'starttls', 'none'].includes(String(env.SMTP_SECURE || '').toLowerCase()) ? String(env.SMTP_SECURE).toLowerCase() : (port === 465 ? 'tls' : 'starttls');
+  return {
+    provider: p, unknown: p !== provider ? provider : null, missing, live: p !== 'mock' && missing.length === 0,
+    from, from_name: oneLine(env.EMAIL_FROM_NAME || 'Bonedoc').slice(0, 60),
+    smtp: { host: String(env.SMTP_HOST || '').trim(), port, secure, user: env.SMTP_USER || '', pass: env.SMTP_PASS || '' },
+    http_url: String(env.EMAIL_HTTP_URL || '').trim(), http_secret: env.EMAIL_HTTP_SECRET || '',
+    daily_max: num('EMAIL_DAILY_MAX', 2000), otp_daily_max: num('EMAIL_OTP_DAILY_MAX', 1000), tenant_daily_max: num('EMAIL_TENANT_DAILY_MAX', 500),
+    addr_10min_max: num('EMAIL_ADDR_10MIN_MAX', 5), addr_day_max: num('EMAIL_ADDR_DAY_MAX', 20),
+    allow_local: env.EMAIL_ALLOW_LOCAL === '1', mock_ok: env.EMAIL_MOCK_OK === '1',
+    timeout_ms: Math.max(100, Math.min(num('EMAIL_TIMEOUT_MS', 15000), 60000)),
+  };
+}
+// SMTP không mã hóa (secure 'none') hoặc cổng http:// chỉ khi kiểm thử với máy cục bộ (EMAIL_ALLOW_LOCAL=1, không chạy thật)
+const localOk = (host, { allowLocal, prod }) => allowLocal && !prod && ['127.0.0.1', 'localhost'].includes(String(host));
+function httpUrlOk(u, opts) {
+  let x; try { x = new URL(u); } catch { return false; }
+  if (x.username || x.password) return false;
+  return x.protocol === 'https:' || (x.protocol === 'http:' && localOk(x.hostname, opts));
+}
+function smtpOk(s, opts) {
+  if (!s.host || !/^[A-Za-z0-9.-]+$/.test(s.host)) return false;
+  return s.secure !== 'none' || localOk(s.host, opts);
+}
+
+module.exports = { EMAIL_RE, normEmail, isEmail, maskEmail, oneLine, TEMPLATES, render, encodeHeader, buildMessage, PROVIDERS, config, httpUrlOk, smtpOk };
