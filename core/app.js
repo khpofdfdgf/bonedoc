@@ -83,8 +83,15 @@ const MAX_BODY = Number(process.env.MAX_BODY_BYTES || 2e6);
 const IDLE_MINUTES = Number(process.env.SESSION_IDLE_MINUTES || 30);
 
 // IP thật: sau reverse proxy tin cậy (TRUST_PROXY=1) là phần tử cuối do proxy thêm vào X-Forwarded-For.
+// Có X-Forwarded-For mà chưa đặt TRUST_PROXY: mọi người dùng chung IP của proxy (giới hạn theo IP khóa lẫn nhau). Báo MỘT lần (AU11, Đợt 8).
+let xffWarned = false;
 function clientIp(req) {
-  const xff = process.env.TRUST_PROXY === '1' ? String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean).pop() : null;
+  const trust = process.env.TRUST_PROXY === '1';
+  if (!trust && !xffWarned && req.headers['x-forwarded-for']) {
+    xffWarned = true;
+    console.warn('[mạng] Yêu cầu có X-Forwarded-For nhưng chưa đặt TRUST_PROXY=1: nếu máy chủ chạy sau MỘT reverse proxy tin cậy, hãy đặt TRUST_PROXY=1, nếu không mọi giới hạn theo IP dùng chung IP của proxy.');
+  }
+  const xff = trust ? String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean).pop() : null;
   return xff || req.socket.remoteAddress;
 }
 
@@ -349,6 +356,8 @@ function serveStatic(p, res, dirs, req) {
     const immutable = rel.startsWith('/assets/') && /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/i.test(rel);
     const h = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', ...SEC,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache', 'Last-Modified': st.mtime.toUTCString() };
+    // Khung ứng dụng (phần mềm nhân viên /, app /app, /m, cổng /platform): không cho máy tìm kiếm lập chỉ mục (Đợt 9). Trang công khai do core/site-html.js trả.
+    if (/^(index|patient|staff|platform|app-offline|m-offline)\.html$/.test(path.basename(file))) h['X-Robots-Tag'] = 'noindex, nofollow';
     const ims = req && Date.parse(req.headers['if-modified-since'] || '');
     if (!immutable && ims && Math.floor(st.mtimeMs / 1000) * 1000 <= ims) { res.writeHead(304, h); return res.end(); }
     res.writeHead(200, h);

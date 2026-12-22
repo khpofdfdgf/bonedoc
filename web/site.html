@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b6e4f">
-  <!-- Trang web công khai (Đợt 6): /pk/<MÃ>, /phan-mem, /tai-app. Máy chủ (core/site-html.js) thay dòng dưới bằng <title>, mô tả, canonical, Open Graph, JSON-LD. -->
+  <!-- Trang web công khai: /pk/<MÃ>, /phan-mem, /huong-dan, /khao-sat, /tai-app. Máy chủ (core/site-html.js) thay dòng dưới bằng <title>, mô tả, canonical, Open Graph, JSON-LD. -->
   <!--SITE_HEAD-->
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body class="sx">
-  <div id="root"></div>
-  <noscript><p style="padding:16px;font-family:system-ui,sans-serif">Trang này cần bật JavaScript.</p></noscript>
+  <!-- Máy chủ chèn nội dung dựng sẵn vào chỗ SITE_BODY (máy tìm kiếm, người tắt JavaScript đọc được); React vẽ đè khi chạy. -->
+  <div id="root"><!--SITE_BODY--></div>
+  <noscript><p class="sx-noscript">Bật JavaScript để dùng đầy đủ trang này (đặt lịch, đăng ký, tìm kiếm).</p></noscript>
   <script type="module" src="/src/site/main.jsx"></script>
 </body>
 </html>

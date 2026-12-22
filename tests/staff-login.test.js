@@ -82,6 +82,32 @@ test('ST: tạo / sửa trùng email hoặc SĐT -> 409; định dạng sai -> 4
   } finally { await t.stop(); }
 });
 
+test('ST (Đợt 9, AU13): email nhân viên lưu bản mã + băm; đăng nhập, kiểm trùng vẫn đúng (hoa thường khác)', async () => {
+  const t = await start();
+  try {
+    const a = await mk(t, { email: 'Mai.Le@PhongKham.vn' });
+    const raw = t.db.raw.prepare('SELECT email, email_hash FROM users WHERE id = ?').get(a.id);
+    assert.ok(raw.email.startsWith('enc1:'), 'email lưu bản mã');
+    assert.ok(!raw.email.toLowerCase().includes('mai.le') && !raw.email.includes('phongkham'));
+    assert.match(raw.email_hash, /^[0-9a-f]{64}$/);
+    assert.equal(t.db.get('SELECT email FROM users WHERE id = ?', a.id).email, 'Mai.Le@PhongKham.vn', 'đọc qua tầng CSDL tự giải mã');
+    assert.equal((await login(t, 'mai.le@phongkham.vn')).status, 200);
+    assert.equal((await t.admin.post('/api/users', { username: 'trungmail', full_name: 'Trùng', password: PW, roles: ['nurse'], email: 'MAI.LE@phongkham.VN' })).status, 409);
+    // sửa email: bản mã + băm mới, email cũ hết đăng nhập được
+    assert.equal((await t.admin.put('/api/users/' + a.id, { email: 'mai.moi@phongkham.vn' })).status, 200);
+    assert.equal((await login(t, 'mai.moi@phongkham.vn')).status, 200);
+    assert.equal((await login(t, 'mai.le@phongkham.vn')).status, 401);
+    assert.ok(t.db.raw.prepare('SELECT email FROM users WHERE id = ?').get(a.id).email.startsWith('enc1:'));
+    // dữ liệu cũ còn email rõ (trước Đợt 9): lần mở sau tự mã hóa và điền băm
+    t.db.raw.exec('DROP TRIGGER IF EXISTS enc_users_upd');
+    t.db.raw.prepare("UPDATE users SET email = 'cu@x.vn', email_hash = NULL WHERE id = ?").run(a.id);
+    t.db.protectColumns();
+    const r2 = t.db.raw.prepare('SELECT email, email_hash FROM users WHERE id = ?').get(a.id);
+    assert.ok(r2.email.startsWith('enc1:')); assert.match(r2.email_hash, /^[0-9a-f]{64}$/);
+    assert.equal((await login(t, 'CU@x.vn')).status, 200);
+  } finally { await t.stop(); }
+});
+
 test('ST: SĐT lưu bản mã (CSDL không có số rõ), có băm để tìm', async () => {
   const t = await start();
   try {

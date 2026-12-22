@@ -14,8 +14,10 @@ const ENCRYPTED = [
   { table: 'patient_merges', cols: ['snapshot'] },   // bản chụp hồ sơ trước khi gộp (có SĐT, dị ứng)
   { table: 'patient_photos', cols: ['data_url'] },   // ảnh chân dung bệnh nhân
   { table: 'hr_attachments', cols: ['data'] },       // giấy tờ nhân viên (CCCD, bằng cấp, giấy khám sức khỏe)
-  { table: 'users', cols: ['totp_secret', 'phone_enc'], hash: { phone_enc: 'phone_hash' } },   // khóa bí mật 2FA; SĐT đăng nhập (bản mã + băm để tìm)
+  // khóa bí mật 2FA; SĐT và email đăng nhập (bản mã + băm để tìm: phone_hash = ph_hash(SĐT), email_hash = em_hash(email chữ thường))
+  { table: 'users', cols: ['totp_secret', 'phone_enc', 'email'], hash: { phone_enc: 'phone_hash', email: { col: 'email_hash', fn: 'em_hash' } } },
   { table: 'deliveries', cols: ['recipient_phone', 'address'], hash: { recipient_phone: 'recipient_phone_hash' } },
+  { table: 'ph_lab_orders', cols: ['result_text', 'result_file'] },   // kết quả xét nghiệm gửi ngoài (chữ + tệp PDF), Đợt 9 (KT-25)
   { table: 'delivery_proofs', cols: ['photo', 'signature'] },   // ảnh xác nhận giao hàng, chữ ký người nhận (module delivery tạo bảng)
   { table: 'clinical_rx_delivery', cols: ['address', 'phone'] }, // địa chỉ, SĐT nhận thuốc giao tận nơi (module clinical tạo bảng)
   { table: 'ph_lab_orders', cols: ['result_text', 'result_file'] }, // kết quả xét nghiệm gửi ngoài (module pharmacy)
@@ -37,6 +39,7 @@ function openDb(file, opts = {}) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;');
   db.function('enc_field', (v) => Cx.encField(v));
   db.function('ph_hash', (v) => Cx.phoneHash(v));
+  db.function('em_hash', (v) => Cx.emailHash(v));
   const h = {
     raw: db,
     crypto: Cx,
@@ -70,14 +73,17 @@ function protect(db, { table, cols, hash = {} }) {
   if (!db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table)) return;
   cols = cols.filter(c => db.hasColumn(table, c));
   if (!cols.length) return;
-  for (const [src, hc] of Object.entries(hash)) {
-    if (!cols.includes(src)) continue;
+  // hash: { cột_gốc: 'cột_băm' } (băm SĐT ph_hash) hoặc { cột_gốc: { col: 'cột_băm', fn: 'em_hash' } } (hàm băm khác, vd. email)
+  const hashes = Object.entries(hash).filter(([s]) => cols.includes(s))
+    .map(([s, h]) => (typeof h === 'string' ? { src: s, col: h, fn: 'ph_hash' } : { src: s, col: h.col, fn: h.fn }));
+  for (const { col: hc } of hashes) {
     if (!db.hasColumn(table, hc)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${hc} TEXT`);
     db.exec(`CREATE INDEX IF NOT EXISTS ix_${table}_${hc} ON ${table}(${hc})`);
   }
   // Vế phải của SET đọc giá trị CŨ của hàng, nên ph_hash(phone) băm bản rõ trước khi phone bị thay bằng bản mã.
-  const sets = [...cols.map(c => `${c} = enc_field(${c})`),
-    ...Object.entries(hash).filter(([s]) => cols.includes(s)).map(([s, hc]) => `${hc} = ph_hash(${s})`)].join(', ');
+  // Cột băm mới thêm vào dữ liệu cũ đã mã hóa: hàm băm tự giải mã trước khi băm (decField), nên điền được cho hàng cũ.
+  for (const { src, col: hc, fn } of hashes) db.run(`UPDATE ${table} SET ${hc} = ${fn}(${src}) WHERE ${hc} IS NULL AND ${src} IS NOT NULL AND ${src} <> ''`);
+  const sets = [...cols.map(c => `${c} = enc_field(${c})`), ...hashes.map(({ src, col: hc, fn }) => `${hc} = ${fn}(${src})`)].join(', ');
   const plain = cols.map(c => `(${c} IS NOT NULL AND ${c} <> '' AND substr(${c}, 1, 5) <> 'enc1:')`).join(' OR ');
   db.exec(`
     DROP TRIGGER IF EXISTS enc_${table}_ins; DROP TRIGGER IF EXISTS enc_${table}_upd;

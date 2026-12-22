@@ -171,7 +171,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     return withTenantDb(code, (db) => {
       if (db.get("SELECT 1 FROM users WHERE kind = 'owner'")) fail(409, 'Phòng khám đã có tài khoản chủ (mỗi phòng khám đúng 1)');
       if (db.get('SELECT 1 FROM users WHERE username = ?', username)) fail(409, 'Tên đăng nhập đã có trong phòng khám', { field: 'owner_username' });
-      if (email && db.get('SELECT 1 FROM users WHERE lower(email) = ?', email.toLowerCase())) fail(409, 'Email này đã dùng cho tài khoản khác trong phòng khám', { field: 'email' });
+      if (email && db.get('SELECT 1 FROM users WHERE email_hash = em_hash(?)', email)) fail(409, 'Email này đã dùng cho tài khoản khác trong phòng khám', { field: 'email' });
       const id = db.run("INSERT INTO users(username, full_name, password_hash, roles, kind, branch_id, email, must_change_password) VALUES (?,?,?, 'owner,admin', 'owner', 1, ?, ?)",
         username, String(full_name || 'Chủ phòng khám').trim(), C.hashPassword(pw), email || null, password ? 0 : 1).id;
       db.run("INSERT INTO audit_log(action, entity, entity_id, detail) VALUES ('create_owner', 'user', ?, ?)", String(id), JSON.stringify({ by: 'platform' }));

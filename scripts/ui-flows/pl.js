@@ -24,10 +24,10 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const t = await B.waitFor("(document.querySelector('#lf_err')||{}).textContent");
     return t ? 'báo: ' + t : false;
   });
-  await step('đăng nhập sysadmin: vào khung, 8 mục menu (Đợt 6 thêm Đăng ký dùng thử, nhóm P thêm SMS)', async () => {
+  await step('đăng nhập sysadmin: vào khung, 10 mục menu (Đợt 6 thêm Đăng ký dùng thử, nhóm P thêm SMS, Đợt 9 thêm Bài viết và Cấu hình hệ thống)', async () => {
     await B.type('#lf_p', pw);
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 8 && document.querySelector('[data-page=\"tenants\"]')");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 10 && document.querySelector('[data-page=\"tenants\"]')");
     await shot('dang-nhap');
     return n ? 'tiêu đề: ' + await B.text('#pagehead h2') : false;
   });
@@ -165,7 +165,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const me = await B.ev("fetch('/api/platform/me', { headers: { 'X-Requested-With': 'clinic' } }).then(r => r.status)");
     await fill({ '#lf_u': 'sysadmin', '#lf_p': newPw });
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 8");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 10");
     await B.click('#lo');
     return n && me === 401 && (await B.waitFor("document.querySelector('#lf')")) ? 'thoát -> /me 401; đăng nhập lại bằng mật khẩu mới' : false;
   });

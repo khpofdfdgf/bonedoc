@@ -2,6 +2,7 @@
 // Mỗi phần (clinic / software / getapp) tự truyền thương hiệu và menu của mình. Lớp CSS chung có tiền tố sx- (site.css);
 // mỗi phần dùng tiền tố riêng trong tệp CSS của mình: sc- (phòng khám), sw- (phần mềm), ga- (tải app).
 import { useEffect, useState } from 'react';
+import { SSR_HTML } from './ssr.js';
 
 // Tiêu đề tab trình duyệt (máy chủ đã chèn sẵn tiêu đề cho máy tìm kiếm; gọi lại khi nội dung tải xong).
 export function useTitle(title) { useEffect(() => { if (title) document.title = title; }, [title]); }
@@ -78,6 +79,13 @@ export function Section({ id, title, lead, tone, children, className = '' }) {
 
 export function Loading({ text = 'Đang tải…' }) {
   return <div className="sx-wrap sx-loading" role="status">{text}</div>;
+}
+
+// Màn chờ của CẢ TRANG (lần tải đầu): hiện nội dung máy chủ đã dựng sẵn (common/ssr.js) nếu có, không thì "Đang tải…".
+// Chỉ dùng cho lần tải đầu của trang, không dùng cho khối nhỏ bên trong (sẽ hiện lặp cả trang).
+export function PageLoading() {
+  if (!SSR_HTML) return <Loading />;
+  return <div aria-busy="true" dangerouslySetInnerHTML={{ __html: SSR_HTML }} />;
 }
 
 export function ErrorBox({ error, onRetry }) {

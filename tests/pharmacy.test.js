@@ -1345,6 +1345,11 @@ test('KT-25 xét nghiệm gửi ngoài + KT-26 chuyển tuyến', async () => {
     assert.equal((await t.doc.get('/api/ph/notifications')).status, 403, 'thông báo kho chỉ cho dược sĩ/quản lý');
     assert.ok(t.db.get("SELECT 1 AS x FROM ph_notifications WHERE user_id = ? AND kind = 'lab_result'", t.doc.userId));
     assert.equal((await tech.get(`/api/ph/lab/orders/${o.id}/file`)).status, 200);
+    // Đợt 9 (KT-25): kết quả (chữ + tệp) lưu bản mã, đọc qua tầng CSDL tự giải mã
+    const rawLab = t.db.raw.prepare('SELECT result_text, result_file FROM ph_lab_orders WHERE id = ?').get(o.id);
+    assert.ok(rawLab.result_text.startsWith('enc1:') && rawLab.result_file.startsWith('enc1:'), 'kết quả xét nghiệm gửi ngoài phải mã hóa');
+    assert.ok(!rawLab.result_text.includes('Hb 13') && !rawLab.result_file.includes('JVBERi0'));
+    assert.equal(t.db.get('SELECT result_text FROM ph_lab_orders WHERE id = ?', o.id).result_text, 'Hb 13');
     assert.equal((await t.app.ctx.services.labResults.forPatient({ user: { branch_id: 1, roles: ['doctor'] }, scope: { has: () => true }, fail: (s, m) => { throw new Error(m); } }, pid)).length, 1);
     // đối chiếu chi phí khớp tổng; mẫu hủy bị loại
     const o3 = (await tech.post('/api/ph/lab/orders', body)).data; await tech.post(`/api/ph/lab/orders/${o3.id}/send`);

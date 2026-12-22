@@ -125,7 +125,7 @@ function registerAccountRoutes(r, env) {
   // rows = các tài khoản khớp (đúng 1 mới đăng nhập được), key = chuỗi đã chuẩn hóa để giới hạn tần suất.
   function findLogin(raw) {
     const s = String(raw || '').trim();
-    if (s.includes('@')) return { rows: db.all('SELECT * FROM users WHERE lower(email) = ?', s.toLowerCase()), key: s.toLowerCase(), kind: 'email' };
+    if (s.includes('@')) return { rows: db.all('SELECT * FROM users WHERE email_hash = em_hash(?)', s), key: s.toLowerCase(), kind: 'email' };
     if (/^\+?[\d\s.()-]{8,20}$/.test(s)) {
       // Thử TÊN ĐĂNG NHẬP đúng y trước (tên toàn số không bị SĐT của người khác che mất), rồi mới tới SĐT.
       const byName = db.all('SELECT * FROM users WHERE username = ?', s);
@@ -270,7 +270,7 @@ function registerAccountRoutes(r, env) {
     if (email !== undefined) {
       const e = String(email ?? '').trim().slice(0, 120);
       if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) fail(400, 'Email không hợp lệ', { field: 'email' });
-      if (e && db.get('SELECT 1 FROM users WHERE lower(email) = ? AND id <> ?', e.toLowerCase(), exceptId ?? 0)) fail(409, 'Email này đã dùng cho tài khoản khác', { field: 'email' });
+      if (e && db.get('SELECT 1 FROM users WHERE email_hash = em_hash(?) AND id <> ?', e, exceptId ?? 0)) fail(409, 'Email này đã dùng cho tài khoản khác', { field: 'email' });
       out.email = e || null;
     }
     if (phone !== undefined) {

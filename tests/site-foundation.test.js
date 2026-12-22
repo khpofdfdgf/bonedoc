@@ -13,11 +13,15 @@ process.env.CLINIC_KEY = 'a'.repeat(64);
 process.env.PLATFORM_ADMIN_PASSWORD = 'SysAdmin2026x';
 delete process.env.PUBLIC_URL;
 const { createPlatform } = require('../core/platform');
-const { matchSite, headTags } = require('../core/site-html');
+const { matchSite, pathOf, headTags, ssrPage, crumbsLd } = require('../core/site-html');
 
 const tmp = (p) => fs.mkdtempSync(path.join(process.env.KIROCREW_SCRATCH || os.tmpdir(), p));
+const TOK = 'Ab3_d-EfGh1jK2lM';   // mã phiếu khảo sát mẫu (16 ký tự)
 const SAMPLES = ['/pk/PK001', '/pk/pk001/', '/pk/PK001/dich-vu', '/pk/PK001/bac-si/12', '/pk/PK001/a/b/c', '/pk/P1', '/pk/PK-01', '/pk/PK001/Dich-Vu',
-  '/phan-mem', '/phan-mem/', '/phan-mem/bang-gia', '/phan-mem/bang-gia/x', '/phan-mem/<x>', '/tai-app', '/tai-app/', '/tai-app/x', '/', '/app', '/m/', '/pk', '/pk/'];
+  '/phan-mem', '/phan-mem/', '/phan-mem/bang-gia', '/phan-mem/bang-gia/x', '/phan-mem/tinh-nang/tiep-don', '/phan-mem/a/b/c', '/phan-mem/<x>', '/phan-mem/Bai-Viet',
+  '/huong-dan', '/huong-dan/', '/huong-dan/tiep-don', '/huong-dan/tiep-don/dang-ky-kham', '/huong-dan/a/b/c', '/huong-dan/img/a.png', '/huong-dan/Tiep-Don',
+  `/khao-sat/PK001/${TOK}`, `/khao-sat/pk001/${TOK}/`, '/khao-sat/PK001/ngan', `/khao-sat/PK-1/${TOK}`, '/khao-sat/PK001', `/khao-sat/PK001/${TOK}/x`,
+  '/tai-app', '/tai-app/', '/tai-app/x', '/', '/app', '/m/', '/pk', '/pk/'];
 
 test('nền trang web: quy tắc đường dẫn máy chủ = giao diện', async () => {
   const web = await import(pathToFileURL(path.join(__dirname, '..', 'web', 'src', 'site', 'common', 'route.js')).href);
@@ -26,7 +30,30 @@ test('nền trang web: quy tắc đường dẫn máy chủ = giao diện', asyn
   assert.deepEqual(matchSite('/pk/PK001/bac-si/12'), { section: 'clinic', code: 'PK001', page: 'bac-si', sub: '12' });
   assert.equal(matchSite('/pk/PK001/a/b/c'), null);
   assert.equal(matchSite('/phan-mem/<x>'), null);
+  assert.deepEqual(matchSite('/phan-mem/tinh-nang/tiep-don'), { section: 'software', code: null, page: 'tinh-nang', sub: 'tiep-don' });
+  assert.deepEqual(matchSite('/huong-dan/tiep-don/dang-ky-kham/'), { section: 'guide', code: null, page: 'tiep-don', sub: 'dang-ky-kham' });
+  assert.equal(matchSite('/huong-dan/img/a.png'), null, 'ảnh hướng dẫn không phải trang');
+  assert.deepEqual(matchSite(`/khao-sat/pk001/${TOK}`), { section: 'survey', code: 'PK001', page: TOK, sub: '' });
+  assert.equal(matchSite('/khao-sat/PK001/ngan'), null, 'mã phiếu quá ngắn');
   assert.equal(web.bookingPath('PK 1&x'), '/modules/reception_booking.html?clinic=PK%201%26x');
+  assert.equal(web.softwarePath('tinh-nang', 'tiep-don'), '/phan-mem/tinh-nang/tiep-don');
+  assert.equal(web.guidePath('tiep-don'), '/huong-dan/tiep-don');
+  assert.equal(web.surveyPath('PK001', TOK), `/khao-sat/PK001/${TOK}`);
+  for (const p of ['/pk/PK001/dich-vu/x', '/phan-mem/tinh-nang/tiep-don', '/huong-dan/a/b', `/khao-sat/PK001/${TOK}`, '/tai-app']) assert.equal(pathOf(matchSite(p)), p);
+});
+
+test('nền trang web: ssrPage thoát chữ, chỉ nhận đường dẫn cùng gốc; crumbsLd', () => {
+  const h = ssrPage({ brand: 'B <x>', nav: [{ href: '/phan-mem', label: 'Giới <i>' }, { href: 'javascript:alert(1)', label: 'xấu' }, { href: '//evil.com', label: 'ngoài' }],
+    crumbs: [['Bonedoc', '/phan-mem'], ['Tính "năng"', '/phan-mem/tinh-nang']], h1: '<h1>x', lead: 'a & b', html: '<p>đã an toàn</p>', foot: [{ href: '/phan-mem/bao-mat', label: 'Bảo mật' }] });
+  assert.match(h, /<b>B &lt;x&gt;<\/b>/);
+  assert.match(h, /<a href="\/phan-mem">Giới &lt;i&gt;<\/a>/);
+  assert.ok(!h.includes('javascript:') && !h.includes('//evil.com'), 'liên kết xấu chỉ còn chữ');
+  assert.match(h, /<h1>&lt;h1&gt;x<\/h1>/);
+  assert.match(h, /<p>đã an toàn<\/p>/);
+  assert.match(h, /Tính &quot;năng&quot;/);
+  const ld = crumbsLd('https://b.vn', [['Bonedoc', '/phan-mem'], ['Tính năng', '/phan-mem/tinh-nang']]);
+  assert.equal(ld['@type'], 'BreadcrumbList');
+  assert.deepEqual(ld.itemListElement[1], { '@type': 'ListItem', position: 2, name: 'Tính năng', item: 'https://b.vn/phan-mem/tinh-nang' });
 });
 
 test('nền trang web: thẻ <head> thoát HTML, JSON-LD không đóng được thẻ script, ảnh chỉ đường dẫn nội bộ', () => {
@@ -47,15 +74,26 @@ async function start({ withSite = true } = {}) {
   // mô-đun nền tảng thử: đăng ký thêm trang cho phần 'software'
   fs.writeFileSync(path.join(pmods, 'sitetest.js'), `module.exports = { name: 'sitetest', routes(pr, pctx) {
     pctx.site.register('software', {
-      meta: ({ page }) => page === '' ? { title: 'Bonedoc' } : page === 'thu' ? { title: 'Thử <b>', description: 'Mô tả', jsonld: { name: '</script><script>alert(1)</script>' } } : null,
-      urls: () => { globalThis.__siteUrlsCalls = (globalThis.__siteUrlsCalls || 0) + 1; return ['/phan-mem', '/phan-mem/thu', '/khong-hop-le', 42]; },
+      meta: ({ page, sub }) => page === '' ? { title: 'Bonedoc' }
+        : page === 'thu' && !sub ? { title: 'Thử <b>', description: 'Mô tả', jsonld: { name: '</script><script>alert(1)</script>' }, body: '<main><h1>Nội dung dựng sẵn</h1></main>' }
+        : page === 'bai-viet' && sub === 'cu' ? { redirect: '/phan-mem/bai-viet/moi' }
+        : page === 'bai-viet' && sub === 'xau' ? { redirect: 'https://evil.example/x' }
+        : page === 'bai-viet' && sub === 'moi' ? { title: 'Bài mới', ogType: 'article', published: '2026-12-01T08:00:00+07:00', modified: '2026-12-20', body: '<article>bài</article>' }
+        : null,
+      urls: () => { globalThis.__siteUrlsCalls = (globalThis.__siteUrlsCalls || 0) + 1;
+        return ['/phan-mem', '/phan-mem/thu', '/khong-hop-le', 42, { loc: '/phan-mem/bai-viet/moi', lastmod: '2026-12-20' }, { loc: '/phan-mem/bai-viet/moi' }, { loc: '/phan-mem/x', lastmod: '<b>' }, '/khao-sat/PK001/${TOK}']; },
+    });
+    pctx.site.register('guide', {
+      meta: ({ page, sub }) => (!page ? { title: 'Hướng dẫn', body: '<p>Mục lục</p>' } : null),
+      urls: () => ['/huong-dan'],
+      asset: (name) => (name === 'anh.png' ? { type: 'image/png', body: Buffer.from([137, 80, 78, 71]) } : null),
     });
   } };`);
   const p = createPlatform({ dataDir: tmp('site-data-'), webDir: web, publicDir: '', modulesDir: mods, platformModulesDir: pmods, log: () => {} });
   await new Promise((r) => p.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${p.server.address().port}`;
-  const get = async (u, method = 'GET') => { const r = await fetch(base + u, { method }); return { status: r.status, type: r.headers.get('content-type') || '', csp: r.headers.get('content-security-policy') || '', text: await r.text() }; };
-  return { p, base, get, stop: () => new Promise((r) => { p.server.close(() => { p.close(); r(); }); p.server.closeAllConnections?.(); }) };
+  const get = async (u, method = 'GET') => { const r = await fetch(base + u, { method, redirect: 'manual' }); return { status: r.status, type: r.headers.get('content-type') || '', csp: r.headers.get('content-security-policy') || '', headers: r.headers, text: await r.text() }; };
+  return { p, base, get, web, stop: () => new Promise((r) => { p.server.close(() => { p.close(); r(); }); p.server.closeAllConnections?.(); }) };
 }
 
 test('nền trang web: /pk/<MÃ> trả site.html có tiêu đề phòng khám (đã thoát); phòng khám không có/tạm khóa -> 404 noindex', async () => {
@@ -99,6 +137,59 @@ test('nền trang web: nhà cung cấp do mô-đun nền tảng đăng ký, JSON
     assert.ok(!sm.text.includes('khong-hop-le') && !sm.text.includes('>42<'), 'URL không hợp lệ bị bỏ');
     // trang khác vẫn là tệp tĩnh như cũ
     assert.equal((await s.get('/khong-co.html')).status, 404);
+  } finally { await s.stop(); }
+});
+
+test('nền trang web (Đợt 9): nội dung dựng sẵn, chuyển hướng 301, bài viết, hướng dẫn + ảnh, khảo sát noindex, sitemap lastmod, robots', async () => {
+  const s = await start();
+  try {
+    // khuôn chưa có <!--SITE_BODY-->: chèn vào <div id="root"></div>
+    const r = await s.get('/phan-mem/thu');
+    assert.match(r.text, /<div id="root"><main><h1>Nội dung dựng sẵn<\/h1><\/main><\/div>/);
+    // khuôn có <!--SITE_BODY-->
+    const tplFile = path.join(s.web, 'site.html');
+    fs.writeFileSync(tplFile, '<!doctype html><html><head><meta charset="utf-8">\n<!--SITE_HEAD-->\n</head><body><div id="root"><!--SITE_BODY--></div></body></html>');
+    const t = Date.now() / 1000 + 5; fs.utimesSync(tplFile, t, t);
+    const r2 = await s.get('/phan-mem/thu');
+    assert.match(r2.text, /<div id="root"><main><h1>Nội dung dựng sẵn<\/h1><\/main><\/div>/);
+    assert.ok(!r2.text.includes('<!--SITE_BODY-->'));
+    const nf = await s.get('/phan-mem/khong-co');
+    assert.equal(nf.status, 404); assert.ok(!nf.text.includes('Nội dung dựng sẵn')); assert.equal(nf.headers.get('x-robots-tag'), 'noindex');
+    // chuyển hướng slug cũ -> mới (301, đường dẫn cùng gốc); chuyển hướng ra ngoài bị bỏ -> 404
+    const mv = await s.get('/phan-mem/bai-viet/cu');
+    assert.equal(mv.status, 301); assert.equal(mv.headers.get('location'), '/phan-mem/bai-viet/moi');
+    assert.equal((await s.get('/phan-mem/bai-viet/xau')).status, 404);
+    const art = await s.get('/phan-mem/bai-viet/moi');
+    assert.equal(art.status, 200);
+    assert.match(art.text, /og:type" content="article"/);
+    assert.match(art.text, /article:published_time" content="2026-12-01T08:00:00\+07:00"/);
+    assert.match(art.text, /article:modified_time" content="2026-12-20"/);
+    assert.match(art.text, /<article>bài<\/article>/);
+    // hướng dẫn + ảnh
+    const g = await s.get('/huong-dan');
+    assert.equal(g.status, 200); assert.match(g.text, /<p>Mục lục<\/p>/); assert.match(g.text, /canonical" href="http:\/\/127\.0\.0\.1:\d+\/huong-dan"/);
+    assert.equal((await s.get('/huong-dan/khong-co/bai')).status, 404);
+    const img = await fetch(s.base + '/huong-dan/img/anh.png');
+    assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/png'); assert.match(img.headers.get('cache-control'), /max-age=86400/);
+    assert.equal((await fetch(s.base + '/huong-dan/img/khong.png')).status, 404);
+    assert.equal((await fetch(s.base + '/huong-dan/img/..%2f..%2fplatform.db')).status, 404);
+    // khảo sát: phòng khám không có -> 404; có phòng khám (chưa có dịch vụ khảo sát) -> 200 noindex, không gửi Referer, không lưu đệm
+    assert.equal((await s.get(`/khao-sat/KHONGCO/${TOK}`)).status, 404);
+    s.p.createTenant({ code: 'PKK', name: 'PK Khảo sát', plan_code: 'standard', owner_username: 'chu_k' }, null, '127.0.0.1');
+    const sv = await s.get(`/khao-sat/pkk/${TOK}`);
+    assert.equal(sv.status, 200);
+    assert.match(sv.text, /<title>Khảo sát ý kiến người bệnh - PK Khảo sát<\/title>/);
+    assert.match(sv.text, /name="robots" content="noindex"/); assert.ok(!sv.text.includes('canonical'));
+    assert.equal(sv.headers.get('referrer-policy'), 'no-referrer'); assert.equal(sv.headers.get('cache-control'), 'no-store');
+    // robots + sitemap (lastmod hợp lệ giữ, lastmod xấu bỏ, trùng gộp, khảo sát không vào sitemap)
+    const rb = await s.get('/robots.txt');
+    assert.ok(rb.text.split('\n').includes('Allow: /huong-dan'));
+    const sm = await s.get('/sitemap.xml');
+    assert.match(sm.text, /<url><loc>http:\/\/127\.0\.0\.1:\d+\/phan-mem\/bai-viet\/moi<\/loc><lastmod>2026-12-20<\/lastmod><\/url>/);
+    assert.equal((sm.text.match(/bai-viet\/moi/g) || []).length, 1, 'gộp trùng');
+    assert.match(sm.text, /\/phan-mem\/x<\/loc><\/url>/); assert.ok(!sm.text.includes('&lt;b&gt;'));
+    assert.match(sm.text, /\/huong-dan<\/loc>/);
+    assert.ok(!sm.text.includes('/khao-sat/'));
   } finally { await s.stop(); }
 });
 

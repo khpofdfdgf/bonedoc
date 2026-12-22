@@ -100,3 +100,32 @@ body.sx { margin: 0; background: var(--sx-bg); color: var(--sx-text); font: 16px
 .sx-foot a { color: #fff; }
 .sx-foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; }
 .sx-foot-by { margin: 16px 0 0; font-size: 13px; color: #9fbdb0; }
+
+/* ---- Đợt 9: nội dung dựng sẵn ở máy chủ (core/site-html.js ssrPage; React vẽ đè khi chạy) ---- */
+.sx-noscript { padding: 16px; margin: 0; }
+.sx-ssr { max-width: var(--sx-wrap); margin: 0 auto; padding: 16px 20px 40px; }
+.sx-ssr-head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; padding: 12px 0 20px; border-bottom: 1px solid var(--sx-border-soft); margin-bottom: 20px; }
+.sx-ssr-head > a { color: var(--sx-brand); text-decoration: none; font-size: 20px; }
+.sx-ssr-crumbs { font-size: 14px; color: var(--sx-muted); margin-bottom: 12px; }
+.sx-ssr-lead { font-size: 18px; color: var(--sx-muted); }
+.sx-ssr-foot { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--sx-border-soft); font-size: 14px; }
+
+/* ---- Nội dung Markdown (core/md.js): bài hướng dẫn, bài viết, tin ---- */
+.sx-md { max-width: 760px; }
+.sx-md h2 { margin-top: 1.6em; }
+.sx-md h3, .sx-md h4 { margin-top: 1.3em; }
+.sx-md ul, .sx-md ol { padding-left: 1.4em; margin: 0 0 1em; }
+.sx-md li { margin: .25em 0; }
+.sx-md blockquote { margin: 0 0 1em; padding: 10px 16px; border-left: 4px solid var(--sx-brand); background: var(--sx-brand-soft); border-radius: 0 var(--sx-radius) var(--sx-radius) 0; }
+.sx-md blockquote p:last-child { margin-bottom: 0; }
+.sx-md code { background: var(--sx-bg-soft); border: 1px solid var(--sx-border-soft); border-radius: 4px; padding: 0 4px; font-size: .92em; }
+.sx-md pre { background: var(--sx-bg-soft); border: 1px solid var(--sx-border-soft); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.sx-md pre code { border: 0; padding: 0; background: none; }
+.sx-md img { display: block; margin: 12px 0; border: 1px solid var(--sx-border-soft); border-radius: 8px; }
+.sx-md hr { border: 0; border-top: 1px solid var(--sx-border); margin: 2em 0; }
+.md-table { overflow-x: auto; margin: 0 0 1em; }
+.md-table table { border-collapse: collapse; min-width: 50%; }
+.md-table th, .md-table td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--sx-border-soft); vertical-align: top; }
+.md-table th { font-size: 14px; color: var(--sx-muted); font-weight: 600; }
+.md-table .md-c { text-align: center; }
+.md-table .md-r { text-align: right; }

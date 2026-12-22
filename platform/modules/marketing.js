@@ -60,7 +60,8 @@ function routes(pr, pctx) {
 
   // ---------- Trang web /phan-mem/* (SEO) ----------
   pctx.site.register('software', {
-    meta: ({ page }) => {
+    meta: ({ page, sub }) => {
+      if (sub) return null;   // /phan-mem/<trang>/<mục> (Đợt 9): chỉ các trang có mục con mới nhận (tính năng, giải pháp, bài viết)
       const m = Object.prototype.hasOwnProperty.call(PAGES, page) ? PAGES[page] : null;
       if (!m) return null;
       const out = { ...m };

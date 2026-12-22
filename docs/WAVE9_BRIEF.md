@@ -73,20 +73,40 @@ order: 10                                   # thứ tự trong nhóm
   Không HTML thô.
 - Nội dung đúng giao diện thật: đọc mã trang (`web/src/pages/...`, `web/src/staff/...`, `web/src/patient/...`), dùng đúng nhãn nút, tên menu.
 
-## Nền (điều phối làm trước 9a)
+## Nền ĐÃ CÓ (điều phối đã làm; KHÔNG sửa các tệp này, cần thêm gì thì ghi vào báo cáo)
 
-- `core/md.js`: Markdown an toàn, không thư viện -> `{ html, toc, text }`. Mọi chữ được thoát; liên kết chỉ `https:`, `http:`, `mailto:`, `tel:`, `/...`, `#...`;
-  ảnh chỉ đường dẫn cùng gốc theo danh sách cho phép. Dùng chung cho hướng dẫn, bài viết phần mềm, tin phòng khám. Test `tests/md.test.js`.
-- `core/site-html.js`:
-  - Nhà cung cấp `meta()` trả thêm `body` (HTML do máy chủ dựng, đã thoát / qua `core/md.js`) -> chèn vào `<!--SITE_BODY-->` trong `#root`
-    (React vẽ đè khi chạy; máy tìm kiếm và người tắt JS vẫn đọc được).
-  - Mục mới: `guide` `/huong-dan[/<nhóm>[/<bài>]]`, `survey` `/khao-sat/<mã>` (noindex). `/phan-mem[/<trang>[/<mục>]]` hai cấp.
-  - `urls()` trả chuỗi hoặc `{ loc, lastmod }`; sitemap có `<lastmod>`. `robots.txt` cho phép `/huong-dan`.
-  - Tiêu đề `X-Robots-Tag: noindex` cho `/app`, `/m`, `/platform`, phần mềm nhân viên `/`.
-- `web/src/site/common/route.js` + `main.jsx`: mục `guide`, `survey` (tải lười `web/src/site/guide/index.jsx`, `web/src/site/survey/index.jsx`; bản khung do điều phối tạo).
-- `web/src/platform/ctx.js`: menu "Bài viết" (`posts`, nhóm PM) và "Cấu hình hệ thống" (`readiness`, nhóm CH), trang khung.
-- Mẫu email mới (`platform/modules/email/lib.js`): `report_ready`, `payslip_ready`, `backup_alert` (chỉ báo có việc, có đường dẫn mở phần mềm, không chứa số liệu).
-- Mã hóa cột kết quả xét nghiệm gửi ngoài (KT-25) trong `core/db.js` `ENCRYPTED`.
+Tệp nền: `core/md.js`, `core/site-html.js`, `core/crypto.js`, `core/db.js`, `core/app.js`, `web/site.html`, `web/src/site/main.jsx`, `web/src/site/common/*`,
+`web/src/site/site.css` (phần chung), `web/src/platform/ctx.js`, `scripts/ui-check.js`, `scripts/test-all.js`, `README.md`, `docs/spec/*.json`.
+
+- **`core/md.js`** (test `tests/md.test.js`): `render(src, { imageOk, idPrefix, maxImages }) -> { html, toc: [{ level, id, text }], text }`, `slugify(s)`,
+  `excerpt(text, n)`, `safeHref(u)`, `esc(s)`. HTML ra đã thoát hết, không nhận HTML thô; liên kết chỉ `https:`, `http:`, `mailto:` (không `?`), `tel:`, `/...`, `#...`;
+  ảnh chỉ khi `imageOk(src)` trả true hoặc trả địa chỉ thay thế (mặc định chỉ `/...`). Bảng dùng lớp `md-c` / `md-r` (không có `style`). `#` hạ thành `<h2>`.
+  Chỉ HTML từ `md.render()` (hoặc `ssrPage`) mới được đưa vào `dangerouslySetInnerHTML` phía giao diện.
+- **`core/site-html.js`** (test `tests/site-foundation.test.js`):
+  - Đường dẫn: `/pk/<MÃ>[/<trang>[/<mục>]]`, `/phan-mem[/<trang>[/<mục>]]`, `/huong-dan[/<nhóm>[/<bài>]]`, `/huong-dan/img/<tệp>.png|jpg|jpeg|webp`,
+    `/khao-sat/<MÃ>/<mã phiếu 16-128 ký tự [A-Za-z0-9_-]>`, `/tai-app`. Nhóm hướng dẫn KHÔNG được tên `img`.
+  - `pctx.site.register(section, { meta, urls, asset })`. `meta({ section, code, page, sub, origin })` trả `null` (404) hoặc
+    `{ title, description, image ('/...'), jsonld (đối tượng hoặc mảng), noindex, status, body (HTML dựng sẵn), redirect ('/phan-mem/...': 301),
+    ogType ('article'), published, modified (ISO) }`. `urls({ origin })` trả chuỗi hoặc `{ loc, lastmod }`. `asset(name)` (chỉ `guide`) trả `{ type, body: Buffer }`.
+  - `body` chèn vào `#root` (máy tìm kiếm, người tắt JS đọc được); React vẽ đè. Dựng bằng `ssrPage({ brand, home, nav, crumbs, h1, lead, html, foot })`
+    (thoát hết trừ `html` đã an toàn). `crumbsLd(origin, [[tên, đường dẫn]...])` trả JSON-LD `BreadcrumbList`. Xuất thêm `pathOf`, `esc`, `clip`.
+  - Phần `clinic` (có sẵn) gọi `ctx.services.site.publicMeta({ page, sub, origin })` và `.sitemap()` của phòng khám; `sitemap()` nay nhận phần tử
+    `'dich-vu'`, `'dich-vu/<slug>'` hoặc `{ loc: 'tin/<slug>', lastmod }` (tương đối với `/pk/<MÃ>`).
+  - Phần `survey` (có sẵn): luôn noindex, `Referrer-Policy: no-referrer`, `no-store`; tiêu đề do `ctx.services.survey.publicMeta({ token })` của phòng khám
+    (`{ title }`, `null` = phiếu không còn dùng được -> 404). Không vào sitemap.
+  - Trang 404 / noindex có `X-Robots-Tag: noindex`; khung app `/`, `/app`, `/m`, `/platform` có `X-Robots-Tag: noindex, nofollow`. `robots.txt` cho phép `/huong-dan`.
+- **Giao diện công khai**: `web/src/site/common/route.js` có `softwarePath(trang, mục)`, `guidePath(nhóm, bài)`, `surveyPath(mã, mã phiếu)`;
+  `main.jsx` tải lười `./guide/index.jsx` (nhóm HD), `./survey/index.jsx` (nhóm QL) (bản khung). `common/Layout.jsx` có `PageLoading`
+  (màn chờ cả trang hiện nội dung máy chủ dựng sẵn, `common/ssr.js`). `site.css` có lớp `.sx-ssr*` (khung dựng sẵn), `.sx-md` (nội dung Markdown), `.md-table`.
+- **`/platform`**: menu "Bài viết" (`posts`, trang khung `web/src/platform/pages/posts.jsx`, nhóm PM) và "Cấu hình hệ thống"
+  (`readiness`, `web/src/platform/pages/readiness.jsx`, nhóm CH). Kịch bản `pl` đếm 10 mục menu.
+- **Email** (`platform/modules/email/lib.js`): mẫu `report_ready` {report, clinic, link}, `payslip_ready` {period MM/YYYY, clinic, link},
+  `backup_alert` {clinic, problem ∈ 'sao lưu lỗi' | 'quá hạn sao lưu' | 'kiểm tra bản sao lưu lỗi', time}, `security_notice`. `link` chỉ `https://...` hoặc `/...`.
+  Gửi từ phòng khám: `ctx.platform?.services?.email?.send({ to, template, vars }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref })`
+  (mô phỏng khi chưa cấu hình; lỗi gửi không được làm hỏng việc chính; `live()` cho biết chạy thật).
+- **Mã hóa**: `users.email` lưu bản mã + `email_hash` (tìm bằng `email_hash = em_hash(?)`); `ph_lab_orders.result_text`, `result_file` lưu bản mã (KT-25).
+  Cần mã hóa cột mới chứa dữ liệu cá nhân / sức khỏe: ghi vào báo cáo (điều phối thêm vào `core/db.js` `ENCRYPTED`), hoặc tự mã hóa bằng `q.crypto` / `ctx.crypto` như các mô-đun cũ.
+- **Khóa chủ**: `C.keySource()` trả 'CLINIC_KEY' hoặc đường dẫn tệp khóa (không trả giá trị). Máy chủ dừng nếu khóa không khớp dữ liệu (`tests/key-guard.test.js`).
 
 ## Nhóm PM: trang phần mềm
 
@@ -140,7 +160,10 @@ Sở hữu: `modules/setup.js` (mới), phần cấu hình của `modules/admin.
    Ô "Tìm cài đặt": danh mục tĩnh mọi cài đặt của mọi mô-đun (tên, mô tả, trang, quyền), bấm là mở đúng trang.
 3. `/platform` "Cấu hình hệ thống": mỗi dòng (chạy production, HTTPS / proxy, khóa chủ, khóa sao lưu, `PUBLIC_URL`, `PUSH_SUBJECT`, SMS, email, cổng thanh toán, Zalo,
    thông tin công ty, khóa pháp lý chờ luật sư, tài khoản mẫu còn không, `DEV_OTP`) có trạng thái Đạt / Thiếu / Cảnh báo và cách sửa. Chỉ trả có / không, không trả giá trị.
-   Sửa thông tin công ty (`platform.company_*`) ngay trên trang (tên, MST, địa chỉ, SĐT, email).
+   Sửa thông tin công ty ngay trên trang (tên, MST, địa chỉ, SĐT, email, số thông báo website với Bộ Công Thương): CH lưu trong platform.db (bảng riêng của
+   `readiness.js`), API `GET|PUT /api/platform/company` (sysadmin), và cung cấp `pctx.services.company = { get() -> { name, tax_code, address, phone, email, ecommerce_notice } }`
+   (giá trị trống = chưa có; không có trong CSDL thì lấy khóa pháp lý `platform.company_*` như cũ). Nhóm PM đổi `/api/platform/public/company` và chân trang dùng
+   `pctx.services.company?.get?.()` (thiếu dịch vụ thì như cũ).
 4. `deploy/`: `.env.example` (mọi biến, giải thích, không giá trị thật), `Caddyfile`, `nginx.conf`, `bonedoc.service` (systemd), `windows/install-service.ps1`,
    sao lưu ngoài máy. `docs/VAN_HANH.md`: cài đặt, cập nhật, sao lưu / khôi phục, đổi khóa, kiểm tra máy chủ, xử lý sự cố.
 
@@ -175,6 +198,8 @@ Sở hữu: `modules/delivery.js`, `modules/delivery/*`, trang `web/src/pages/dl
 
 1. GT-25: đơn cần lạnh ghi nhiệt độ lúc nhận và lúc giao, ngoài 2-8 °C thì cảnh báo và ghi lý do; thời gian vận chuyển tối đa (cấu hình, mặc định 4 giờ) quá thì cảnh báo điều phối.
 2. GT-24: đơn thuốc phải đã ký (chữ ký nội bộ đã có) và còn hạn trước khi giao. GT-23: kiểm lại luồng chặn thuốc kiểm soát đặc biệt cho bán lẻ / đối tác.
+   Đọc trạng thái ký qua dịch vụ: nếu `modules/clinical*` chưa có hàm phù hợp, GH được THÊM (không sửa hàm cũ) một hàm chỉ đọc
+   `ctx.services.clinicalSign.isSigned({ kind: 'prescription', id })` vào tệp ký số của mô-đun clinical, kèm test.
 3. Việc tồn: mã nhận hàng hết hạn báo riêng ("Mã đã hết hạn. Bấm Gửi lại mã."), `client_ref` chống bấm trùng ở app người giao, `/mine` nhận `from` / `to`,
    đối tác mua thuốc tải tệp hóa đơn của mình.
 
@@ -192,4 +217,5 @@ Sở hữu: `modules/imaging.js`, `modules/imaging/*`, `web/src/ui/dicom/*`, mà
 
 - Mỗi nhóm: test mới + test cũ liên quan xanh + kịch bản giao diện cũ của mình xanh.
 - Điều phối: chạy toàn bộ `scripts/test-all.js`, 2 người rà soát độc lập (trang công khai + nội dung người dùng soạn; cấu hình + PDF + sao lưu + email), sửa, tài liệu
-  (`docs/wave9/REVIEW.md`, `docs/spec/14.json`, cập nhật trạng thái các tính năng `partial` trong `docs/spec/*.json`, README), dựng, sao lưu dữ liệu, chạy thử, đưa lên GitHub.
+  (`docs/wave9/REVIEW.md`, `docs/spec/15.json`, cập nhật trạng thái các tính năng `partial` trong `docs/spec/*.json`, README), dựng, sao lưu dữ liệu, chạy thử, đưa lên GitHub.
+- Báo cáo mỗi nhóm có mục "Tính năng trong docs/spec đã xong" (mã, ví dụ `NS-04`, và một câu ghi chú mới) để điều phối cập nhật `docs/spec/*.json`.

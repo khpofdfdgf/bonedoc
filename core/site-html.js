@@ -1,24 +1,39 @@
-// Trang web công khai (Đợt 6). Máy chủ trả web/dist/site.html cho các đường dẫn dưới đây và chèn thẻ <head> cho SEO
-// (tiêu đề, mô tả, canonical, Open Graph, JSON-LD) vào chỗ <!--SITE_HEAD--> (không có thì chèn trước </head>):
-//   /pk/<MÃ>[/<trang>[/<mục>]]   trang web của một phòng khám           section 'clinic'   (nhóm PK, mô-đun phòng khám site)
-//   /phan-mem[/<trang>]          giới thiệu phần mềm, bảng giá, dùng thử section 'software' (nhóm PM)
-//   /tai-app                     tải / cài app bệnh nhân                 section 'getapp'   (nhóm APP)
+// Trang web công khai (Đợt 6, mở rộng Đợt 9). Máy chủ trả web/dist/site.html cho các đường dẫn dưới đây và chèn:
+//   - thẻ <head> cho SEO (tiêu đề, mô tả, canonical, Open Graph, JSON-LD) vào chỗ <!--SITE_HEAD--> (không có thì chèn trước </head>);
+//   - NỘI DUNG dựng sẵn (meta.body) vào <!--SITE_BODY--> trong #root (không có thì vào <div id="root"></div>): máy tìm kiếm và người tắt
+//     JavaScript vẫn đọc được; React vẽ đè khi chạy.
+//   /pk/<MÃ>[/<trang>[/<mục>]]      trang web của một phòng khám           section 'clinic'   (mô-đun phòng khám site)
+//   /phan-mem[/<trang>[/<mục>]]     giới thiệu phần mềm, tính năng, bài viết section 'software' (platform/modules/marketing.js, blog.js)
+//   /huong-dan[/<nhóm>[/<bài>]]     hướng dẫn sử dụng                     section 'guide'    (platform/modules/guide.js)
+//   /huong-dan/img/<tệp>            ảnh của bài hướng dẫn (png/jpg/webp)    provider.asset()
+//   /khao-sat/<MÃ>/<mã phiếu>       phiếu khảo sát người bệnh (noindex)     section 'survey'   (ctx.services.survey của phòng khám)
+//   /tai-app                        tải / cài app bệnh nhân                 section 'getapp'
 // Giao diện (web/src/site/main.jsx) chọn phần theo cùng quy tắc (web/src/site/common/route.js; tests/site-foundation.test.js so khớp hai bên).
 //
-// Nhà cung cấp theo section, mô-đun nền tảng đăng ký qua pctx.site.register(section, { meta, urls }):
-//   meta({ section, code, page, sub, origin }) -> { title, description?, image?, jsonld?, noindex?, status? } | null   (null = 404)
-//   urls({ origin }) -> ['/phan-mem', '/phan-mem/bang-gia', ...]   (đưa vào sitemap.xml)
-// Phần 'clinic' có sẵn ở đây: gọi ctx.services.site.publicMeta({ page, sub, origin }) và .sitemap() của mô-đun phòng khám
-// (trả null = chưa bật trang web hoặc trang không có -> 404; chưa có mô-đun -> chỉ tên phòng khám, noindex).
+// Nhà cung cấp theo section, mô-đun nền tảng đăng ký qua pctx.site.register(section, { meta, urls, asset }):
+//   meta({ section, code, page, sub, origin }) -> null (404) | {
+//     title, description?, image? (đường dẫn /... cùng gốc), jsonld? (đối tượng hoặc mảng), noindex?, status?,
+//     body? (HTML DỰNG SẴN, nhà cung cấp tự thoát / dùng core/md.js; nên dùng ssrPage() dưới đây),
+//     redirect? ('/phan-mem/bai-viet/slug-moi': chuyển hướng 301, phải là đường dẫn công khai hợp lệ),
+//     ogType? ('website' | 'article'), published?, modified? (ISO, cho bài viết) }
+//   urls({ origin }) -> ['/phan-mem', { loc: '/phan-mem/bai-viet/x', lastmod: '2026-12-22' }, ...]   (sitemap.xml)
+//   asset(name) -> { type, body: Buffer } | null       (chỉ section 'guide': /huong-dan/img/<name>)
+// Phần 'clinic' và 'survey' có sẵn ở đây: gọi dịch vụ của phòng khám (ctx.services.site.publicMeta / .sitemap, ctx.services.survey.publicMeta).
 // /robots.txt và /sitemap.xml cũng do đây trả. Mọi giá trị chèn vào HTML đều được thoát; JSON-LD thoát '<', '>', '&'.
-// Gốc cho canonical / sitemap: biến môi trường PUBLIC_URL (vd. https://bonedoc.vn), không có thì lấy Host của yêu cầu.
+// Gốc cho canonical / sitemap: biến môi trường PUBLIC_URL (vd. https://bonedoc.vn), không có thì lấy Host của yêu cầu (chỉ khi chạy thử).
 const fs = require('node:fs');
 const path = require('node:path');
 
 const CODE = /^[A-Za-z0-9]{3,12}$/;
-const SLUG = /^[a-z0-9-]{1,60}$/;     // trang con và mục: chữ thường không dấu, số, gạch nối (vd. dich-vu, bac-si)
+const SLUG = /^[a-z0-9-]{1,60}$/;          // trang con và mục: chữ thường không dấu, số, gạch nối (vd. dich-vu, bac-si)
+const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;   // mã phiếu khảo sát (dùng một lần)
+const GUIDE_IMG = /^\/huong-dan\/img\/([a-z0-9][a-z0-9._-]{0,80}\.(?:png|jpe?g|webp))$/;
 const HOST = /^[A-Za-z0-9.-]+(:\d{1,5})?$/;
 const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
+const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+const MAX_BODY = 300000;
+
+const two = (re, p) => { const m = re.exec(p); if (!m) return undefined; if ((m[1] && !SLUG.test(m[1])) || (m[2] && !SLUG.test(m[2]))) return null; return { page: m[1] || '', sub: m[2] || '' }; };
 
 // Đường dẫn -> { section, code, page, sub } hoặc null (không phải trang công khai).
 function matchSite(pathname) {
@@ -29,12 +44,24 @@ function matchSite(pathname) {
     if (!CODE.test(m[1]) || (m[2] && !SLUG.test(m[2])) || (m[3] && !SLUG.test(m[3]))) return null;
     return { section: 'clinic', code: m[1].toUpperCase(), page: m[2] || '', sub: m[3] || '' };
   }
-  if ((m = /^\/phan-mem(?:\/([^/]+))?$/.exec(p))) {
-    if (m[1] && !SLUG.test(m[1])) return null;
-    return { section: 'software', code: null, page: m[1] || '', sub: '' };
+  let t;
+  if ((t = two(/^\/phan-mem(?:\/([^/]+)(?:\/([^/]+))?)?$/, p)) !== undefined) return t && { section: 'software', code: null, ...t };
+  if ((t = two(/^\/huong-dan(?:\/([^/]+)(?:\/([^/]+))?)?$/, p)) !== undefined) return t && { section: 'guide', code: null, ...t };
+  if ((m = /^\/khao-sat\/([^/]+)\/([^/]+)$/.exec(p))) {
+    if (!CODE.test(m[1]) || !TOKEN.test(m[2])) return null;
+    return { section: 'survey', code: m[1].toUpperCase(), page: m[2], sub: '' };
   }
   if (p === '/tai-app') return { section: 'getapp', code: null, page: '', sub: '' };
   return null;
+}
+// Ngược lại của matchSite: { section, code, page, sub } -> đường dẫn.
+function pathOf(m) {
+  const tail = (m.page ? '/' + m.page : '') + (m.sub ? '/' + m.sub : '');
+  if (m.section === 'clinic') return `/pk/${m.code}${tail}`;
+  if (m.section === 'software') return `/phan-mem${tail}`;
+  if (m.section === 'guide') return `/huong-dan${tail}`;
+  if (m.section === 'survey') return `/khao-sat/${m.code}/${m.page}`;
+  return '/tai-app';
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,16 +72,43 @@ const ldJson = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/>/g, '
 // Thẻ <head> từ meta. url = địa chỉ đầy đủ của trang (canonical), origin = gốc (ảnh og:image là đường dẫn tương đối).
 function headTags(meta, { url, origin } = {}) {
   const title = clip(meta.title || 'Bonedoc', 120), desc = clip(meta.description || '', 300), t = [];
+  const article = meta.ogType === 'article';
   t.push(`<title>${esc(title)}</title>`);
   if (desc) t.push(`<meta name="description" content="${esc(desc)}">`);
   if (meta.noindex) t.push('<meta name="robots" content="noindex">');
   else if (url) t.push(`<link rel="canonical" href="${esc(url)}">`);
-  t.push('<meta property="og:type" content="website">', '<meta property="og:locale" content="vi_VN">', `<meta property="og:title" content="${esc(title)}">`);
+  t.push(`<meta property="og:type" content="${article ? 'article' : 'website'}">`, '<meta property="og:locale" content="vi_VN">', `<meta property="og:title" content="${esc(title)}">`);
   if (desc) t.push(`<meta property="og:description" content="${esc(desc)}">`);
   if (url) t.push(`<meta property="og:url" content="${esc(url)}">`);
   if (origin && typeof meta.image === 'string' && /^\/[A-Za-z0-9/_.?=&%-]{1,300}$/.test(meta.image)) t.push(`<meta property="og:image" content="${esc(origin + meta.image)}">`);
+  if (article && ISO.test(String(meta.published || ''))) t.push(`<meta property="article:published_time" content="${esc(meta.published)}">`);
+  if (article && ISO.test(String(meta.modified || ''))) t.push(`<meta property="article:modified_time" content="${esc(meta.modified)}">`);
   if (meta.jsonld && typeof meta.jsonld === 'object') t.push(`<script type="application/ld+json">${ldJson(meta.jsonld)}</script>`);
   return t.join('\n  ');
+}
+
+// JSON-LD BreadcrumbList: items = [['Bonedoc', '/phan-mem'], ['Tính năng', '/phan-mem/tinh-nang'], ...] (đường dẫn cùng gốc).
+function crumbsLd(origin, items) {
+  return { '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+    itemListElement: items.map(([name, p], k) => ({ '@type': 'ListItem', position: k + 1, name: clip(name, 110), ...(origin && p ? { item: origin + p } : {}) })) };
+}
+
+// Khung HTML dựng sẵn cho meta.body (mọi chữ được thoát, trừ `html` là HTML ĐÃ an toàn, vd. kết quả core/md.js render()).
+//   ssrPage({ brand, home, nav: [{ href, label }], crumbs: [[label, href]], h1, lead, html, foot: [{ href, label }] })
+const safePath = (h) => (typeof h === 'string' && /^\/[A-Za-z0-9/_.?=&%#-]{0,300}$/.test(h) && !h.startsWith('//') ? h : null);
+function ssrPage({ brand = 'Bonedoc', home = '/phan-mem', nav = [], crumbs = [], h1 = '', lead = '', html = '', foot = [] } = {}) {
+  const link = (l) => (safePath(l.href) ? `<a href="${esc(l.href)}">${esc(l.label)}</a>` : esc(l.label));
+  const out = [`<div class="sx-ssr">`, `<header class="sx-ssr-head"><a href="${esc(safePath(home) || '/phan-mem')}"><b>${esc(brand)}</b></a>`];
+  if (nav.length) out.push(`<nav aria-label="Các trang">${nav.map(link).join(' · ')}</nav>`);
+  out.push('</header>', '<main id="sx-main" class="sx-ssr-main">');
+  if (crumbs.length) out.push(`<nav class="sx-ssr-crumbs" aria-label="Đường dẫn">${crumbs.map(([label, href]) => link({ label, href })).join(' › ')}</nav>`);
+  if (h1) out.push(`<h1>${esc(h1)}</h1>`);
+  if (lead) out.push(`<p class="sx-ssr-lead">${esc(lead)}</p>`);
+  if (html) out.push(String(html));
+  out.push('</main>');
+  if (foot.length) out.push(`<footer class="sx-ssr-foot">${foot.map(link).join(' · ')}</footer>`);
+  out.push('</div>');
+  return out.join('\n');
 }
 
 const SOFTWARE_PAGES = {
@@ -62,13 +116,14 @@ const SOFTWARE_PAGES = {
   'bang-gia': { title: 'Bảng giá - Bonedoc', description: 'Các gói thuê bao phần mềm quản lý phòng khám Bonedoc: tính năng, số cơ sở, số tài khoản và giá theo tháng, theo năm.' },
   'dung-thu': { title: 'Đăng ký dùng thử - Bonedoc', description: 'Đăng ký dùng thử phần mềm quản lý phòng khám Bonedoc. Chúng tôi liên hệ lại để tạo phòng khám dùng thử cho bạn.' },
 };
+const IMG_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
   const providers = {};
   const register = (section, p) => { providers[section] = { ...(providers[section] || {}), ...p }; };
 
   register('software', {
-    meta: ({ page }) => SOFTWARE_PAGES[page] ?? null,
+    meta: ({ page, sub }) => (sub ? null : SOFTWARE_PAGES[page] ?? null),
     urls: () => Object.keys(SOFTWARE_PAGES).map((k) => (k ? '/phan-mem/' + k : '/phan-mem')),
   });
   register('getapp', {
@@ -93,10 +148,30 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
         if (HIDDEN.has(t.status)) continue;
         try {
           const pages = tenants.call(t.code, (services) => services.site?.sitemap?.() ?? null);
-          if (Array.isArray(pages)) for (const pg of pages) if (pg === '' || SLUG.test(pg)) out.push(`/pk/${t.code}${pg ? '/' + pg : ''}`);
+          // phần tử: 'dich-vu' | 'dich-vu/kham-tong-quat' | { loc: 'dich-vu/x', lastmod } (tương đối với /pk/<MÃ>)
+          if (Array.isArray(pages)) {
+            for (const pg of pages) {
+              const rel = typeof pg === 'string' ? pg : String(pg?.loc ?? '');
+              if (rel !== '' && !rel.split('/').every((x) => SLUG.test(x))) continue;
+              const loc = `/pk/${t.code}${rel ? '/' + rel : ''}`;
+              out.push(typeof pg === 'string' ? loc : { loc, lastmod: pg.lastmod });
+            }
+          }
         } catch (e) { log('[trang web] sitemap', t.code, e.message); }
       }
       return out;
+    },
+  });
+  // Phiếu khảo sát: luôn noindex; tiêu đề do phòng khám trả (ctx.services.survey.publicMeta({ token }) -> { title } | null = phiếu không còn dùng được).
+  register('survey', {
+    meta: ({ code, page }) => {
+      const row = tenants.rowOf(code);
+      if (!row || HIDDEN.has(row.status)) return null;
+      let m;
+      try { m = tenants.call(row.code, (services) => (services.survey?.publicMeta ? services.survey.publicMeta({ token: page }) : undefined)); }
+      catch (e) { log('[trang web] khảo sát', row.code, e.message); m = undefined; }
+      if (m === null) return { title: 'Phiếu khảo sát không còn dùng được', noindex: true, status: 404 };
+      return { title: clip(m?.title || `Khảo sát ý kiến người bệnh - ${row.name}`, 120), noindex: true };
     },
   });
 
@@ -126,12 +201,17 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
     }
     return null;
   };
-  const inject = (html, head) => (html.includes('<!--SITE_HEAD-->') ? html.replace('<!--SITE_HEAD-->', () => head) : html.replace('</head>', () => `  ${head}\n</head>`));
+  const injectHead = (html, head) => (html.includes('<!--SITE_HEAD-->') ? html.replace('<!--SITE_HEAD-->', () => head) : html.replace('</head>', () => `  ${head}\n</head>`));
+  const injectBody = (html, body) => {
+    if (html.includes('<!--SITE_BODY-->')) return html.replace('<!--SITE_BODY-->', () => body);
+    return body ? html.replace('<div id="root"></div>', () => `<div id="root">${body}</div>`) : html;
+  };
 
-  const sendText = (res, req, code, type, body, cache = 'no-cache') => {
-    res.writeHead(code, { 'Content-Type': type, 'Cache-Control': cache, ...SEC });
+  const send = (res, req, code, headers, body) => {
+    res.writeHead(code, { 'Cache-Control': 'no-cache', ...SEC, ...headers });
     res.end(req.method === 'HEAD' ? undefined : body);
   };
+  const sendText = (res, req, code, type, body, cache = 'no-cache') => send(res, req, code, { 'Content-Type': type, 'Cache-Control': cache }, body);
 
   function page(req, res, m) {
     const html = template();
@@ -139,35 +219,58 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
     const origin = originOf(req), prov = providers[m.section];
     let meta = null;
     try { meta = prov?.meta ? prov.meta({ ...m, origin }) : null; } catch (e) { log('[trang web]', m.section, e.message); meta = { title: 'Bonedoc', noindex: true, status: 500 }; }
+    if (meta && typeof meta.redirect === 'string') {
+      const to = matchSite(meta.redirect.split('?')[0]);
+      if (to && pathOf(to) !== pathOf(m)) return send(res, req, 301, { Location: pathOf(to), 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved');
+      log('[trang web] chuyển hướng không hợp lệ', m.section, meta.redirect);
+      meta = null;
+    }
     const status = meta ? (Number.isInteger(meta.status) ? meta.status : 200) : 404;
     if (!meta) meta = { title: 'Không tìm thấy trang - Bonedoc', noindex: true };
-    const rel = m.section === 'clinic' ? `/pk/${m.code}${m.page ? '/' + m.page : ''}${m.sub ? '/' + m.sub : ''}`
-      : m.section === 'software' ? `/phan-mem${m.page ? '/' + m.page : ''}` : '/tai-app';
-    const head = headTags(meta, { url: origin && status === 200 ? origin + rel : null, origin });
-    return sendText(res, req, status, 'text/html; charset=utf-8', inject(html, head));
+    const head = headTags(meta, { url: origin && status === 200 ? origin + pathOf(m) : null, origin });
+    const body = status === 200 && typeof meta.body === 'string' ? meta.body.slice(0, MAX_BODY) : '';
+    const extra = { 'Content-Type': 'text/html; charset=utf-8' };
+    if (meta.noindex) extra['X-Robots-Tag'] = 'noindex';
+    if (m.section === 'survey') Object.assign(extra, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });   // mã phiếu nằm trên địa chỉ
+    return send(res, req, status, extra, injectBody(injectHead(html, head), body));
+  }
+
+  function guideAsset(req, res, name) {
+    let a = null;
+    try { a = providers.guide?.asset ? providers.guide.asset(name) : null; } catch (e) { log('[trang web] ảnh hướng dẫn', e.message); }
+    const type = IMG_TYPES[path.extname(name).toLowerCase()];
+    if (!a || !Buffer.isBuffer(a.body) || !type) return sendText(res, req, 404, 'text/plain; charset=utf-8', '404');
+    return send(res, req, 200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' }, a.body);
   }
 
   function robots(req, res) {
     const origin = originOf(req);
-    const lines = ['User-agent: *', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg', 'Disallow: /'];
+    const lines = ['User-agent: *', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg', 'Disallow: /'];
     if (origin) lines.push('', `Sitemap: ${origin}/sitemap.xml`);
     return sendText(res, req, 200, 'text/plain; charset=utf-8', lines.join('\n') + '\n', 'public, max-age=3600');
   }
 
   // Danh sách đường dẫn (không gồm gốc) giữ 10 phút cho MỌI Host: đổi Host liên tục không bắt mở lại CSDL từng phòng khám.
-  let smCache = null;   // { at, urls }
+  let smCache = null;   // { at, urls: [{ loc, lastmod }] }
   function sitemap(req, res) {
     const origin = originOf(req);
     if (!origin) return sendText(res, req, 404, 'text/plain; charset=utf-8', '404');
     if (!smCache || Date.now() - smCache.at > 600e3) {
-      const urls = [];
+      const seen = new Map();
       for (const [section, p] of Object.entries(providers)) {
-        try { for (const u of [].concat(p.urls?.({ origin }) ?? [])) if (typeof u === 'string' && matchSite(u)) urls.push(u); }
-        catch (e) { log('[trang web] sitemap', section, e.message); }
+        try {
+          for (const u of [].concat(p.urls?.({ origin }) ?? [])) {
+            const loc = typeof u === 'string' ? u : typeof u?.loc === 'string' ? u.loc : null;
+            const mm = loc && matchSite(loc);
+            if (!mm || mm.section === 'survey') continue;
+            const lastmod = typeof u === 'object' && ISO.test(String(u.lastmod || '')) ? String(u.lastmod) : null;
+            if (!seen.has(loc) || (lastmod && !seen.get(loc))) seen.set(loc, lastmod);
+          }
+        } catch (e) { log('[trang web] sitemap', section, e.message); }
       }
-      smCache = { at: Date.now(), urls: [...new Set(urls)] };
+      smCache = { at: Date.now(), urls: [...seen].map(([loc, lastmod]) => ({ loc, lastmod })) };
     }
-    const body = smCache.urls.map((u) => `  <url><loc>${esc(origin + u)}</loc></url>`).join('\n');
+    const body = smCache.urls.map((u) => `  <url><loc>${esc(origin + u.loc)}</loc>${u.lastmod ? `<lastmod>${esc(u.lastmod)}</lastmod>` : ''}</url>`).join('\n');
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
     return sendText(res, req, 200, 'application/xml; charset=utf-8', xml, 'public, max-age=600');
   }
@@ -177,6 +280,8 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
     if (url.pathname === '/robots.txt') { robots(req, res); return true; }
     if (url.pathname === '/sitemap.xml') { sitemap(req, res); return true; }
+    const img = GUIDE_IMG.exec(url.pathname);
+    if (img) { guideAsset(req, res, img[1]); return true; }
     const m = matchSite(url.pathname);
     if (!m) return false;
     page(req, res, m);
@@ -186,4 +291,4 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
   return { register, handle, matchSite, headTags };
 }
 
-module.exports = { createSite, matchSite, headTags, esc };
+module.exports = { createSite, matchSite, pathOf, headTags, crumbsLd, ssrPage, esc, clip };

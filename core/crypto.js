@@ -61,6 +61,8 @@ function make(getKey) {
   const decField = (v) => isEncField(v) ? decrypt(v.slice(FIELD_PREFIX.length)) : v;
   // Băm có khóa của SĐT (đã chuẩn hóa) để tìm kiếm khi SĐT đã mã hóa.
   const phoneHash = (v) => { const p = normPhone(decField(v)); return p ? crypto.createHmac('sha256', getKey()).update('phone:' + p).digest('hex') : null; };
+  // Băm có khóa của email (bỏ khoảng trắng, chữ thường) để tìm khi email đã mã hóa (Đợt 9: users.email).
+  const emailHash = (v) => { const e = String(decField(v) ?? '').trim().toLowerCase(); return e ? crypto.createHmac('sha256', getKey()).update('email:' + e).digest('hex') : null; };
   // Băm có khóa để tìm trùng mà không lưu số gốc.
   const blindHash = (text) => text ? crypto.createHmac('sha256', getKey()).update(String(text).trim()).digest('hex') : null;
   // Mã hóa dữ liệu NHỊ PHÂN (ảnh DICOM, PDF...) để lưu vào cột BLOB: 'B1' + iv(12) + tag(16) + bản mã. Không phình như base64.
@@ -77,7 +79,7 @@ function make(getKey) {
     d.setAuthTag(b.subarray(14, 30));
     return Buffer.concat([d.update(b.subarray(30)), d.final()]);
   }
-  return { encrypt, decrypt, encField, decField, phoneHash, blindHash, encryptBuffer, decryptBuffer };
+  return { encrypt, decrypt, encField, decField, phoneHash, emailHash, blindHash, encryptBuffer, decryptBuffer };
 }
 const BUF_MAGIC = Buffer.from('B1', 'latin1');
 
