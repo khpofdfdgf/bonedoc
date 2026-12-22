@@ -87,7 +87,7 @@ Tệp nền: `core/md.js`, `core/site-html.js`, `core/crypto.js`, `core/db.js`, 
     `/khao-sat/<MÃ>/<mã phiếu 16-128 ký tự [A-Za-z0-9_-]>`, `/tai-app`. Nhóm hướng dẫn KHÔNG được tên `img`.
   - `pctx.site.register(section, { meta, urls, asset })`. `meta({ section, code, page, sub, origin })` trả `null` (404) hoặc
     `{ title, description, image ('/...'), jsonld (đối tượng hoặc mảng), noindex, status, body (HTML dựng sẵn), redirect ('/phan-mem/...': 301),
-    ogType ('article'), published, modified (ISO) }`. `urls({ origin })` trả chuỗi hoặc `{ loc, lastmod }`. `asset(name)` (chỉ `guide`) trả `{ type, body: Buffer }`.
+    ogType ('article'), published, modified (ISO), verify: { google, bing } (mã xác minh Search Console / Bing, kiểm dạng sẵn) }`. `urls({ origin })` trả chuỗi hoặc `{ loc, lastmod }`. `asset(name)` (chỉ `guide`) trả `{ type, body: Buffer }`.
   - `body` chèn vào `#root` (máy tìm kiếm, người tắt JS đọc được); React vẽ đè. Dựng bằng `ssrPage({ brand, home, nav, crumbs, h1, lead, html, foot })`
     (thoát hết trừ `html` đã an toàn). `crumbsLd(origin, [[tên, đường dẫn]...])` trả JSON-LD `BreadcrumbList`. Xuất thêm `pathOf`, `esc`, `clip`.
   - Phần `clinic` (có sẵn) gọi `ctx.services.site.publicMeta({ page, sub, origin })` và `.sitemap()` của phòng khám; `sitemap()` nay nhận phần tử

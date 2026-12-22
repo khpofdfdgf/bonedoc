@@ -81,6 +81,11 @@ function headTags(meta, { url, origin } = {}) {
   if (desc) t.push(`<meta property="og:description" content="${esc(desc)}">`);
   if (url) t.push(`<meta property="og:url" content="${esc(url)}">`);
   if (origin && typeof meta.image === 'string' && /^\/[A-Za-z0-9/_.?=&%-]{1,300}$/.test(meta.image)) t.push(`<meta property="og:image" content="${esc(origin + meta.image)}">`);
+  // Mã xác minh chủ sở hữu trang với Google Search Console / Bing Webmaster (trang chủ phòng khám, trang phần mềm)
+  if (meta.verify && typeof meta.verify === 'object') {
+    if (/^[A-Za-z0-9_-]{10,100}$/.test(String(meta.verify.google || ''))) t.push(`<meta name="google-site-verification" content="${esc(meta.verify.google)}">`);
+    if (/^[A-Za-z0-9]{10,64}$/.test(String(meta.verify.bing || ''))) t.push(`<meta name="msvalidate.01" content="${esc(meta.verify.bing)}">`);
+  }
   if (article && ISO.test(String(meta.published || ''))) t.push(`<meta property="article:published_time" content="${esc(meta.published)}">`);
   if (article && ISO.test(String(meta.modified || ''))) t.push(`<meta property="article:modified_time" content="${esc(meta.modified)}">`);
   if (meta.jsonld && typeof meta.jsonld === 'object') t.push(`<script type="application/ld+json">${ldJson(meta.jsonld)}</script>`);

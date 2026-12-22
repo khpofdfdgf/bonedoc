@@ -65,6 +65,10 @@ test('nền trang web: thẻ <head> thoát HTML, JSON-LD không đóng được 
   assert.ok(!h.includes('evil.example'), 'og:image ngoài bị bỏ');
   assert.match(headTags({ title: 'x', image: '/api/public/site/media/1?clinic=PK001' }, { origin: 'http://h' }), /og:image" content="http:\/\/h\/api\/public\/site\/media\/1\?clinic=PK001"/);
   assert.match(headTags({ title: 'x', noindex: true }, { url: 'http://h/x' }), /noindex/);
+  const v = headTags({ title: 'x', verify: { google: 'abcDEF_123-xyz', bing: '0123456789ABCDEF' } });
+  assert.match(v, /<meta name="google-site-verification" content="abcDEF_123-xyz">/);
+  assert.match(v, /<meta name="msvalidate.01" content="0123456789ABCDEF">/);
+  assert.ok(!headTags({ title: 'x', verify: { google: '"><script>', bing: 'x y' } }).includes('verification'), 'mã xác minh sai dạng bị bỏ');
   assert.ok(!headTags({ title: 'x', noindex: true }, { url: 'http://h/x' }).includes('canonical'));
 });
 
