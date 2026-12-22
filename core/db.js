@@ -17,7 +17,8 @@ const ENCRYPTED = [
   // hồ sơ nhân viên (Đợt 9): SĐT, email, địa chỉ, tài khoản ngân hàng, liên hệ khẩn cấp, số BHXH, mã số thuế; băm để tìm / kiểm trùng
   { table: 'hr_employees', cols: ['phone', 'email', 'address', 'bank_account', 'emergency_contact', 'si_no', 'tax_code'],
     hash: { phone: 'phone_hash', email: { col: 'email_hash', fn: 'em_hash' }, tax_code: { col: 'tax_code_hash', fn: 'bl_hash' } } },
-  { table: 'hr_employee_history', cols: ['old_value', 'new_value'] },   // lịch sử sửa hồ sơ (giá trị cũ / mới có thể là dữ liệu trên)
+  { table: 'hr_dependants', cols: ['tax_code'] },   // MST người phụ thuộc: không có chỗ tra theo MST nên không cần cột băm
+{ table: 'hr_employee_history', cols: ['old_value', 'new_value'] },   // lịch sử sửa hồ sơ (giá trị cũ / mới có thể là dữ liệu trên)
   { table: 'hr_profile_changes', cols: ['old_value', 'new_value'] },    // yêu cầu sửa hồ sơ chờ duyệt
   // khóa bí mật 2FA; SĐT và email đăng nhập (bản mã + băm để tìm: phone_hash = ph_hash(SĐT), email_hash = em_hash(email chữ thường))
   { table: 'users', cols: ['totp_secret', 'phone_enc', 'email'], hash: { phone_enc: 'phone_hash', email: { col: 'email_hash', fn: 'em_hash' } } },

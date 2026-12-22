@@ -3,7 +3,35 @@ import { useCallback, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api.js';
 import { useApi } from '../../lib/hooks.js';
 import { addDays, today } from '../../lib/format.js';
-import { Empty, Loading, Tag, toast } from '../../ui/index.js';
+import { Button, Empty, Field, Loading, Modal, Tag, toast } from '../../ui/index.js';
+import { PW_RULE, downloadProtectedPdf, passwordError } from './pdfPassword.js';
+
+// Nút "Tải PDF có mật khẩu" (B-8): hộp nhập mật khẩu hai lần, rồi tải bằng POST. Mật khẩu chỉ nằm trong hộp này, không lưu ở đâu.
+export function ProtectedPdfButton({ slipId }) {
+  const [open, setOpen] = useState(false), [pw, setPw] = useState(''), [again, setAgain] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const close = () => { setOpen(false); setPw(''); setAgain(''); setErr(''); };
+  const submit = async (e) => {
+    e.preventDefault();
+    const bad = passwordError(pw, again);
+    if (bad) { setErr(bad); return; }
+    setBusy(true);
+    try { await downloadProtectedPdf(slipId, pw); close(); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setOpen(true)}>Tải PDF có mật khẩu</Button>
+      <Modal open={open} title="Tải PDF có mật khẩu" icon="lock" onClose={close}
+        footer={<><Button onClick={close}>Hủy</Button><Button variant="pri" type="submit" form={`pdfpw-${slipId}`} disabled={busy}>Tải PDF</Button></>}>
+        <form id={`pdfpw-${slipId}`} onSubmit={submit} autoComplete="off">
+          <p>Đặt mật khẩu để mở tệp PDF. {PW_RULE} Mật khẩu không được lưu: quên thì tải lại và đặt mật khẩu mới.</p>
+          <Field label="Mật khẩu"><input name="pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" autoFocus /></Field>
+          <Field label="Nhập lại mật khẩu"><input name="pw2" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" /></Field>
+          {err && <p className="err" role="alert">{err}</p>}
+        </form>
+      </Modal>
+    </>
+  );
+}
 
 // Tài khoản đã liên kết hồ sơ nhân viên chưa? (/api/hr/me trả { employee: null } khi chưa liên kết, không phải lỗi)
 export function useLinked() {

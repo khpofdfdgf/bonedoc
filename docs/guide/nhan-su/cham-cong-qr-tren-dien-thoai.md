@@ -3,7 +3,6 @@ title: Chấm công QR và nhận thông báo phiếu lương trên điện tho�
 description: Nhân viên chấm công bằng mã QR tại quầy trong app /m và nhận thông báo khi có phiếu lương mới.
 roles: [hr, manager, doctor, nurse, technician, receptionist, pharmacist, cashier, accountant, shipper]
 menus: [hr_attendance, hr_portal]
-apps: [m:tt, m:bs, m:dd, m:ktv, m:ds, m:ql, m:gh]
 order: 31
 ---
 Bài này hướng dẫn chấm công bằng mã QR trong app /m và bật thông báo để biết khi có phiếu lương.

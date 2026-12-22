@@ -425,3 +425,21 @@ test('giữ ảnh do khiếu nại: không tự xóa; bỏ giữ thì xóa đư�
   svc().delivery.purgeNow();
   assert.equal(t.db.get('SELECT photo FROM delivery_proofs WHERE id = ?', pid).photo, null);
 });
+
+test('FX-I B-11: cận trên cho cấu hình giao thuốc (nhập sai mã, hạn mã, số lần giao, số lần gửi lại)', async () => {
+  const bad = async (body, field) => { const r = await t.admin.put('/api/delivery/config', body); assert.equal(r.status, 400, JSON.stringify(body)); assert.equal(r.data.field, field); };
+  await bad({ otp_max_wrong: 1000000 }, 'otp_max_wrong');
+  await bad({ otp_max_wrong: 11 }, 'otp_max_wrong');
+  await bad({ otp_ttl_minutes: 1e9 }, 'otp_ttl_minutes');
+  await bad({ otp_ttl_minutes: 1441 }, 'otp_ttl_minutes');
+  await bad({ max_attempts: 11 }, 'max_attempts');
+  await bad({ otp_max_sends: 11 }, 'otp_max_sends');
+  await bad({ otp_max_wrong: 0 }, 'otp_max_wrong');
+  await bad({ overdue_hours: 100000 }, 'overdue_hours');
+  assert.equal((await t.admin.put('/api/delivery/config', { otp_max_wrong: 10, otp_ttl_minutes: 1440, max_attempts: 10, otp_max_sends: 10 })).status, 200);
+  assert.equal((await t.admin.put('/api/delivery/config', { otp_max_wrong: 5, otp_ttl_minutes: 1440, max_attempts: 3, otp_max_sends: 5 })).status, 200);
+  // giá trị cũ ngoài cận (lưu trước khi sửa) không còn có hiệu lực
+  t.db.run("INSERT INTO delivery_config(key, value) VALUES ('otp_max_wrong', '1000000') ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  assert.equal((await t.admin.get('/api/delivery/config')).data.config.otp_max_wrong, 10);
+  t.db.run("INSERT INTO delivery_config(key, value) VALUES ('otp_max_wrong', '5') ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+});

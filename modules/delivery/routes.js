@@ -254,6 +254,8 @@ module.exports = function routes(r, ctx) {
       // hộp tin thử (mã nhận hàng mô phỏng) chỉ cho người cấu hình, chỉ khi chạy thử
       test_outbox: keepMock() && q.user.can('delivery.config') };
   });
+  const LABEL_VI = { max_attempts: 'Số lần giao tối đa', otp_max_wrong: 'Số lần nhập sai mã', otp_ttl_minutes: 'Hạn dùng mã (phút)', otp_max_sends: 'Số lần gửi lại mã', overdue_hours: 'Số giờ quá hạn',
+    free_over: 'Ngưỡng miễn phí', default_fee: 'Phí mặc định', photo_retention_days: 'Số ngày lưu ảnh' };
   r.put('/api/delivery/config', ['perm:delivery.config'], (q) => {
     const saved = {};
     q.db.tx(() => {
@@ -261,7 +263,8 @@ module.exports = function routes(r, ctx) {
         if (q.body[k] === undefined) continue;
         const n = Number(q.body[k]);
         if (!Number.isInteger(n) || n < 0 || n > 1e9) q.fail(400, `Giá trị ${k} không hợp lệ`, { field: k });
-        if (['max_attempts', 'otp_max_wrong', 'otp_ttl_minutes', 'photo_retention_days'].includes(k) && n < 1) q.fail(400, `${k} phải từ 1 trở lên`, { field: k });
+        const bd = L.BOUNDS[k];
+        if (bd && (n < bd[0] || n > bd[1])) q.fail(400, `${LABEL_VI[k] || k} phải từ ${bd[0]} đến ${bd[1]}`, { field: k });
         const cur = cfgOf(q);
         if (k === 'photo_retention_days' && (n < cur.photo_retention_days_min || n > cur.photo_retention_days_max)) q.fail(400, `Thời hạn lưu ảnh phải từ ${cur.photo_retention_days_min} đến ${cur.photo_retention_days_max} ngày (khóa pháp lý)`, { field: k });
         if (k === 'cold_max_hours' && (n < 1 || n > 72)) q.fail(400, 'Thời gian vận chuyển tối đa của hàng lạnh phải từ 1 đến 72 giờ', { field: k });

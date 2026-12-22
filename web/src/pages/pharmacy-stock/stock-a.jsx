@@ -47,6 +47,7 @@ export function StockTab({ canWh, canApprove }) {
             <Toolbar>
               <input className="grow" placeholder="Lọc theo tên thuốc hoặc số lô" value={flt} onChange={(e) => setFlt(e.target.value)} />
               <DownloadButton url="/api/ph/stock/export" name="ton-kho.csv">Xuất CSV</DownloadButton>
+              <DownloadButton url="/api/ph/stock/export?format=pdf" name="ton-kho.pdf">Tải PDF</DownloadButton>
             </Toolbar>
             <Card title={`Tồn theo lô (chi nhánh ${s.branch_id})`}>
               <Table rows={batches} empty="Kho chưa có tồn. Lập phiếu nhập kho để bắt đầu." emptyIcon="package" columns={[

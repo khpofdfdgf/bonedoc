@@ -1,6 +1,7 @@
 // Phần mở rộng module CRM (phase 4): nhóm khách động, hồ sơ chăm sóc, khuyến mãi/voucher, điểm hết hạn,
 // đồng ý tiếp thị, Zalo OA/ZNS (adapter mock). Xem docs/modules/crm.md.
 const crypto = require('node:crypto');
+const { ipBucket } = require('../../core/ipbucket');
 
 const INTERACTION_TYPES = ['call', 'sms', 'zalo', 'email', 'meeting', 'visit_note', 'note'];
 const COND_FIELDS = {   // trường điều kiện nhóm động -> kiểu
@@ -555,10 +556,8 @@ function routes(r, ctx, H) {
   });
   // Khách trả lời bằng liên kết (công khai, một lần, hết hạn sau 14 ngày). Trang điền: web/src/site/survey (/khao-sat/<MÃ>/<mã phiếu>); API công khai
   // /api/public/survey/:token?clinic=<MÃ> (đường cũ /api/crm/survey/:token giữ nguyên, cùng xử lý). Lời đáp không có tên / SĐT người bệnh.
-  const ipOf = (q) => {
-    if (process.env.TRUST_PROXY === '1') { const xff = q.headers?.['x-forwarded-for']; if (xff) { const last = String(xff).split(',').map((s) => s.trim()).filter(Boolean).pop(); if (last) return last; } }
-    return q.ip;
-  };
+  // q.ip đã xử lý TRUST_PROXY ở core/app.js; IPv6 gộp /64 (rà soát Đợt 9, A-3, A-11)
+  const ipOf = (q) => ipBucket(q.ip) || String(q.ip || '?');
   const hits = new Map();   // giới hạn tần suất theo IP (trong bộ nhớ, cửa sổ 10 phút)
   const hit = (key, max, peek = false) => {
     const t = Date.now(), arr = (hits.get(key) || []).filter((x) => t - x < 600e3);

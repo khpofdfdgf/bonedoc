@@ -90,6 +90,12 @@ function migrate(db) {
     source_type TEXT NOT NULL, source_id INTEGER NOT NULL, entry_id INTEGER, posted_at TEXT, UNIQUE(source_type, source_id));
   CREATE TRIGGER IF NOT EXISTS fin_glp_no_update BEFORE UPDATE ON fin_gl_posted BEGIN SELECT RAISE(ABORT, 'fin_gl_posted: chỉ thêm'); END;
   CREATE TRIGGER IF NOT EXISTS fin_glp_no_delete BEFORE DELETE ON fin_gl_posted BEGIN SELECT RAISE(ABORT, 'fin_gl_posted: chỉ thêm'); END;
+
+  -- NS-27: bút toán do dịch vụ khác gửi (nhân sự...) chỉ ghi một lần theo (source, ref); hash để nhận ra gửi lại với nội dung khác.
+  CREATE TABLE IF NOT EXISTS fin_ext_posted(
+    source TEXT NOT NULL, ref TEXT NOT NULL, entry_id INTEGER NOT NULL REFERENCES fin_journal(id), hash TEXT NOT NULL, posted_at TEXT NOT NULL, UNIQUE(source, ref));
+  CREATE TRIGGER IF NOT EXISTS fin_extp_no_update BEFORE UPDATE ON fin_ext_posted BEGIN SELECT RAISE(ABORT, 'fin_ext_posted: chỉ thêm'); END;
+  CREATE TRIGGER IF NOT EXISTS fin_extp_no_delete BEFORE DELETE ON fin_ext_posted BEGIN SELECT RAISE(ABORT, 'fin_ext_posted: chỉ thêm'); END;
   `);
   for (const [c, n, t, nm] of ACCOUNTS) db.run('INSERT OR IGNORE INTO fin_accounts(code, name, type, normal) VALUES (?,?,?,?)', c, n, t, nm);
   mgmt.migrate(db);
@@ -137,6 +143,47 @@ function reverseEntry(db, id, o, fail = throwFail) {
   return insertEntry(db, { date: o.date, memo: o.memo, source_type: o.source_type ?? e.source_type, source_id: o.source_id ?? e.source_id, source_code: o.source_code ?? e.source_code,
     kind: 'reversal', reversed_of: id, branch_id: e.branch_id, user_id: o.user_id,
     lines: lines.map(l => ({ account: l.account, debit: l.credit, credit: l.debit, memo: l.memo, party_type: l.party_type, party_id: l.party_id, party_name: l.party_name })) }, fail);
+}
+
+// ---------------------------------------------------------------- NS-27: dịch vụ kế toán nhận bút toán từ module khác
+// postJournal({ source, ref, date, memo?, lines:[{ account, debit, credit, branch_id?, note? }] }) -> { id, code, entry_no, period, debit, credit, duplicate }
+// Chỉ dùng tài khoản đã có trong fin_accounts (không tự tạo); kỳ đã khóa thì từ chối (không dời sang kỳ sau); (source, ref) ghi một lần:
+// gửi lại cùng nội dung trả bút toán cũ (duplicate: true), khác nội dung thì 409.
+// Tương thích hàng đợi nhân sự (modules/hr/ext.js gửi nguyên kết quả journalOf: { period 'YYYY-MM', lines:[{ account, debit, credit, memo, branch_id }] },
+// không kèm source/ref/date): source = 'hr_payroll', date = ngày cuối tháng, ref = period + băm nội dung.
+// shortcut: bút toán nhiều chi nhánh ghi vào chi nhánh của dòng đầu có branch_id (sổ chỉ có branch_id ở đầu bút toán); đổi khi cần báo cáo theo dòng.
+const lastDayOf = (p) => { const [y, m] = p.split('-').map(Number); return `${p}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+function postJournal(db, o, fail = throwFail) {
+  o = o && typeof o === 'object' ? o : {};
+  const raw = Array.isArray(o.lines) ? o.lines : [];
+  const lines = raw.map(l => ({ account: String(l?.account ?? ''), debit: Number(l?.debit || 0), credit: Number(l?.credit || 0), branch_id: l?.branch_id ?? null, note: l?.note ?? l?.memo ?? null }));
+  const hash = require('node:crypto').createHash('sha256').update(JSON.stringify(lines.map(l => [l.account, l.debit, l.credit, l.branch_id, l.note]))).digest('hex');
+  let { source, ref, date } = o;
+  if (!source && !ref && isPeriod(o.period)) { source = 'hr_payroll'; ref = `${o.period}:${hash.slice(0, 12)}`; date ??= lastDayOf(o.period); }
+  source = String(source ?? '').trim(); ref = String(ref ?? '').trim();
+  if (!source || source.length > 40) fail(400, 'Thiếu nguồn bút toán (source, tối đa 40 ký tự)');
+  if (!ref || ref.length > 100) fail(400, 'Thiếu mã tham chiếu bút toán (ref, tối đa 100 ký tự)');
+  const prev = db.get('SELECT p.entry_id, p.hash, j.code, j.entry_no, j.period FROM fin_ext_posted p JOIN fin_journal j ON j.id = p.entry_id WHERE p.source = ? AND p.ref = ?', source, ref);
+  if (prev) {
+    if (prev.hash !== hash) fail(409, `Bút toán ${source} / ${ref} đã ghi (${prev.code}) với nội dung khác: không ghi đè, hãy dùng bút toán đảo`);
+    const t = db.get('SELECT COALESCE(SUM(debit),0) d, COALESCE(SUM(credit),0) c FROM fin_journal_lines WHERE entry_id = ?', prev.entry_id);
+    return { id: prev.entry_id, code: prev.code, entry_no: prev.entry_no, period: prev.period, debit: t.d, credit: t.c, duplicate: true };
+  }
+  if (!L.isDate(date)) fail(400, 'Ngày hạch toán (date) phải dạng YYYY-MM-DD');
+  if (lines.length < 2) fail(400, 'Bút toán cần ít nhất 2 dòng');
+  const known = new Map(db.all('SELECT code, active FROM fin_accounts').map(a => [a.code, a.active]));
+  const missing = [...new Set(lines.map(l => l.account).filter(a => !known.has(a)))], off = [...new Set(lines.map(l => l.account).filter(a => known.get(a) === 0))];
+  if (missing.length) fail(400, `Hệ thống tài khoản chưa có tài khoản ${missing.join(', ')}: kế toán cần thêm tài khoản (Sổ cái > Hệ thống tài khoản) rồi gửi lại`);
+  if (off.length) fail(400, `Tài khoản ${off.join(', ')} đã ngưng sử dụng: kế toán cần bật lại rồi gửi lại`);
+  const branches = [...new Set(lines.map(l => l.branch_id).filter(b => b != null))];
+  const branch = branches.length ? Number(branches[0]) : 1;
+  if (!Number.isInteger(branch) || !db.get('SELECT 1 FROM branches WHERE id = ?', branch)) fail(400, `Chi nhánh ${branches[0]} không tồn tại`);
+  return inTx(db, () => {
+    const e = insertEntry(db, { date, memo: String(o.memo || '').trim() || `Bút toán từ ${source} (${ref})`, source_type: source, source_code: ref, kind: 'auto', branch_id: branch,
+      lines: lines.map(l => ({ account: l.account, debit: l.debit, credit: l.credit, memo: l.note })) }, fail);
+    db.run('INSERT INTO fin_ext_posted(source, ref, entry_id, hash, posted_at) VALUES (?,?,?,?,?)', source, ref, e.id, hash, L.nowLocal());
+    return { ...e, duplicate: false };
+  });
 }
 
 // ---------------------------------------------------------------- bút toán tự động
@@ -242,6 +289,7 @@ function postAll(db, userId = null) {
 function routes(r0, ctx, H) {
   const { db, BOOK } = H;
   const P = '/api/finance';
+  ctx.services.accounting = { postJournal: (o) => postJournal(db, o) };   // NS-27
   const r = { get: (p, ro, fn) => r0.get(p, ro, fn), post: (p, ro, fn) => r0.post(p, ro, fn), put: (p, ro, fn) => r0.put(p, ro, fn) };
   const range = (q) => {
     const from = q.query.from || L.today().slice(0, 8) + '01', to = q.query.to || L.today();

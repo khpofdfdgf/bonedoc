@@ -1,6 +1,7 @@
 // Dựng dữ liệu công khai của trang web phòng khám từ bản đã xuất bản (hoặc bản nháp khi xem trước) + dữ liệu đang dùng
 // (chi nhánh, bảng giá dịch vụ, người hành nghề). Chỉ trả trường công khai: không SĐT/email cá nhân, không tên đăng nhập, không dữ liệu người bệnh.
 // Đợt 9: trang con theo slug (dich-vu/<slug>, bac-si/<slug>, tin/<slug>), JSON-LD, nội dung dựng sẵn (body) và sitemap có lastmod.
+const crypto = require('node:crypto');
 const L = require('./lib');
 const md = require('../../core/md');
 const { ssrPage, crumbsLd, esc, clip } = require('../../core/site-html');
@@ -19,7 +20,17 @@ function titleOf(roles) {
   return L.TITLE_BY_ROLE.find(([r]) => list.includes(r))?.[1] || '';
 }
 
-const renderMd = (src, id) => { const r = md.render(src, { imageOk: () => false, idPrefix: id }); return { html: r.html, text: r.text }; };
+// Bộ nhớ đệm kết quả dựng Markdown (trang công khai dựng lại mỗi lượt xem): khóa = mã băm nội dung + tiền tố id, tối đa 300 mục (rà soát Đợt 9, A-2).
+const mdCache = new Map();
+const renderMd = (src, id) => {
+  const key = crypto.createHash('sha256').update(String(id) + '\u0000' + String(src)).digest('base64');
+  const hit = mdCache.get(key);
+  if (hit) { mdCache.delete(key); mdCache.set(key, hit); return hit; }
+  const r = md.render(src, { imageOk: () => false, idPrefix: id }), v = { html: r.html, text: r.text };
+  mdCache.set(key, v);
+  if (mdCache.size > 300) mdCache.delete(mdCache.keys().next().value);
+  return v;
+};
 
 // Bảng giá: dịch vụ đang dùng, trừ nhóm / dịch vụ bị ẩn. -> [{ key, label, items: [{ id, name, price, slug, intro_html, meta_title, meta_desc }] }]
 function servicesOf(db, content) {

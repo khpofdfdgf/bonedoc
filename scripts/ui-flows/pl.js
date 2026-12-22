@@ -24,10 +24,10 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const t = await B.waitFor("(document.querySelector('#lf_err')||{}).textContent");
     return t ? 'báo: ' + t : false;
   });
-  await step('đăng nhập sysadmin: vào khung, 10 mục menu (Đợt 6 thêm Đăng ký dùng thử, nhóm P thêm SMS, Đợt 9 thêm Bài viết và Cấu hình hệ thống)', async () => {
+  await step('đăng nhập sysadmin: vào khung, 11 mục menu (Đợt 6 thêm Đăng ký dùng thử, nhóm P thêm SMS, Đợt 9 thêm Bài viết và Cấu hình hệ thống, rà soát Đợt 9 thêm Hướng dẫn nội bộ)', async () => {
     await B.type('#lf_p', pw);
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 10 && document.querySelector('[data-page=\"tenants\"]')");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 11 && document.querySelector('[data-page=\"tenants\"]')");
     await shot('dang-nhap');
     return n ? 'tiêu đề: ' + await B.text('#pagehead h2') : false;
   });
@@ -159,13 +159,29 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     await shot('tai-khoan');
     return e && t ? `lỗi: ${e}; toast: ${t}` : false;
   });
-  await step('thoát rồi đăng nhập lại bằng mật khẩu mới', async () => {
+  await step('hướng dẫn nội bộ (A-4): nút "?" mở bài tổng quan trong /platform, mở bài liên kết, về danh sách; công khai không có', async () => {
+    await B.click('#hd');
+    const a = await B.waitFor("location.hash === '#guide/quan-tri-he-thong/tong-quan-cong-platform' && document.querySelector('[data-page=guide] .gd-md h2') && document.querySelector('#nav button.on').dataset.k === 'guide'");
+    if (!a) throw new Error('nút ? không mở bài tổng quan: ' + (await B.ev('location.hash')));
+    await shot('huong-dan-bai');
+    await B.click('.gd-md a[href="/huong-dan/quan-tri-he-thong/phong-kham"]');
+    if (!(await B.waitFor("location.hash === '#guide/quan-tri-he-thong/phong-kham' && document.querySelector('[data-page=guide] .gd-md')"))) throw new Error('liên kết bài nội bộ không mở trong /platform');
+    if ((await B.ev('location.pathname')) !== '/platform') throw new Error('rời khỏi /platform: ' + (await B.ev('location.pathname')));
+    await B.click('[data-back]');
+    if (!(await B.waitFor("document.querySelectorAll('[data-page=guide] ul[data-group]').length === 2 && document.querySelector('[data-page=guide] ul[data-group=van-hanh] a')"))) throw new Error('danh sách bài nội bộ không đủ 2 nhóm');
+    await shot('huong-dan-danh-sach');
+    await B.ev("location.hash = '#tenants'");
+    await nav('guide');
+    const pub = await B.ev("fetch('/api/platform/public/guide/page?group=van-hanh&slug=cai-dat').then(r => r.status)");
+    if (pub !== 404) throw new Error('API công khai phải 404 với bài nội bộ: ' + pub);   // trang /huong-dan/... kiểm ở hd9 (cần build site)
+    return 'ok';
+  });  await step('thoát rồi đăng nhập lại bằng mật khẩu mới', async () => {
     await B.click('#lo');
     if (!(await B.waitFor("document.querySelector('#lf') && document.body.classList.contains('bare')"))) return false;
     const me = await B.ev("fetch('/api/platform/me', { headers: { 'X-Requested-With': 'clinic' } }).then(r => r.status)");
     await fill({ '#lf_u': 'sysadmin', '#lf_p': newPw });
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 10");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 11");
     await B.click('#lo');
     return n && me === 401 && (await B.waitFor("document.querySelector('#lf')")) ? 'thoát -> /me 401; đăng nhập lại bằng mật khẩu mới' : false;
   });

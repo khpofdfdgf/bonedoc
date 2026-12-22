@@ -225,6 +225,86 @@ test('site: khối tin / ưu đãi chỉ xuất bản khi có số + ngày giấ
   } finally { await t.stop(); }
 });
 
+// ---------- Rà soát Đợt 9: A-7 (chặn cụm từ cấm khi bật tham số pháp lý) và A-6 (dấu vết đồng ý đăng ảnh) ----------
+test('site (A-7): legal.site.banned_phrases_block = true thì xuất bản bị 409 và nêu cụm từ; mặc định chỉ cảnh báo', async () => {
+  const t = await start();
+  const legal = require('../core/legal'), real = legal.get;
+  try {
+    await save(t.admin, base({ about: 'Phòng khám tốt nhất khu vực, cam kết khỏi bệnh.' }));
+    const patch = (v) => { legal.get = () => ({ ...real(), site: { ...(real().site || {}), banned_phrases_block: v } }); };
+    for (const v of [undefined, false, 'true', 1]) {
+      patch(v);
+      assert.equal((await t.admin.get('/api/site/state')).data.limits.banned_phrases_block, false, 'chỉ boolean true mới bật: ' + String(v));
+    }
+    patch(true);
+    const st = (await t.admin.get('/api/site/state')).data;
+    assert.equal(st.limits.banned_phrases_block, true);
+    assert.ok(st.review.errors.some((e) => /tốt nhất/.test(e)), 'trình soạn thấy lỗi đỏ');
+    const pub = await t.admin.post('/api/site/publish', {});
+    assert.equal(pub.status, 409, JSON.stringify(pub.data));
+    assert.match(pub.data.error, /"tốt nhất"/); assert.match(pub.data.error, /"cam kết khỏi"/);
+    assert.equal((await t.client().get('/api/public/site')).status, 404, 'không xuất bản');
+    // bỏ cụm từ thì xuất bản được
+    await save(t.admin, base({ about: 'Phòng khám đa khoa, mở cửa cả tuần.' }));
+    assert.equal((await t.admin.post('/api/site/publish', {})).status, 200);
+    // tắt tham số: quay lại chỉ cảnh báo
+    await save(t.admin, base({ about: 'Phòng khám tốt nhất khu vực.' }));
+    patch(false);
+    const ok = await t.admin.post('/api/site/publish', {});
+    assert.equal(ok.status, 200); assert.ok(ok.data.warnings.some((w) => /tốt nhất/.test(w)));
+  } finally { legal.get = real; await t.stop(); }
+});
+
+test('site (A-6): bật đồng ý đăng ảnh ghi ai + lúc nào + ghi chú, khách không giả được, bật / tắt vào nhật ký, trang công khai không lộ', async () => {
+  const t = await start();
+  try {
+    seed(t);
+    const doc = await doctor(t, 'BS. Trần Thị Bình', 'CCHN-002');
+    const img = await t.admin.post('/api/site/media', { kind: 'photo', name: 'bs-binh', alt: 'Ảnh BS Bình', data_url: dataUrl(JPG, 'image/jpeg') });
+    const person = (o = {}) => ({ user_id: doc.userId, show: true, title: 'Bác sĩ', specialty: 'Nội', bio: 'Kinh nghiệm.', photo: img.data.id, photo_consent: true, ...o });
+    const audits = (a) => t.db.all('SELECT detail FROM audit_log WHERE action = ? AND entity = ? ORDER BY id', a, 'user');
+    const adminName = t.db.get("SELECT full_name FROM users WHERE username = 'admin'")?.full_name;
+    // bật: máy chủ ghi người + lúc; giá trị giả của khách bị bỏ
+    let r = await save(t.admin, base({ people: [person({ photo_consent_by: 'Kẻ giả mạo', photo_consent_at: '2001-01-01T00:00', photo_consent_ref: 'Phiếu PDY-07 ngày 12/12' })] }));
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    let p = r.data.content.people[0];
+    assert.equal(p.photo_consent, true);
+    assert.ok(p.photo_consent_by && p.photo_consent_by !== 'Kẻ giả mạo' && (!adminName || p.photo_consent_by === adminName), 'người ghi nhận: ' + p.photo_consent_by);
+    assert.match(p.photo_consent_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/); assert.ok(!p.photo_consent_at.startsWith('2001'));
+    assert.equal(p.photo_consent_ref, 'Phiếu PDY-07 ngày 12/12');
+    assert.equal(audits('site.photo_consent_on').length, 1);
+    assert.ok(!/PDY-07/.test(audits('site.photo_consent_on')[0].detail), 'nhật ký không chép ghi chú');
+    // lưu lại khi vẫn đồng ý: giữ người / lúc cũ (dù khách gửi giá trị khác), không ghi nhật ký thêm
+    const at0 = p.photo_consent_at;
+    r = await save(t.admin, base({ people: [person({ photo_consent_by: 'Người khác', photo_consent_at: '2030-01-01T00:00', photo_consent_ref: 'Phiếu PDY-07 ngày 12/12' })] }));
+    p = r.data.content.people[0];
+    assert.equal(p.photo_consent_at, at0); assert.equal(p.photo_consent_by, adminName || p.photo_consent_by);
+    assert.equal(audits('site.photo_consent_on').length, 1, 'không ghi lại khi không đổi');
+    // đổi ghi chú: ghi nhật ký, người / lúc giữ nguyên
+    r = await save(t.admin, base({ people: [person({ photo_consent_ref: 'Phiếu PDY-08' })] }));
+    assert.equal(r.data.content.people[0].photo_consent_ref, 'Phiếu PDY-08'); assert.equal(r.data.content.people[0].photo_consent_at, at0);
+    assert.equal(audits('site.photo_consent_ref').length, 1);
+    // ghi chú quá dài bị cắt 120 ký tự
+    r = await save(t.admin, base({ people: [person({ photo_consent_ref: 'x'.repeat(300) })] }));
+    assert.equal(r.data.content.people[0].photo_consent_ref.length, 120);
+    // xuất bản: ảnh hiện, các trường ghi nhận KHÔNG ra API công khai
+    assert.equal((await t.admin.post('/api/site/publish', {})).status, 200);
+    const pubTxt = JSON.stringify((await t.client().get('/api/public/site')).data);
+    assert.ok(!/photo_consent|Phiếu PDY|Trần Thị Bình.{0,40}đồng ý/.test(pubTxt), 'API công khai không lộ dấu vết đồng ý');
+    // tắt: xóa dấu vết, ghi nhật ký
+    r = await save(t.admin, base({ people: [person({ photo_consent: false, photo_consent_by: 'x', photo_consent_ref: 'y' })] }));
+    p = r.data.content.people[0];
+    assert.equal(p.photo_consent, false); assert.equal(p.photo_consent_by, ''); assert.equal(p.photo_consent_at, ''); assert.equal(p.photo_consent_ref, '');
+    assert.equal(audits('site.photo_consent_off').length, 1);
+    // bật lại: ghi mới
+    r = await save(t.admin, base({ people: [person()] }));
+    assert.ok(r.data.content.people[0].photo_consent_by); assert.equal(audits('site.photo_consent_on').length, 2);
+    // bỏ người khỏi danh sách khi đang đồng ý cũng vào nhật ký
+    await save(t.admin, base({ people: [] }));
+    assert.equal(audits('site.photo_consent_off').length, 2);
+  } finally { await t.stop(); }
+});
+
 // ---------- Qua nền tảng: /pk/<MÃ> có thẻ <head>, JSON-LD, sitemap ----------
 process.env.PLATFORM_ADMIN_PASSWORD = process.env.PLATFORM_ADMIN_PASSWORD || 'SysAdmin2026x';
 const tmp = (p) => fs.mkdtempSync(path.join(process.env.KIROCREW_SCRATCH || os.tmpdir(), p));

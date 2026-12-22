@@ -13,7 +13,24 @@ const WARN_CLASS = { contraindicated: 'bad', severe: 'bad', moderate: 'warn', mi
 const WARN_KIND = { allergy: 'DỊ ỨNG', interaction: 'TƯƠNG TÁC', duplicate: 'TRÙNG HOẠT CHẤT', max_dose: 'QUÁ LIỀU' };
 const numIn = (v) => { const m = String(v || '').match(/[\d]+(?:[.,]\d+)?/); return m ? Number(m[0].replace(',', '.')) : ''; };
 
+const LT_HINT = 'Đơn của người dùng thuốc dài ngày: hệ thống nhắc người bệnh tái khám, lấy thuốc trước khi hết thuốc (tin nhắc không ghi tên thuốc).';
+
 function RxOld({ rows, lock, refresh }) {
+  const [marked, setMarked] = useState(() => new Set());
+  const ids = rows.filter((r) => r.status !== 'cancelled').map((r) => r.id).join(',');
+  useEffect(() => {
+    if (!ids) { setMarked(new Set()); return undefined; }
+    let live = true;
+    api(`${A}/refills/marks?ids=${ids}`, 'GET', undefined, { quiet: true }).then((r) => { if (live) setMarked(new Set(r.ids)); }).catch(() => {});
+    return () => { live = false; };
+  }, [ids]);
+  const toggleLT = async (r, on) => {
+    try {
+      await api(`${A}/prescriptions/${r.id}/long-term`, 'POST', { on });
+      setMarked((m) => { const n = new Set(m); if (on) n.add(r.id); else n.delete(r.id); return n; });
+      toast(on ? 'Đã đánh dấu đơn dài ngày: sẽ nhắc người bệnh trước khi hết thuốc' : 'Đã bỏ đánh dấu đơn dài ngày');
+    } catch { /* toast */ }
+  };
   const cancel = async (r) => {
     const reason = await promptBox('Lý do hủy đơn:', { required: true });
     if (!reason) return;
@@ -33,6 +50,11 @@ function RxOld({ rows, lock, refresh }) {
       </div>
       <div className="muted">{r.items.map((i) => `${i.active_ingredient} ${i.strength} × ${i.quantity} ${i.unit} (${i.dose}, ${i.frequency}, ${i.days} ngày)`).join(' · ')}</div>
       {r.advice && <div className="muted">Lời dặn: {r.advice}</div>}
+      {!lock && r.status !== 'cancelled' && (
+        <label className={s.inline} title={LT_HINT}>
+          <input type="checkbox" checked={marked.has(r.id)} onChange={(ev) => toggleLT(r, ev.target.checked)} /> Đơn dài ngày (nhắc tái khám khi sắp hết thuốc)
+        </label>
+      )}
       {r.delivery && <div><Tag tone="ok"><Icon name="truck" size={14} /> Giao tận nơi</Tag> {r.delivery.recipient_name}, {r.delivery.phone}, {r.delivery.address}</div>}
     </div>
   ));
@@ -102,6 +124,7 @@ function RxEditor({ encId, patient, allergy, dx, followupDate, saveAll, refresh,
   const [prev, setPrev] = useState(null);
   const [prevSel, setPrevSel] = useState('');
   const [busy, setBusy] = useState(false);
+  const [longTerm, setLongTerm] = useState(false);
   const [rxTpls, setRxTpls] = useState(lists.rxTpls);
 
   const setRow = (i, k, v) => setRows((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
@@ -201,7 +224,14 @@ function RxEditor({ encId, patient, allergy, dx, followupDate, saveAll, refresh,
         toast('Cần nhập lý do cho các cảnh báo trước khi kê đơn', true);
         return;
       }
-      if (r.ok) { toast('Đã kê đơn'); setRows([]); refresh(); }
+      if (r.ok) {
+        let note = '';
+        if (longTerm) {
+          const res = await Promise.all((r.prescriptions || []).map((p) => api(`${A}/prescriptions/${p.id}/long-term`, 'POST', { on: true }, { quiet: true }).then(() => true, () => false)));
+          note = res.every(Boolean) ? '. Đã đánh dấu đơn dài ngày' : '. Chưa đánh dấu được đơn dài ngày, hãy tích lại ở đơn vừa kê';
+        }
+        toast('Đã kê đơn' + note); setRows([]); setLongTerm(false); refresh();
+      }
     } catch { /* api đã hiện toast */ } finally { setBusy(false); }
   };
 
@@ -243,6 +273,9 @@ function RxEditor({ encId, patient, allergy, dx, followupDate, saveAll, refresh,
       <Warnings warnings={warnings} reasons={reasons} setReasons={setReasons} />
       <label style={{ display: 'block' }}>Lời dặn dùng thuốc
         <textarea rows={2} value={advice} onChange={(ev) => setAdvice(ev.target.value)} placeholder="Lời dặn in trên đơn" />
+      </label>
+      <label className={s.inline} title={LT_HINT} style={{ display: 'block', margin: '6px 0' }}>
+        <input type="checkbox" checked={longTerm} onChange={(ev) => setLongTerm(ev.target.checked)} /> <Icon name="repeat" size={16} /> Đơn dài ngày (nhắc tái khám khi sắp hết thuốc)
       </label>
       <fieldset className="card" style={{ margin: '8px 0' }}>
         <legend style={{ padding: '0 6px' }}>

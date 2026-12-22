@@ -52,6 +52,7 @@ module.exports = {
         WHERE s.period_id = ? AND ${sc.sql} ${rg.sql ? 'AND ' + rg.sql : ''} ORDER BY s.employee_id`, periodId, ...sc.params, ...rg.params)
         .map(s => ({ id: s.id, ...JSON.parse(s.data_json) }));
     };
+    H.bankOf = (empId) => db.get('SELECT bank_account, bank_name FROM hr_employees WHERE id = ?', empId) || {};
     H.slipsOutside = (q, periodId) => {
       const sc = q.scope.sql('e.branch_id', 'staff');
       return db.get(`SELECT COUNT(*) n FROM hr_payslips s JOIN hr_employees e ON e.id = s.employee_id WHERE s.period_id = ? AND NOT (${sc.sql})`, periodId, ...sc.params).n;
@@ -121,8 +122,9 @@ module.exports = {
       if (p.status !== 'locked') fail(409, 'Chỉ xuất file ngân hàng khi kỳ lương đã chốt');
       const rows = [bank.head]; let i = 0, total = 0;
       for (const d of H.slipsInScope(q, p.id)) {
-        if (d.net <= 0 || !d.employee.bank_account) continue;
-        const nd = `Luong thang ${p.month}`, e = d.employee; i++; total += d.net;
+        const bk = H.bankOf(d.employee.id);   // B-4: số đầy đủ lấy từ hồ sơ nhân viên (đã mã hóa), phiếu chỉ giữ số che
+        if (d.net <= 0 || !bk.bank_account) continue;
+        const nd = `Luong thang ${p.month}`, e = { ...d.employee, bank_account: bk.bank_account, bank_name: bk.bank_name || d.employee.bank_name }; i++; total += d.net;
         rows.push(q.query.bank === 'bidv' ? [i, e.bank_account, e.name, d.net, nd, e.code] : q.query.bank === 'tcb' ? [i, e.code, e.name, e.bank_account, e.bank_name || '', d.net, nd] : [i, e.name, e.bank_account, e.bank_name || '', d.net, nd]);
       }
       q.audit('export', 'hr_bank_file', p.id, { bank: q.query.bank || 'vcb', rows: i, total });
@@ -165,12 +167,20 @@ module.exports = {
       q.audit('send', 'hr_payslips', p.id, { sent, skipped: skipped.length }); return { sent, skipped, channel_note: 'Kênh app (thông báo trong hệ thống) chạy thật; email là adapter mock, cần đăng ký dịch vụ gửi thư.' };
     });
     r.get('/api/hr/payroll/periods/:id/sends', PAY, (q) => db.all(`SELECT x.*, e.full_name, e.code FROM hr_slip_sends x JOIN hr_employees e ON e.id = x.employee_id WHERE x.period_id = ? ORDER BY x.id`, Number(q.params.id)));
-    // Tải phiếu lương dạng tệp HTML đã mã hóa AES-256-GCM (PBKDF2-SHA256); mở bằng mật khẩu (mặc định 6 số cuối CCCD, hoặc ?password= do người tải đặt).
-    // shortcut: chưa có bộ sinh PDF mã hóa trong thư viện chuẩn; tệp mở được bằng trình duyệt, nâng cấp khi dùng PDF thật.
-    r.get('/api/hr/payslips/:id/protected', r.ANY, (q) => {
+    // Mật khẩu phiếu lương (B-8): người tải tự đặt, tối thiểu 8 ký tự, có chữ và số. Không có mật khẩu mặc định (CCCD chỉ 6 số, dò được).
+    // Mật khẩu KHÔNG đi trên URL (nhật ký truy cập của proxy ghi cả query): nhận qua POST, thân JSON { password }. Không lưu ở đâu.
+    H.slipPassword = (q) => {
+      const pw = typeof q.body?.password === 'string' ? q.body.password : '';
+      if (pw.length < 8 || pw.length > 128 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) fail(400, 'Mật khẩu tối thiểu 8 ký tự, có cả chữ và số', { field: 'password' });
+      return pw;
+    };
+    H.rejectUrlPassword = (q) => { if (q.query.password != null || q.query.protected != null) fail(400, 'Không gửi mật khẩu trên đường dẫn: dùng POST với thân { "password": "..." } (tối thiểu 8 ký tự, có chữ và số)'); };
+    // Tải phiếu lương dạng tệp HTML đã mã hóa AES-256-GCM (PBKDF2-SHA256); mở bằng mật khẩu do người tải đặt (POST).
+    // shortcut: tệp HTML mã hóa giữ cho ai cần; bản PDF có mật khẩu là đường chính (modules/hr/docs.js).
+    r.get('/api/hr/payslips/:id/protected', r.ANY, () => fail(400, 'Tải bản mã hóa bằng POST với thân { "password": "..." } (tối thiểu 8 ký tự, có chữ và số); không gửi mật khẩu trên đường dẫn'));
+    r.post('/api/hr/payslips/:id/protected', r.ANY, (q) => {
       const { s, e, d } = slipOf(q);
-      const nid = String(C.decrypt(e.national_id_enc) || ''), pw = String(q.query.password || '').trim() || nid.slice(-6);
-      if (pw.length < 4) fail(400, 'Mật khẩu tối thiểu 4 ký tự');
+      const pw = H.slipPassword(q);
       const L = H.slipLines(d), row = (x) => `<tr><td>${esc(x.label)}</td><td style="text-align:right">${esc(money(x.amount))}</td></tr>`;
       const body = `<h2>Phiếu lương tháng ${esc(d.month)}</h2><p>${esc(d.employee.name)} (${esc(d.employee.code)}), ${esc(d.employee.position || '')}</p>
 <table border="1" cellpadding="5" style="border-collapse:collapse;min-width:420px"><tr><th colspan="2">Thu nhập</th></tr>${L.income.map(row).join('')}<tr><th>Tổng thu nhập</th><th style="text-align:right">${esc(money(L.income_total))}</th></tr>
@@ -407,7 +417,12 @@ var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u('${b64(iv)}')},key,u('${
       if (row.kind === 'payroll_journal') {
         const svc = ctx.services.accounting;
         if (!svc?.postJournal) throw new Error('Chưa có dịch vụ kế toán nhận bút toán (ctx.services.accounting.postJournal)');
-        svc.postJournal(payload);
+        // ref lấy từ dòng hàng đợi (tháng + phạm vi, ổn định theo kỳ lương, không theo băm nội dung): tính lại ra số khác thì sổ cái trả 409
+        // (đã ghi với nội dung khác) và mục nằm ở trạng thái lỗi để kế toán xử lý, không thành bút toán thứ hai.
+        const month = String(payload.period || '');
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Bút toán lương thiếu kỳ (period YYYY-MM)');
+        const [y, m] = month.split('-').map(Number);
+        svc.postJournal({ ...payload, source: 'hr_payroll', ref: row.ref, date: `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}` });
       } else {
         const subs = ctx.services.hrEvents?.subscribers || [];
         for (const f of subs) f(row.kind, payload);

@@ -6,11 +6,15 @@ $ErrorActionPreference = 'Stop'
 $src = Get-ChildItem -Path $DataDir -Recurse -Filter 'backup-*.enc' -File -ErrorAction SilentlyContinue
 if (-not $src) { Write-Warning 'Chưa thấy bản sao lưu .enc nào. Tạo bản sao lưu trong phần mềm (menu Sao lưu) trước.'; exit 1 }
 New-Item -ItemType Directory -Force $Dest | Out-Null
+# B-20: giữ đường dẫn tương đối so với thư mục dữ liệu (data\tenants\<MÃ>\backups\...), để biết bản nào của phòng khám nào; không gộp phẳng.
+$root = (Resolve-Path -LiteralPath $DataDir).Path.TrimEnd('\')
 $n = 0
 foreach ($f in $src) {
-  $to = Join-Path $Dest $f.Name
+  $rel = $f.FullName.Substring($root.Length).TrimStart('\')
+  $to = Join-Path $Dest $rel
+  New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
   if (-not (Test-Path $to) -or (Get-Item $to).Length -ne $f.Length) { Copy-Item $f.FullName $to -Force; $n++ }
-  if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash $to).Hash) { throw "Bản chép lệch: $($f.Name)" }
+  if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash $to).Hash) { throw "Bản chép lệch: $rel" }
 }
-Get-ChildItem $Dest -Filter 'backup-*.enc' | Where-Object LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) | Remove-Item -Force
+Get-ChildItem $Dest -Recurse -Filter 'backup-*.enc' -File | Where-Object LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) | Remove-Item -Force
 Write-Host "Đã chép $n bản mới sang $Dest (kiểm băm khớp)."

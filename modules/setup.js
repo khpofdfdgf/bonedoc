@@ -18,8 +18,11 @@ module.exports = {
     r.put('/api/setup/tasks/:key/hidden', ['admin'], (q) => {
       const key = q.params.key;
       const all = T.compute(env(q)).tasks;
-      if (!all.some((t) => t.key === key)) fail(404, 'Không thấy việc này');
+      const task = all.find((t) => t.key === key);
+      if (!task) fail(404, 'Không thấy việc này');
       if (typeof q.body.hidden !== 'boolean') fail(400, 'Cần chọn ẩn hoặc hiện', { field: 'hidden' });
+      // B-16: danh sách ẩn dùng chung cả phòng khám; việc nhóm an toàn (2FA chủ, sao lưu...) chỉ chủ phòng khám được ẩn, để quản trị khác không che cảnh báo khỏi chủ.
+      if (q.body.hidden && task.group === 'safety' && !q.user.isOwner) fail(403, 'Chỉ chủ phòng khám được ẩn việc thuộc nhóm An toàn dữ liệu');
       let cur = [];
       try { cur = JSON.parse(q.db.get("SELECT value FROM settings WHERE key = 'setup.hidden'")?.value || '[]').filter((k) => typeof k === 'string'); } catch { cur = []; }
       const next = q.body.hidden ? [...new Set([...cur, key])] : cur.filter((k) => k !== key);

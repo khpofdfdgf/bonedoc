@@ -3,9 +3,12 @@
 //   GET /api/platform/public/guide/page?group=&slug=       -> { title, description, html, toc, roles, updated, prev, next, ... }
 //   GET /api/platform/public/guide/search?q=               -> tối đa 20 kết quả, tìm không dấu, có đoạn trích
 //   GET /api/platform/public/guide/go?menu=|app=|screen=   -> chuyển tới bài phù hợp nhất (nút "?"), không có thì /huong-dan
+//   GET /api/platform/guide/index                          -> (chỉ sysadmin) nhóm NỘI BỘ van-hanh, quan-tri-he-thong; công khai không có các nhóm này
+//   GET /api/platform/guide/page?group=&slug=              -> (chỉ sysadmin) một bài nội bộ; đọc trong /platform#guide/<nhóm>/<bài>
 // Bài nguồn: docs/guide/<nhóm>/<bài>.md (đổi thư mục bằng biến môi trường GUIDE_DIR, dùng cho test). Không có bảng dữ liệu.
 const path = require('node:path');
 const { rateLimiter } = require('../../core/app');
+const { ipBucket } = require('../../core/ipbucket');
 const { crumbsLd, ssrPage, esc } = require('../../core/site-html');
 const { create } = require('./guide/lib');
 
@@ -23,7 +26,7 @@ function routes(pr, pctx) {
   const store = create({ dir, log });
   const rl = rateLimiter({ windowMs: 60e3 });
   const limit = (q) => {
-    const k = 'guide:' + (q.ip || '?');
+    const k = 'guide:' + (ipBucket(q.ip) || '?');   // IPv6 gộp /64 (rà soát Đợt 9, A-3)
     if (rl.count(k) >= MAX_PER_MIN) fail(429, 'Bạn thao tác quá nhiều lần. Vui lòng đợi một phút.');
     rl.note(k);
   };
@@ -41,6 +44,10 @@ function routes(pr, pctx) {
     const text = str(q.query.q).slice(0, 100);
     return { q: text, results: store.search(text) };
   });
+
+  // Bài NỘI BỘ (nhóm van-hanh, quan-tri-he-thong; rà soát Đợt 9, A-4): chỉ admin hệ thống, đọc trong /platform. Không có ở API công khai.
+  pr.get('/api/platform/guide/index', 'sysadmin', () => store.index('int'));
+  pr.get('/api/platform/guide/page', 'sysadmin', (q) => store.page(str(q.query.group), str(q.query.slug), 'int') || fail(404, 'Không có bài hướng dẫn nội bộ này'));
 
   // Nút "?" mở tab mới tới đây. Địa chỉ đích luôn là /huong-dan/... do chính máy chủ dựng (không nhận địa chỉ từ yêu cầu).
   pr.get('/api/platform/public/guide/go', pr.PUBLIC, (q) => {
@@ -61,12 +68,12 @@ function routes(pr, pctx) {
     meta: ({ page, sub, origin }) => {
       const ld = (items) => crumbsLd(origin, items);
       if (!page) {
-        const groups = store.groups();
+        const groups = store.pubGroups();
         const html = groups.map((g) => `<h2><a href="/huong-dan/${esc(g.slug)}">${esc(g.label)}</a></h2>${list(g.pages)}`).join('');
         return { title: HOME_TITLE, description: HOME_DESC, jsonld: ld(crumbs().slice(0, 2)),
           body: ssrPage({ brand: BRAND, home: '/phan-mem', nav: NAV, crumbs: crumbs().slice(0, 1), h1: 'Hướng dẫn sử dụng', lead: HOME_DESC, html, foot: NAV }) };
       }
-      const g = store.groups().find((x) => x.slug === page);
+      const g = store.pubGroups().find((x) => x.slug === page);
       if (!g) return null;   // gồm cả nhóm tên "img": không phải nhóm
       if (!sub) {
         return { title: `${g.label} - Hướng dẫn sử dụng ${BRAND}`, description: `Các bài hướng dẫn nhóm "${g.label}" của phần mềm ${BRAND}.`,
@@ -87,7 +94,7 @@ function routes(pr, pctx) {
           html: toc + `<div class="sx-md">${r.html}</div>`, foot: NAV }) };
     },
     urls: () => {
-      const gs = store.groups(), out = [{ loc: '/huong-dan', lastmod: gs.length ? iso(store.newest(store.pages())) : undefined }];
+      const gs = store.pubGroups(), out = [{ loc: '/huong-dan', lastmod: gs.length ? iso(store.newest(store.pubPages())) : undefined }];
       for (const g of gs) {
         out.push({ loc: '/huong-dan/' + g.slug, lastmod: iso(store.newest(g.pages)) });
         for (const p of g.pages) out.push({ loc: store.urlOf(p), lastmod: iso(p.mtime) });

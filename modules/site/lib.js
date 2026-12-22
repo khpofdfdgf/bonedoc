@@ -9,6 +9,7 @@ const DEFAULTS = {
   max_news_items: 20,
   ad_cert_required: true,         // khối tin / ưu đãi chỉ xuất bản khi có số + ngày giấy xác nhận nội dung quảng cáo
   versions_kept: 20,              // số bản xuất bản giữ lại để xem lại
+  banned_phrases_block: false,    // false = cụm từ cấm chỉ cảnh báo; true = chặn xuất bản (409). Khóa legal.site.banned_phrases_block, chờ luật sư (rà soát Đợt 9, A-7)
   banned_phrases: ['tốt nhất', 'số 1', 'số một', 'hàng đầu', 'duy nhất', 'cam kết khỏi', 'khỏi bệnh 100%', 'không tái phát', 'hiệu quả tuyệt đối', 'đảm bảo khỏi'],
 };
 const limitsOf = (legal) => {
@@ -19,6 +20,7 @@ const limitsOf = (legal) => {
     max_media: num('max_media'), max_gallery: num('max_gallery'), max_people: num('max_people'), max_news_items: num('max_news_items'),
     versions_kept: num('versions_kept'),
     ad_cert_required: s.ad_cert_required === undefined ? DEFAULTS.ad_cert_required : !!s.ad_cert_required,
+    banned_phrases_block: s.banned_phrases_block === true,   // chỉ đúng boolean true mới chặn
     banned_phrases: Array.isArray(s.banned_phrases) && s.banned_phrases.length ? s.banned_phrases.map(String) : DEFAULTS.banned_phrases,
   };
 };
@@ -127,7 +129,7 @@ function sanitize(raw, lim, mediaOk) {
     if (c.people.length >= lim.max_people) bad('people', `Tối đa ${lim.max_people} người hành nghề`);
     const slug = slugOnce(slugP, slugOf(p.slug), 'people', 'hai người hành nghề');
     c.people.push({ user_id: id, show: p.show !== false, title: text(p.title, 60), specialty: text(p.specialty, 80), bio: text(p.bio, 500, true),
-      photo: media(p.photo, 'people'), photo_consent: p.photo_consent === true,
+      photo: media(p.photo, 'people'), photo_consent: p.photo_consent === true, ...consentOf(p),
       slug, old: oldOf(p.old, slug), meta_title: text(p.meta_title, 70), meta_desc: text(p.meta_desc, 160) });
   }
 
@@ -151,6 +153,12 @@ function sanitize(raw, lim, mediaOk) {
   return c;
 }
 
+// Dấu vết đồng ý đăng ảnh người hành nghề (rà soát Đợt 9, A-6): ai bật, lúc nào, số / ghi chú văn bản đồng ý. Chỉ giữ khi đang đồng ý.
+// by / at do MÁY CHỦ ghi (routes.js PUT /api/site/draft ghi đè giá trị khách gửi); ở đây chỉ làm sạch để đọc lại bản đã lưu.
+const consentOf = (p) => (p?.photo_consent === true
+  ? { photo_consent_ref: text(p.photo_consent_ref, 120), photo_consent_by: text(p.photo_consent_by, 120), photo_consent_at: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(String(p.photo_consent_at)) ? String(p.photo_consent_at) : '' }
+  : { photo_consent_ref: '', photo_consent_by: '', photo_consent_at: '' });
+
 // Điều kiện xuất bản. -> { errors: [chuỗi] chặn xuất bản, warnings: [chuỗi] chỉ nhắc }
 function review(c, lim, extra = {}) {
   const errors = [], warnings = [];
@@ -169,10 +177,15 @@ function review(c, lim, extra = {}) {
   for (const k of SEO_PAGES) scan.push(['Mô tả cho máy tìm kiếm', c.seo[k].title + ' ' + c.seo[k].description]);
   if (intros.length) warnings.push('Phần giới thiệu từng dịch vụ có thể được xem là quảng cáo dịch vụ khám chữa bệnh. Chỉ nêu thông tin trung thực, kiểm tra quy định về xác nhận nội dung quảng cáo trước khi xuất bản.');
   for (const p of c.people) scan.push(['Giới thiệu người hành nghề', p.bio + ' ' + p.title]);
-  const seen = new Set();
+  const seen = new Set(); let nBanned = 0;
   for (const [where, t] of scan) {
     const low = t.toLowerCase();
-    for (const w of lim.banned_phrases) if (low.includes(w.toLowerCase()) && !seen.has(where + w)) { seen.add(where + w); warnings.push(`${where}: có cụm "${w}". Nên bỏ, vì dễ bị coi là quảng cáo không đúng quy định.`); }
+    for (const w of lim.banned_phrases) if (low.includes(w.toLowerCase()) && !seen.has(where + w)) {
+      seen.add(where + w); nBanned++;
+      // legal.site.banned_phrases_block = true: chặn xuất bản; mặc định chỉ cảnh báo (rà soát Đợt 9, A-7).
+      if (lim.banned_phrases_block) errors.push(`${where}: có cụm cấm "${w}". Hãy bỏ cụm này rồi xuất bản lại (quy định quảng cáo khám chữa bệnh).`);
+      else warnings.push(`${where}: có cụm "${w}". Nên bỏ, vì dễ bị coi là quảng cáo không đúng quy định.`);
+    }
   }
   for (const p of c.people.filter((x) => x.show)) {
     const u = extra.users?.get(p.user_id);
@@ -181,7 +194,7 @@ function review(c, lim, extra = {}) {
     if (p.photo && !p.photo_consent) warnings.push(`${u?.full_name || 'Người hành nghề ' + p.user_id}: có ảnh nhưng chưa ghi nhận đồng ý, ảnh sẽ không hiện`);
   }
   if (c.news.enabled && !c.news.items.length) warnings.push('Khối tin / ưu đãi đang bật nhưng chưa có tin nào');
-  return { errors, warnings };
+  return { errors, warnings, banned_block: !!lim.banned_phrases_block && nBanned > 0 };
 }
 
 // ---- Ảnh: kiểm chữ ký đầu tệp (magic bytes), không tin loại do người dùng khai
@@ -245,5 +258,5 @@ function carryOld(prev, next) {
   return next;
 }
 
-module.exports = { SEO_PAGES, assignSlugs, carryOld, DEFAULTS, limitsOf, MEDIA_KINDS, CATEGORY_VI, TITLE_BY_ROLE, DAY_VI, emptyContent, sanitize, review, sniff, decodeDataUrl,
+module.exports = { consentOf, SEO_PAGES, assignSlugs, carryOld, DEFAULTS, limitsOf, MEDIA_KINDS, CATEGORY_VI, TITLE_BY_ROLE, DAY_VI, emptyContent, sanitize, review, sniff, decodeDataUrl,
   hoursOut, hoursLd, scheduleLines, isDate, todayLocal, nowLocal, text, intId };

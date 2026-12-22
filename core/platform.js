@@ -384,7 +384,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const call = (code, fn) => withTenantDb(code, (db, e) => fn(e.app.ctx.services, db, e));
   const tenants = { open, refresh, rowOf, infoOf, usageOf, withTenantDb, call, createTenant, createOwner, list: () => pdb.all('SELECT * FROM tenants ORDER BY id') };
   // Trang web công khai /pk/<MÃ>, /phan-mem, /tai-app, robots.txt, sitemap.xml (core/site-html.js). Mô-đun nền tảng thêm nội dung SEO qua pctx.site.register.
-  const site = createSite({ dirs: staticDirs, tenants, SEC, log });
+  const site = createSite({ dirs: staticDirs, tenants, SEC, log, ipOf: clientIp });
   const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD, site: { register: site.register } };
   if (fs.existsSync(platformModulesDir)) for (const f of fs.readdirSync(platformModulesDir).filter(f => f.endsWith('.js')).sort()) {
     const m = require(path.join(platformModulesDir, f));

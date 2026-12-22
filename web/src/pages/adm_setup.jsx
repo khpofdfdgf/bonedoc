@@ -10,7 +10,7 @@ import { SettingsSearch } from './admin/SettingsSearch.jsx';
 
 const STATUS = { done: ['ok', 'Xong'], todo: ['warn', 'Chưa làm'], vendor: [undefined, 'Cần nhà cung cấp'] };
 
-function TaskRow({ t, labelOf, onToggle, busy }) {
+function TaskRow({ t, labelOf, onToggle, busy, canHide }) {   // việc nhóm An toàn: chỉ chủ phòng khám được ẩn (máy chủ chặn thật)
   const [tone, label] = STATUS[t.status] || [undefined, t.status];
   return (
     <div className="card" data-task={t.key} data-status={t.status} data-hidden={t.hidden ? '1' : undefined} style={{ margin: '6px 0', opacity: t.hidden ? 0.7 : 1 }}>
@@ -25,14 +25,15 @@ function TaskRow({ t, labelOf, onToggle, busy }) {
         {t.menu
           ? <Button icon="external" variant={t.status === 'todo' ? 'pri' : 'ghost'} data-open={t.menu} onClick={() => go(t.menu, t.tab ? { tab: t.tab } : undefined)}>Mở {labelOf(t.menu)}</Button>
           : <span className="muted">Do quản trị hệ thống cài đặt</span>}
-        <Button variant="ghost" icon={t.hidden ? 'eye' : 'eye-off'} busy={busy === t.key} data-hide={t.key} onClick={() => onToggle(t)}>{t.hidden ? 'Hiện lại' : 'Ẩn việc này'}</Button>
+        {(t.hidden || canHide || t.group !== 'safety') && <Button variant="ghost" icon={t.hidden ? 'eye' : 'eye-off'} busy={busy === t.key} data-hide={t.key} onClick={() => onToggle(t)}>{t.hidden ? 'Hiện lại' : 'Ẩn việc này'}</Button>}
       </div>
     </div>
   );
 }
 
 export default function AdmSetup() {
-  const { menu } = useSession();
+  const { menu, user } = useSession();
+  const canHide = !!(user?.owner || user?.kind === 'owner');
   const labelOf = (m) => menu.find((x) => x.key === m)?.label || 'trang';
   const st = useApi('/api/setup/tasks');
   const [showHidden, setShowHidden] = useState(false);
@@ -60,14 +61,14 @@ export default function AdmSetup() {
                 if (!rows.length) return null;
                 return (
                   <Card key={g.key} title={g.label} data-group={g.key}>
-                    {rows.map((t) => <TaskRow key={t.key} t={t} labelOf={labelOf} onToggle={toggle} busy={busy} />)}
+                    {rows.map((t) => <TaskRow key={t.key} t={t} labelOf={labelOf} onToggle={toggle} busy={busy} canHide={canHide} />)}
                   </Card>
                 );
               })}
               {!shown.length && <Card><p>Không còn việc nào hiển thị.</p></Card>}
               {hidden.length > 0 && (
                 <Card title={`Việc đã ẩn (${hidden.length})`} actions={<Button variant="ghost" data-toggle="hidden" onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'Thu gọn' : 'Xem'}</Button>}>
-                  {showHidden ? hidden.map((t) => <TaskRow key={t.key} t={t} labelOf={labelOf} onToggle={toggle} busy={busy} />) : <p className="muted">Việc ẩn không tính vào số "còn phải làm".</p>}
+                  {showHidden ? hidden.map((t) => <TaskRow key={t.key} t={t} labelOf={labelOf} onToggle={toggle} busy={busy} canHide={canHide} />) : <p className="muted">Việc ẩn không tính vào số "còn phải làm".</p>}
                 </Card>
               )}
             </>

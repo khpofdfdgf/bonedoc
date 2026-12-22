@@ -1062,10 +1062,11 @@ test('NS-20: phiếu lương: chỉ gửi khi đã chốt; dòng chi tiết kh�
   const sid = (await u.get('/api/hr/payslips/mine')).data[0].id, L1 = (await u.get(`/api/hr/payslips/${sid}/lines`)).data;
   assert.equal(L1.balanced, true); assert.equal(L1.income_total - L1.deduction_total, L1.net);
   assert.equal((await other.get(`/api/hr/payslips/${sid}/lines`)).status, 403);
-  const f = (await u.get(`/api/hr/payslips/${sid}/protected`)).data; assert.match(f, /AES-GCM/);
+  assert.equal((await u.get(`/api/hr/payslips/${sid}/protected`)).status, 400, 'B-8: GET không còn mật khẩu mặc định'); assert.equal((await u.get(`/api/hr/payslips/${sid}/protected?password=Mat-khau-9`)).status, 400, 'B-8: mật khẩu không trên URL'); assert.equal((await u.post(`/api/hr/payslips/${sid}/protected`, { password: '456789' })).status, 400, 'B-8: mật khẩu yếu');
+  const f = (await u.post(`/api/hr/payslips/${sid}/protected`, { password: 'Mat-khau-9' })).data; assert.match(f, /AES-GCM/);
   const [salt, iv, enc] = [...f.matchAll(/u\('([A-Za-z0-9+/=]+)'\)/g)].map(x => Buffer.from(x[1], 'base64'));
   const dec = (pw) => { const d = createDecipheriv('aes-256-gcm', pbkdf2Sync(pw, salt, 200000, 32, 'sha256'), iv); d.setAuthTag(enc.subarray(enc.length - 16)); return Buffer.concat([d.update(enc.subarray(0, enc.length - 16)), d.final()]).toString('utf8'); };
-  assert.match(dec('456789'), /THỰC LĨNH/);   // mật khẩu mặc định: 6 số cuối CCCD
+  assert.match(dec('Mat-khau-9'), /THỰC LĨNH/); assert.throws(() => dec('456789'), /./, '6 số cuối CCCD không còn là mật khẩu');
   assert.throws(() => dec('sai-mat-khau'));
   assert.equal((await other.post(`/api/hr/payslips/${sid}/complaints`, { content: 'Phiếu không phải của tôi nhưng thử khiếu nại' })).status, 403);
   assert.equal((await u.post(`/api/hr/payslips/${sid}/complaints`, { content: 'ngắn' })).status, 400);

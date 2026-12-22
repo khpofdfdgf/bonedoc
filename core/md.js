@@ -166,7 +166,10 @@ function inline(src, ctx, depth) {
 const LIST_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_SEP = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([\w-]{0,30})\s*$/;
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+// Một nhóm bắt cả phần còn lại của dòng (tuyến tính). Dấu # đóng (sau dấu cách) cắt ở headingText, không cắt trong biểu thức:
+// mẫu cũ (.*?)\s*#*\s*$ chạy thời gian lập phương với dòng có nhiều dấu cách ở cuối (rà soát Đợt 9, A-1).
+const HEADING = /^\s{0,3}(#{1,6})\s+([^\n]*)$/;
+const headingText = (s) => s.trimEnd().replace(/(^|\s)#+$/, '$1').trimEnd();
 const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}>/;
 const indentOf = (l) => l.length - l.trimStart().length;
@@ -264,7 +267,7 @@ function blocks(lines, ctx, depth) {
     }
     if ((m = HEADING.exec(line))) {
       flush();
-      const lv = Math.min(Math.max(m[1].length, 2), 4), r = inline(m[2], ctx, 0);
+      const lv = Math.min(Math.max(m[1].length, 2), 4), r = inline(headingText(m[2]), ctx, 0);
       const baseId = ctx.idPrefix + (slugify(r.text, 60) || 'muc');
       let id = baseId, k = 2;
       while (ctx.st.ids.has(id)) id = `${baseId}-${k++}`;

@@ -2,6 +2,7 @@
 // Tính năng gói 'partner_sales'. Cổng đối tác (vai trò 'partner', partner_type 'buyer') luôn lọc theo q.user.partner_id.
 const crypto = require('node:crypto');
 const U = require('./util');
+const reportPdf = require('../_lib/report-pdf');
 const { move, batchState } = require('./stock');
 const PHONE = /^\+?\d[\d\s.\-]{7,14}$/;
 const { today, nowIso, r3, isCtrl, nextCode, branchOf, inScope, checkQty, addDays, daysBetween } = U;
@@ -474,10 +475,19 @@ function routes(r, ctx) {
     return { partner: { id: p.id, name: p.name, credit_limit: p.credit_limit || 0, payment_days: p.payment_days || 30 }, outstanding: l.outstanding, overdue: l.overdue, open_orders: l.open_orders,
       aging: aging(l.orders), orders: l.orders, payments: db.all('SELECT * FROM ph_b2b_payments WHERE partner_id = ? ORDER BY id DESC LIMIT 200', p.id) };
   }, F);
-  r.get('/api/ph/b2b/aging', ['accountant', 'manager'], () => {
+  r.get('/api/ph/b2b/aging', ['accountant', 'manager'], (q) => {
     const rows = db.all("SELECT * FROM ph_partners WHERE types LIKE '%buyer%' ORDER BY name").map(p => { const l = ledger(p.id); return { partner_id: p.id, name: p.name, credit_limit: p.credit_limit || 0,
       outstanding: l.outstanding, overdue: l.overdue, aging: aging(l.orders) }; });
-    return { partners: rows, total: { outstanding: rows.reduce((s, x) => s + x.outstanding, 0), overdue: rows.reduce((s, x) => s + x.overdue, 0) } };
+    const total = { outstanding: rows.reduce((s, x) => s + x.outstanding, 0), overdue: rows.reduce((s, x) => s + x.overdue, 0) };
+    if (q.query.format === 'pdf') {   // PDF công nợ đối tác theo tuổi nợ (cùng quyền với JSON)
+      const m = (key, label) => ({ key, label, type: 'money', width: 2 }), flat = rows.map(x => ({ ...x, ...x.aging }));
+      const sum = (k) => flat.reduce((s, x) => s + (x[k] || 0), 0);
+      return reportPdf.respond(q, db, ctx, { title: 'Công nợ đối tác mua thuốc theo tuổi nợ', filters: [['Tính đến ngày', today()]],
+        sections: [{ columns: [{ key: 'name', label: 'Đối tác', width: 4 }, m('credit_limit', 'Hạn mức'), m('outstanding', 'Còn nợ'), m('overdue', 'Quá hạn'), m('current', 'Chưa đến hạn'), m('d1_30', 'Quá 1-30 ngày'), m('d31_60', 'Quá 31-60 ngày'), m('d61_plus', 'Quá trên 60 ngày')],
+          rows: flat, total: { name: 'Tổng', outstanding: total.outstanding, overdue: total.overdue, current: sum('current'), d1_30: sum('d1_30'), d31_60: sum('d31_60'), d61_plus: sum('d61_plus') } }] },
+      `cong-no-doi-tac-${today()}.pdf`, ['export', 'ph_b2b_aging', today(), { format: 'pdf', rows: rows.length }]);
+    }
+    return { partners: rows, total };
   }, F);
   r.get('/api/ph/b2b/pending-invoices', ['accountant', 'manager', 'pharmacist'], (q) => {
     const sc = q.scope.sql('branch_id', 'pharmacy');
@@ -491,7 +501,14 @@ function routes(r, ctx) {
     const sc = q.scope.sql('o.branch_id', 'reports');
     const rows = db.all(`SELECT o.partner_id, p.name, COUNT(*) AS orders, SUM(o.total) AS revenue, SUM(o.discount) AS discount FROM ph_b2b_orders o JOIN ph_partners p ON p.id = o.partner_id
       WHERE o.status = 'packed' AND substr(o.packed_at,1,10) >= ? AND substr(o.packed_at,1,10) <= ? AND ${sc.sql} GROUP BY o.partner_id ORDER BY revenue DESC`, from, to, ...sc.params);
-    return { rows, total: rows.reduce((s, x) => s + x.revenue, 0) };
+    const total = rows.reduce((s, x) => s + x.revenue, 0);
+    if (q.query.format === 'pdf') {
+      return reportPdf.respond(q, db, ctx, { title: 'Doanh thu bán buôn theo đối tác', filters: [['Từ ngày', from], ['Đến ngày', to]],
+        sections: [{ columns: [{ key: 'name', label: 'Đối tác', width: 4 }, { key: 'orders', label: 'Số đơn', type: 'num', width: 1.5 }, { key: 'revenue', label: 'Doanh thu', type: 'money', width: 2.5 }, { key: 'discount', label: 'Chiết khấu', type: 'money', width: 2.5 }],
+          rows, total: { name: 'Tổng', orders: rows.reduce((s, x) => s + x.orders, 0), revenue: total, discount: rows.reduce((s, x) => s + (x.discount || 0), 0) } }] },
+      `doanh-thu-ban-buon-${from}-${to}.pdf`, ['export', 'ph_report_b2b', `${from}..${to}`, { format: 'pdf', rows: rows.length }]);
+    }
+    return { rows, total };
   }, F);
 
   // Dịch vụ cho module khác: đơn đối tác chưa/đã đóng gói theo id giao hàng

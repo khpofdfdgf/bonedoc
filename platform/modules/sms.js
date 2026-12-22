@@ -17,6 +17,7 @@
 const crypto = require('node:crypto');
 const L = require('./sms/lib');
 const { rateLimiter, PROD } = require('../../core/app');
+const { ipBucket } = require('../../core/ipbucket');
 const C = require('../../core/crypto');
 
 const OTP_TTL = 300, OTP_RESEND = 60, OTP_MAX_TRIES = 5;
@@ -58,7 +59,7 @@ function routes(pr, pctx) {
   const publicOrigin = () => { const u = String(process.env.PUBLIC_URL || '').replace(/\/+$/, ''); return /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(u) ? u : null; };
   const callbackUrl = (provider) => { const o = publicOrigin(); return o && provider !== 'mock' ? `${o}/api/platform/public/sms/dlr/${provider}/${dlrToken(provider)}` : null; };
 
-  function limits(cfg, { ph, tenant, kind }) {
+  function limits(cfg, { ph, tenant, kind, ref = '' }) {
     if (count('phone_hash = ? AND created_at >= ?', ph, ago(600e3)) >= cfg.phone_10min_max) fail(429, 'Đã gửi quá nhiều tin tới số này. Thử lại sau 10 phút.');
     if (count('phone_hash = ? AND created_at >= ?', ph, ago(864e5)) >= cfg.phone_day_max) fail(429, 'Số này đã nhận quá nhiều tin trong ngày. Thử lại vào ngày mai.');
     if (kind === 'ads' && count("phone_hash = ? AND kind = 'ads' AND created_at >= ?", ph, vnDayStart()) >= cfg.ads_phone_day_max)
@@ -68,10 +69,15 @@ function routes(pr, pctx) {
     if (kind === 'otp') {
       const n = count("kind = 'otp' AND created_at >= ?", ago(864e5));
       if (n >= cfg.otp_daily_max) fail(429, 'Hệ thống đã gửi hết số mã xác thực cho phép trong ngày. Thử lại sau.');
+      // Mã đăng ký dùng thử (form công khai, dễ bị bơm) có trần riêng nhỏ hơn: bơm mã dùng thử không làm hết mã đăng nhập của người bệnh (rà soát Đợt 9, A-3).
+      if (ref === 'otp:trial' && count("kind = 'otp' AND ref = 'otp:trial' AND created_at >= ?", ago(864e5)) >= trialOtpMax(cfg))
+        fail(429, 'Hôm nay đã gửi quá nhiều mã đăng ký dùng thử. Vui lòng thử lại vào ngày mai hoặc liên hệ trực tiếp với chúng tôi.');
       if (n + 1 >= Math.ceil(cfg.otp_daily_max * 0.8) && Date.now() - warnedAt > 3600e3) { warnedAt = Date.now(); log(`[sms] CẢNH BÁO: đã dùng ${n + 1}/${cfg.otp_daily_max} mã OTP trong 24 giờ (có thể đang bị bơm tin)`); }
     } else if (count("kind <> 'otp' AND created_at >= ?", ago(864e5)) >= cfg.daily_max) fail(429, 'Hệ thống đã gửi hết số tin cho phép trong ngày. Liên hệ quản trị hệ thống.');
   }
   let warnedAt = 0;
+  // Trần mã dùng thử mỗi 24 giờ: SMS_TRIAL_OTP_DAILY_MAX, mặc định 1/5 trần mã chung (tối thiểu 20).
+  const trialOtpMax = (cfg) => { const v = Number(process.env.SMS_TRIAL_OTP_DAILY_MAX); return Number.isInteger(v) && v > 0 ? v : Math.max(20, Math.floor(cfg.otp_daily_max / 5)); };
 
   const outbox = [];   // tin mô phỏng gần nhất (bộ nhớ, chỉ khi không chạy thật)
   let chain = Promise.resolve(), inflight = 0;
@@ -152,7 +158,7 @@ function routes(pr, pctx) {
     if (seg.length > L.MAX_CHARS) fail(400, `Tin quá dài (tối đa ${L.MAX_CHARS} ký tự không dấu)`);
     const tenant = opts.tenant ? String(opts.tenant).toUpperCase().slice(0, 12) : null;
     const ph = PC.phoneHash(phone);
-    limits(cfg, { ph, tenant, kind });
+    limits(cfg, { ph, tenant, kind, ref: opts.ref ? String(opts.ref) : '' });
     const provider = cfg.live ? cfg.provider : 'mock', t = iso();
     const id = pdb.run(`INSERT INTO sms_log(created_at, tenant_code, kind, template, ref, phone_hash, phone_mask, segments, unicode, provider, status, payload_enc)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, t, tenant, kind, m.template || null, opts.ref ? String(opts.ref).slice(0, 60) : null, ph, L.maskPhone(phone),
@@ -179,6 +185,7 @@ function routes(pr, pctx) {
     const last = pdb.get('SELECT created_at FROM sms_otp WHERE phone_hash = ? AND purpose = ? ORDER BY id DESC LIMIT 1', ph, purpose);
     const wait = last ? OTP_RESEND - Math.floor((Date.now() - Date.parse(last.created_at)) / 1000) : 0;
     if (wait > 0) fail(429, `Vui lòng chờ ${wait} giây rồi gửi lại mã`, { resend_in: wait });
+    ip = ipBucket(ip) || (ip ? String(ip).slice(0, 64) : null);   // IPv6 gộp /64: đổi địa chỉ trong dải không vượt được giới hạn
     if (ip) {
       if (ipRl.count('otp:' + ip) >= 20 || ipDayRl.count('otp:' + ip) >= 50) fail(429, 'Thao tác quá nhiều lần. Thử lại sau.');
       ipRl.note('otp:' + ip); ipDayRl.note('otp:' + ip);
@@ -250,7 +257,7 @@ function routes(pr, pctx) {
   // ---------- Trạng thái tin từ nhà cung cấp (DLR) ----------
   const dlrRl = rateLimiter({ windowMs: 60e3 });
   function onDlr(q, input) {
-    const k = 'dlr:' + (q.ip || '?');
+    const k = 'dlr:' + (ipBucket(q.ip) || '?');
     if (dlrRl.count(k) >= 600) fail(429, 'Quá nhiều yêu cầu');
     dlrRl.note(k);
     const provider = String(q.params.provider || '');

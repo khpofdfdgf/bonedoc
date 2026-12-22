@@ -112,7 +112,7 @@ test('xuất bản và gỡ: cần mô tả + nội dung; bài hiện ở API, t
     const media = await t.pub.get(img.url);
     assert.equal(media.status, 200);
     assert.equal(media.headers.get('content-type'), 'image/jpeg');
-    assert.equal(media.headers.get('cache-control'), 'public, max-age=86400', 'ảnh bài đã xuất bản được lưu đệm (lõi đọc obj.cache)');
+    assert.equal(media.headers.get('cache-control'), 'public, max-age=300', 'ảnh bài đã xuất bản được lưu đệm ngắn (lõi đọc obj.cache)');
     assert.equal(media.headers.get('x-content-type-options'), 'nosniff');
     assert.ok(Buffer.compare(media.data, JPEG) === 0);
     // trang HTML: BlogPosting, article, canonical, ảnh bìa, breadcrumb, h1 + body dựng sẵn

@@ -1,7 +1,7 @@
 // Bảng điều khiển tài chính (TC-28): số liệu trong ngày theo khu vực/chi nhánh, tự làm mới mỗi 30 giây (tối đa 1 phút).
 import { useEffect, useState } from 'react';
 import { useApi, useInterval } from '../lib/hooks.js';
-import { money, qs } from '../lib/format.js';
+import { date, money, qs } from '../lib/format.js';
 import { Button, Card, Empty, ErrorBox, Icon, Loading, Select, Stat, Stats, Table } from '../ui/index.js';
 import { METHODS } from './billing/common.js';
 
@@ -24,7 +24,7 @@ export default function FinDashboard() {
         <Select aria-label="Chi nhánh" value={branch} placeholder="Tất cả chi nhánh" options={branches.map((b) => [b.id, b.name])}
           onChange={(e) => setBranch(e.target.value)} />
         <Button variant="ghost" icon="refresh" onClick={st.reload}>Làm mới</Button>
-        {d && <span className="muted">Cập nhật {d.generated_at.replace('T', ' ')}</span>}
+        {d && <span className="muted">Cập nhật {date(d.generated_at)}</span>}
       </div>
       {st.error && <ErrorBox error={st.error} retry={st.reload} />}
       {!d && !st.error && <Loading />}
@@ -51,7 +51,7 @@ export default function FinDashboard() {
               <Table rows={d.open_shifts} rowKey={(s, i) => s.id ?? i} empty={<Empty text="Không có ca đang mở" icon="timer" />} columns={[
                 { key: 'counter', label: 'Quầy' },
                 { key: 'cashier_name', label: 'Thu ngân' },
-                { key: 'opened_at', label: 'Mở lúc', render: (s) => s.opened_at.replace('T', ' ') },
+                { key: 'opened_at', label: 'Mở lúc', render: (s) => date(s.opened_at) },
                 { key: 'cash_balance', label: 'Tiền mặt', num: true, render: (s) => money(s.cash_balance) },
               ]} />
             </Card>

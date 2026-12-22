@@ -112,6 +112,20 @@ test('md: chuỗi ngẫu nhiên luôn an toàn; chuỗi xấu dài không làm c
   }
 });
 
+test('md: tiêu đề nhiều dấu cách ở cuối không làm treo (A-1), dấu # đóng vẫn cắt đúng', () => {
+  for (const src of ['# a' + ' '.repeat(190000) + 'x', '## b' + ' '.repeat(190000), '# ' + '# '.repeat(90000) + 'x']) {
+    const t0 = Date.now();
+    md.render(src);
+    assert.ok(Date.now() - t0 < 300, `chậm: ${Date.now() - t0} ms`);
+  }
+  const h = (s) => md.render(s).html.replace(/ id="[^"]*"/, '');
+  assert.equal(h('## Tiêu đề ##'), '<h2>Tiêu đề</h2>');
+  assert.equal(h('# a #b'), '<h2>a #b</h2>');
+  assert.equal(h('# a #'), '<h2>a</h2>');
+  assert.equal(h('### C#'), '<h3>C#</h3>');
+  assert.equal(h('#    x   '), '<h2>x</h2>');
+});
+
 test('md: slugify, excerpt', () => {
   assert.equal(md.slugify('Đặt lịch khám – nhanh!'), 'dat-lich-kham-nhanh');
   assert.equal(md.slugify('  Điều trị   răng hàm mặt  '), 'dieu-tri-rang-ham-mat');

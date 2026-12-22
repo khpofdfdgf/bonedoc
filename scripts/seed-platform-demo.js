@@ -157,7 +157,7 @@ if (doc && p.pdb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name 
 p.close();
 
 // Đợt 9: bác sĩ đọc phim đối tác mẫu (bsdoc_cdha) cần phạm vi hành nghề mới ký được. Cùng việc với scripts/seed-ct-demo.js.
-require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'seed-ct-demo.js')], { stdio: 'inherit', env: process.env });
+require('node:child_process').execFileSync(process.execPath, ['--no-warnings', path.join(__dirname, 'seed-ct-demo.js')], { stdio: 'inherit', env: process.env });
 
 console.log('\nTài khoản mẫu (mật khẩu chung: ' + PW + '):');
 for (const [c, u, r] of out) console.log(`  ${c.padEnd(8)} ${u.padEnd(60)} ${r}`);

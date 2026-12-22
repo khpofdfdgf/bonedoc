@@ -60,7 +60,7 @@ function SearchTab() {
 function BreakGlass({ pid, onGranted, onBack }) {
   const [go, busy] = useAction(
     (reason) => api(`${A}/break-glass`, 'POST', { patient_id: Number(pid), reason }),
-    { ok: (r) => 'Đã cấp quyền đến ' + String(r.expires_at).replace('T', ' ').slice(0, 16) + ' (UTC)', after: onGranted },
+    { ok: (r) => 'Đã cấp quyền đến ' + date(r.expires_at), after: onGranted },
   );
   return (
     <>

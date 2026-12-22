@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const nodeCrypto = require('node:crypto');
 
 const A4 = { w: 595.28, h: 841.89 };
 const FONT_DIR = path.join(__dirname, '..', 'assets', 'fonts', 'be-vietnam-pro');
@@ -186,6 +187,7 @@ function jpegInfo(buf) {
     if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
     const len = buf.readUInt16BE(p + 2);
     if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) {
+      if (p + 10 > buf.length) throw new Error('Ảnh JPEG hỏng (bị cắt cụt trong phần mô tả kích thước)');
       const bits = buf[p + 4], h = buf.readUInt16BE(p + 5), w = buf.readUInt16BE(p + 7), comps = buf[p + 9];
       if (!w || !h || bits !== 8 || (comps !== 1 && comps !== 3)) throw new Error('Chỉ nhận ảnh JPEG 8 bit xám hoặc màu RGB');
       return { w, h, comps };
@@ -195,8 +197,55 @@ function jpegInfo(buf) {
   throw new Error('Ảnh JPEG hỏng');
 }
 
+// ---------- Mật khẩu PDF: Standard security handler, AES-256, /V 5 /R 6 (ISO 32000-2), chỉ dùng node:crypto ----------
+const sha = (alg, ...parts) => nodeCrypto.createHash(alg).update(Buffer.concat(parts)).digest();
+const ZERO_IV = Buffer.alloc(16);
+// Mật khẩu -> byte UTF-8, tối đa 127 byte (chuẩn hóa NFKC thay cho SASLprep đầy đủ; mật khẩu chữ số / chữ Latin cho cùng kết quả).
+function passwordBytes(pw, what) {
+  if (typeof pw !== 'string' || !pw.length) throw new Error(`Mật khẩu ${what} không được để trống`);
+  const b = Buffer.from(pw.normalize('NFKC'), 'utf8');
+  if (b.length > 127) throw new Error(`Mật khẩu ${what} tối đa 127 byte`);
+  return b;
+}
+const aesNoPad = (alg, key, iv, data, encrypt) => {
+  const c = (encrypt ? nodeCrypto.createCipheriv : nodeCrypto.createDecipheriv)(alg, key, iv); c.setAutoPadding(false);
+  return Buffer.concat([c.update(data), c.final()]);
+};
+// Thuật toán 2.B (ISO 32000-2): băm tăng cường cho R6. udata rỗng với mật khẩu người dùng, là 48 byte U với mật khẩu chủ.
+function hashR6(pw, salt, udata) {
+  let k = sha('sha256', pw, salt, udata), i = 0, last = 0;
+  while (i < 64 || last > i - 32) {
+    const k1 = Buffer.concat([pw, k, udata]), rep = Buffer.concat(Array(64).fill(k1));
+    const e = aesNoPad('aes-128-cbc', k.subarray(0, 16), k.subarray(16, 32), rep, true);
+    let m = 0; for (let j = 0; j < 16; j++) m += e[j];   // 256 ≡ 1 (mod 3): tổng 16 byte đầu cùng dư với số 128 bit đó
+    k = sha(['sha256', 'sha384', 'sha512'][m % 3], e);
+    last = e[e.length - 1]; i++;
+  }
+  return k.subarray(0, 32);
+}
+const PERMS = -4;   // mọi quyền (in, sao chép, sửa); bit 1-2 bằng 0, các bit dự trữ bằng 1
+// Từ mật khẩu người mở (user) và mật khẩu chủ (owner) -> khóa tệp 32 byte + các giá trị O, U, OE, UE, Perms (thuật toán 8, 9, 10).
+function makeEncryption(userPw, ownerPw) {
+  const up = passwordBytes(userPw, 'mở tệp'), op = ownerPw == null ? nodeCrypto.randomBytes(24) : passwordBytes(ownerPw, 'chủ');
+  const fileKey = nodeCrypto.randomBytes(32), rnd = () => nodeCrypto.randomBytes(8), empty = Buffer.alloc(0);
+  const uv = rnd(), uk = rnd(), ov = rnd(), ok = rnd();
+  const U = Buffer.concat([hashR6(up, uv, empty), uv, uk]);
+  const UE = aesNoPad('aes-256-cbc', hashR6(up, uk, empty), ZERO_IV, fileKey, true);
+  const O = Buffer.concat([hashR6(op, ov, U), ov, ok]);
+  const OE = aesNoPad('aes-256-cbc', hashR6(op, ok, U), ZERO_IV, fileKey, true);
+  const perms = Buffer.alloc(16); perms.writeInt32LE(PERMS, 0); perms.writeUInt32LE(0xFFFFFFFF, 4); perms.write('Tadb', 8, 'latin1'); nodeCrypto.randomFillSync(perms, 12, 4);
+  return { fileKey, O, U, OE, UE, Perms: aesNoPad('aes-256-ecb', fileKey, null, perms, true) };
+}
+// Luồng và chuỗi: AES-256-CBC, IV ngẫu nhiên 16 byte đặt đầu, đệm PKCS#7, khóa = khóa tệp (AESV3).
+function encryptBytes(key, data) {
+  const iv = nodeCrypto.randomBytes(16), c = nodeCrypto.createCipheriv('aes-256-cbc', key, iv);
+  return Buffer.concat([iv, c.update(data), c.final()]);
+}
+
 // ---------- Tài liệu ----------
+// opts.password: mật khẩu mở tệp (chuỗi, 127 byte UTF-8 trở xuống); opts.ownerPassword: mật khẩu chủ (không đặt = ngẫu nhiên, không ai biết).
 function create(opts = {}) {
+  const encOpts = opts.password == null ? null : makeEncryption(opts.password, opts.ownerPassword);
   const mg = margins(opts.margins), maxPages = Math.min(Number(opts.maxPages) || LIMITS.pages, LIMITS.pages);
   const W = A4.w, H = A4.h, cw = W - mg.left - mg.right;
   const used = { regular: new Map(), bold: new Map() };   // gid -> codepoint
@@ -343,8 +392,12 @@ function create(opts = {}) {
   function build() {
     const objs = [];   // objs[i] = Buffer thân đối tượng số i+1
     const add = (b) => { objs.push(Buffer.isBuffer(b) ? b : Buffer.from(b, 'latin1')); return objs.length; };
+    const enc = encOpts, seal = (b) => (enc ? encryptBytes(enc.fileKey, b) : b);
+    // Chuỗi trong từ điển: có mật khẩu thì mã hóa (chuỗi hex), không thì (chuỗi) thường. utf16: chuỗi Unicode dạng UTF-16BE có BOM.
+    const S = (s) => (enc ? `<${seal(Buffer.from(s, 'latin1')).toString('hex')}>` : pdfStr(s));
+    const SU = (s) => (enc ? `<${seal(Buffer.from(utf16hex(s), 'hex')).toString('hex')}>` : `<${utf16hex(s)}>`);
     const stream = (dict, data, flate = true) => {
-      const body = flate ? zlib.deflateSync(data, { level: 9 }) : data;
+      const body = seal(flate ? zlib.deflateSync(data, { level: 9 }) : data);
       return Buffer.concat([Buffer.from(`<< ${dict}${flate ? ' /Filter /FlateDecode' : ''} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream', 'latin1')]);
     };
     const catalog = add(''), pagesId = add(''), infoId = add('');
@@ -358,7 +411,7 @@ function create(opts = {}) {
       const name = 'BonedocBVP' + (kind === 'bold' ? 'Bold' : 'Regular'), tag = (kind === 'bold' ? 'BBBBBB+' : 'AAAAAA+') + name;
       const desc = add(`<< /Type /FontDescriptor /FontName /${tag} /Flags 4 /FontBBox [${f.bbox.join(' ')}] /ItalicAngle 0 /Ascent ${f.ascent} /Descent ${f.descent} /CapHeight ${f.cap} /StemV ${kind === 'bold' ? 140 : 80} /FontFile2 ${file} 0 R >>`);
       const w = sorted.map(g => `${g} [${Math.round(advance(f, g) * 1000 / f.upm)}]`).join(' ');
-      const cid = add(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${tag} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${desc} 0 R /CIDToGIDMap /Identity /DW 1000 /W [${w}] >>`);
+      const cid = add(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${tag} /CIDSystemInfo << /Registry ${S('Adobe')} /Ordering ${S('Identity')} /Supplement 0 >> /FontDescriptor ${desc} 0 R /CIDToGIDMap /Identity /DW 1000 /W [${w}] >>`);
       const chunks = []; for (let i = 0; i < sorted.length; i += 100) chunks.push(sorted.slice(i, i + 100));
       let cm = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n';
       for (const ch of chunks) cm += `${ch.length} beginbfchar\n${ch.map(g => `<${hex4(g)}> <${utf16hex(String.fromCodePoint(u.get(g))).slice(4)}>`).join('\n')}\nendbfchar\n`;
@@ -366,7 +419,7 @@ function create(opts = {}) {
       const tu = add(stream('', Buffer.from(cm, 'latin1')));
       fontIds[kind] = add(`<< /Type /Font /Subtype /Type0 /BaseFont /${tag} /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${tu} 0 R >>`);
     }
-    const imgIds = images.map(im => add(Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /${im.comps === 1 ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.buf.length} >>\nstream\n`, 'latin1'), im.buf, Buffer.from('\nendstream', 'latin1')])));
+    const imgIds = images.map(im => { const body = seal(im.buf); return add(Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /${im.comps === 1 ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream', 'latin1')])); });
     const fontRes = Object.entries({ F1: fontIds.regular, F2: fontIds.bold }).filter(([, v]) => v).map(([k, v]) => `/${k} ${v} 0 R`).join(' ');
     const kids = [];
     for (const pg of pages) {
@@ -374,13 +427,18 @@ function create(opts = {}) {
       const xo = pg.imgs.length ? ` /XObject << ${pg.imgs.map(i => `/Im${i} ${imgIds[i]} 0 R`).join(' ')} >>` : '';
       kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${A4.w} ${A4.h}] /Resources << /Font << ${fontRes} >>${xo} >> /Contents ${c} 0 R >>`));
     }
-    objs[catalog - 1] = Buffer.from(`<< /Type /Catalog /Pages ${pagesId} 0 R /Lang (vi) /ViewerPreferences << /DisplayDocTitle true >> >>`, 'latin1');
+    objs[catalog - 1] = Buffer.from(`<< /Type /Catalog /Pages ${pagesId} 0 R /Lang ${S('vi')} /ViewerPreferences << /DisplayDocTitle true >> >>`, 'latin1');
     objs[pagesId - 1] = Buffer.from(`<< /Type /Pages /Count ${kids.length} /Kids [${kids.map(k => k + ' 0 R').join(' ')}] >>`, 'latin1');
     const d = opts.date instanceof Date ? opts.date : new Date(), p2 = (n) => String(n).padStart(2, '0');
     const stamp = `D:${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}${p2(d.getUTCSeconds())}Z`;
-    objs[infoId - 1] = Buffer.from(`<< /Title <${utf16hex(info.title)}> /Author <${utf16hex(info.author)}> /Producer (Bonedoc) /Creator (Bonedoc) /CreationDate ${pdfStr(stamp)} >>`, 'latin1');
+    objs[infoId - 1] = Buffer.from(`<< /Title ${SU(info.title)} /Author ${SU(info.author)} /Producer ${S('Bonedoc')} /Creator ${S('Bonedoc')} /CreationDate ${S(stamp)} >>`, 'latin1');
+    let encId = 0;
+    if (enc) {   // từ điển mã hóa: các giá trị O, U, OE, UE, Perms để nguyên (không mã hóa)
+      const h = (b) => `<${b.toString('hex')}>`;
+      encId = add(`<< /Filter /Standard /V 5 /R 6 /Length 256 /P ${PERMS} /EncryptMetadata true /CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> /StmF /StdCF /StrF /StdCF /O ${h(enc.O)} /U ${h(enc.U)} /OE ${h(enc.OE)} /UE ${h(enc.UE)} /Perms ${h(enc.Perms)} >>`);
+    }
 
-    const parts = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')], offs = [];
+    const parts = [Buffer.from(enc ? '%PDF-2.0\n%\xE2\xE3\xCF\xD3\n' : '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')], offs = [];
     let pos = parts[0].length;
     objs.forEach((o, i) => {
       offs.push(pos);
@@ -389,7 +447,7 @@ function create(opts = {}) {
     });
     const id = require('node:crypto').createHash('md5').update(Buffer.concat(offs.map(o => Buffer.from(String(o))))).update(info.title).digest('hex');
     let x = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
-    x += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R /Info ${infoId} 0 R /ID [<${id}> <${id}>] >>\nstartxref\n${pos}\n%%EOF\n`;
+    x += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R /Info ${infoId} 0 R${encId ? ` /Encrypt ${encId} 0 R` : ''} /ID [<${id}> <${id}>] >>\nstartxref\n${pos}\n%%EOF\n`;
     parts.push(Buffer.from(x, 'latin1'));
     const out = Buffer.concat(parts);
     if (out.length > LIMITS.bytes) throw new Error('Tệp PDF quá lớn');

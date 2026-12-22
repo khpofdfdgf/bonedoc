@@ -9,11 +9,29 @@ export const money = (n) => (Number(n) || 0).toLocaleString('vi-VN') + ' ₫';
 // Số kiểu Việt Nam, tối đa `digits` chữ số thập phân.
 export const num = (n, digits = 0) => (Number(n) || 0).toLocaleString('vi-VN', { maximumFractionDigits: digits });
 
-// "2026-12-21T09:30:00" -> "2026-12-21 09:30"
-export const date = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '');
+// Giờ lưu trên máy chủ có 3 dạng (xem core/time.js, cùng quy tắc):
+//   'YYYY-MM-DD HH:MM:SS' (dấu cách, có giây) và 'YYYY-MM-DDTHH:MM[:SS]Z' = UTC -> đổi sang giờ Việt Nam (+07)
+//   'YYYY-MM-DDTHH:MM[:SS]' (không Z) = giờ địa phương do máy chủ ghi -> giữ nguyên; 'YYYY-MM-DD' -> giữ nguyên
+// Chỉ đổi cách HIỂN THỊ; giá trị gửi lên máy chủ hoặc so sánh vẫn dùng chuỗi gốc.
+const UTC_SPACE = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+const ISO_TZ = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+const p2 = (n) => String(n).padStart(2, '0');
+// -> 'YYYY-MM-DDTHH:MM:SS' giờ Việt Nam; chuỗi không mang múi giờ rõ ràng thì trả nguyên
+export function toVn(s) {
+  const t = String(s ?? '').trim();
+  const m = UTC_SPACE.exec(t) || ISO_TZ.exec(t);
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59 || +(m[6] || 0) > 59) return t;
+  let ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  if (m[7] && m[7] !== 'Z') ms -= (m[7][0] === '-' ? -1 : 1) * (+m[7].slice(1, 3) * 60 + +m[7].slice(-2)) * 60e3;
+  const x = new Date(ms + 7 * 3600e3);
+  return `${x.getUTCFullYear()}-${p2(x.getUTCMonth() + 1)}-${p2(x.getUTCDate())}T${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}:${p2(x.getUTCSeconds())}`;
+}
 
-// "2026-12-21T09:30:00" -> "2026-12-21"
-export const day = (s) => (s ? String(s).slice(0, 10) : '');
+// "2026-12-21T09:30:00" -> "2026-12-21 09:30"; "2026-12-21 02:30:00" (UTC) -> "2026-12-21 09:30"
+export const date = (s) => (s ? toVn(s).replace('T', ' ').slice(0, 16) : '');
+
+// "2026-12-21T09:30:00" -> "2026-12-21"; "2026-12-21 20:00:00" (UTC) -> "2026-12-22"
+export const day = (s) => (s ? toVn(s).slice(0, 10) : '');
 
 // "2026-12-21" -> "21/12/2026"
 export const dmy = (s) => { const d = day(s); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('/') : d; };

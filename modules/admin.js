@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { vnDay } = require('../core/time');
 const ext = require('./admin/ext');
 const reports = require('./admin/reports');
 const integrations = require('./admin/integrations');
@@ -445,7 +446,8 @@ module.exports = {
           case 'delete': {
             const last = db.get('SELECT MAX(registered_at) AS t, COUNT(*) AS n FROM visits WHERE patient_id = ?', p.id);
             const years = retentionYears(q);
-            const holdUntil = last.n ? new Date(new Date(String(last.t).replace(' ', 'T')).setFullYear(new Date(String(last.t).replace(' ', 'T')).getFullYear() + years)).toISOString().slice(0, 10) : null;
+            // registered_at là giờ UTC 'YYYY-MM-DD HH:MM:SS': đổi sang ngày giờ Việt Nam (core/time.js) rồi cộng số năm lưu
+            const holdUntil = last.n ? (() => { const d = new Date(vnDay(last.t) + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + years); return d.toISOString().slice(0, 10); })() : null;
             db.run('UPDATE patients SET marketing_consent = 0 WHERE id = ?', p.id);
             const n = cancelMarketing(p.id);
             if (last.n && holdUntil > localDate()) {   // còn trong thời hạn lưu bệnh án: không xóa/ẩn danh phần hồ sơ y tế
@@ -673,10 +675,20 @@ module.exports = {
       return Buffer.from(k, 'hex');
     };
     const sha256File = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+    // B-2: thư mục sao lưu quyền 0700 (bỏ qua trên Windows) và dọn tệp tạm không mã hóa (*.plain.tmp) còn sót từ lần tiến trình bị dừng giữa chừng.
+    // Chỉ xóa tệp cũ hơn 60 giây để không đụng một bản sao lưu đang chạy ở tiến trình khác.
+    const prepBackupDir = (dir, create = true) => {
+      if (!fs.existsSync(dir)) { if (!create) return; fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); }
+      if (process.platform !== 'win32') { try { fs.chmodSync(dir, 0o700); } catch { /* không đổi được quyền: systemd UMask/StateDirectoryMode vẫn che */ } }
+      for (const n of fs.readdirSync(dir)) {
+        if (!/^backup-[0-9-]+-[0-9a-f]{6}\.plain\.tmp$/.test(n)) continue;
+        try { const f = path.join(dir, n); if (Date.now() - fs.statSync(f).mtimeMs > 60e3) fs.rmSync(f, { force: true }); } catch { /* thử lại lần sau */ }
+      }
+    };
     const createBackup = (q) => {
       const key = backupKey();
       const dir = backupDir();
-      fs.mkdirSync(dir, { recursive: true });
+      prepBackupDir(dir);
       const base = `backup-${stamp()}-${crypto.randomBytes(3).toString('hex')}`;   // tên do server sinh
       const filename = `${base}.enc`, full = path.join(dir, filename), tmp = path.join(dir, `${base}.plain.tmp`);
       let enc;
@@ -729,7 +741,7 @@ module.exports = {
         .sort((a, b) => b.filename.localeCompare(a.filename));
     });
 
-    X = ext.routes(r, ctx, { MGR, CONFIG_KEYS, CONFIG_SCHEMA, backupDir, backupKey, BACKUP_MAGIC, sha256File });
+    X = ext.routes(r, ctx, { MGR, CONFIG_KEYS, CONFIG_SCHEMA, backupDir, backupKey, BACKUP_MAGIC, sha256File, prepBackupDir });
     const H2 = { MGR, alert: X.alert };
     reports.routes(r, ctx, H2);
     integrations.routes(r, ctx, H2);

@@ -1,16 +1,11 @@
-// Tiện ích nhóm LK. Thời điểm từ máy chủ là UTC (ISO có Z, hoặc 'YYYY-MM-DD HH:MM:SS' của SQLite): đổi sang giờ máy khi hiển thị.
-const asDate = (s) => {
-  if (!s) return null;
-  let v = String(s);
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v)) v = v.replace(' ', 'T') + 'Z';
-  const d = new Date(v);
-  return isNaN(d) ? null : d;
-};
-const p2 = (n) => String(n).padStart(2, '0');
+import { toVn } from '../../lib/format.js';
+// Tiện ích nhóm LK. Thời điểm từ máy chủ là UTC (ISO có Z, hoặc 'YYYY-MM-DD HH:MM:SS' của SQLite): đổi sang giờ Việt Nam (+07) khi hiển thị, như date() của lib/format.js.
+// -> 'YYYY-MM-DD[THH:MM:SS]' giờ Việt Nam, hoặc null khi không đọc được.
+const vn = (s) => { if (!s) return null; const v = toVn(s); return /^\d{4}-\d{2}-\d{2}/.test(v) ? v : null; };
 // 'dd/mm/yyyy'
-export const dmyLocal = (s) => { const d = asDate(s); return d ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}` : ''; };
-// 'dd/mm/yyyy HH:mm'
-export const dtLocal = (s) => { const d = asDate(s); return d ? `${dmyLocal(s)} ${p2(d.getHours())}:${p2(d.getMinutes())}` : ''; };
+export const dmyLocal = (s) => { const v = vn(s); return v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : ''; };
+// 'dd/mm/yyyy HH:mm' (chuỗi chỉ có ngày thì chỉ trả ngày)
+export const dtLocal = (s) => { const v = vn(s); return v ? `${dmyLocal(s)}${/^.{10}T\d{2}:\d{2}/.test(v) ? ' ' + v.slice(11, 16) : ''}` : ''; };
 // Mã phòng khám + mã nhận hồ sơ từ chuỗi quét/dán: nhận cả URL '.../app#link_claim?c=PK001-XXXX' lẫn mã trần.
 export const claimFromText = (t) => {
   const s = String(t || '').trim();

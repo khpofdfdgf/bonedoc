@@ -11,7 +11,11 @@ export const NAV = [
   ['sms', 'SMS & email', 'message'],
   ['posts', 'Bài viết', 'edit'], ['readiness', 'Cấu hình hệ thống', 'settings'],
   ['report', 'Báo cáo doanh thu', 'chart'], ['audit', 'Nhật ký nền tảng', 'log'], ['account', 'Tài khoản & 2FA', 'key'],
+  ['guide', 'Hướng dẫn', 'info'],   // bài nội bộ cho admin hệ thống (rà soát Đợt 9, A-4); địa chỉ #guide/<nhóm>/<bài>
 ];
+
+// Bài đọc đầu tiên khi bấm nút "?".
+export const GUIDE_HOME = 'quan-tri-he-thong/tong-quan-cong-platform';
 
 const REFRESH = 'platform:route-refresh';
 
@@ -24,7 +28,7 @@ export function parseHash(h = location.hash) {
 
 // go('tenant', 'PK002') -> #tenant/PK002. Vào đúng địa chỉ đang mở thì dựng lại trang.
 export function go(key, arg) {
-  const h = arg ? `${key}/${encodeURIComponent(arg)}` : key;
+  const h = arg ? `${key}/${encodeURIComponent(arg).replace(/%2F/g, '/')}` : key;   // "/" giữ nguyên: #guide/<nhóm>/<bài> (parseHash ghép lại phần sau khóa)
   if (location.hash.slice(1) === h) window.dispatchEvent(new Event(REFRESH));
   else location.hash = h;
 }

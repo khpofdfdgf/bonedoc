@@ -37,6 +37,13 @@ const DEFAULTS = {
   blocked_control_classes: ['narcotic', 'psychotropic', 'precursor', 'radioactive', 'toxic', 'special_control'],   // luôn chặn; khóa pháp lý chỉ thêm vào
 };
 const NUMERIC = ['max_attempts', 'otp_max_wrong', 'otp_ttl_minutes', 'otp_max_sends', 'overdue_hours', 'free_over', 'default_fee', 'require_signature', 'photo_retention_days', 'capture_gps', 'prescription_valid_days', 'require_signed_rx', 'cold_max_hours'];
+// Cận [min, max] cho các số có ý nghĩa an ninh (B-11): chặn đặt số lần nhập sai / hạn mã tới hàng tỷ làm mã 6 số mất tác dụng.
+// shortcut: otp_ttl_minutes tối đa 1440 (= mặc định đang chạy, 24 giờ), không phải 60 như đề xuất rà soát: hạ về 60 sẽ làm cấu hình mặc định không lưu được; chờ người quyết định.
+const BOUNDS = {
+  max_attempts: [1, 10], otp_max_wrong: [1, 10], otp_ttl_minutes: [1, 1440], otp_max_sends: [1, 10], overdue_hours: [1, 720],
+  free_over: [0, 1e9], default_fee: [0, 1e7], photo_retention_days: [1, 3650], cold_max_hours: [1, 72], prescription_valid_days: [1, 365],
+  capture_gps: [0, 1], require_signature: [0, 1], require_signed_rx: [0, 1],
+};
 const COLD_MIN = 2, COLD_MAX = 8;   // khoảng bảo quản lạnh (°C)
 
 function legalOf(legal) {
@@ -51,6 +58,7 @@ function config(db, legal) {
   for (const k of Object.keys(DEFAULTS)) if (L[k] !== undefined && L[k] !== null) c[k] = L[k];
   if (L.prescription_valid_days == null && full?.prescription?.valid_days != null) c.prescription_valid_days = full.prescription.valid_days;
   for (const r of db.all('SELECT key, value FROM delivery_config')) if (NUMERIC.includes(r.key)) c[r.key] = Number(r.value);
+  for (const k of ['max_attempts', 'otp_max_wrong', 'otp_ttl_minutes', 'otp_max_sends']) c[k] = Math.max(BOUNDS[k][0], Math.min(BOUNDS[k][1], Number(c[k]) || DEFAULTS[k]));   // giá trị cũ ngoài cận (lưu trước B-11) vẫn không vượt
   c.photo_retention_days = Math.max(c.photo_retention_days_min, Math.min(c.photo_retention_days_max, c.photo_retention_days));
   c.capture_gps = c.capture_gps && c.capture_gps !== 'false' ? 1 : 0;
   c.require_signed_rx = c.require_signed_rx && c.require_signed_rx !== 'false' ? 1 : 0;
@@ -212,5 +220,5 @@ function legalCheck(q, ctx, d, cfg) {
   return { blocks, warnings, items };
 }
 
-module.exports = { ACTIVE, FAIL_REASONS, RELATIONS, PHOTO_MAX, SIGNATURE_MAX, DEFAULTS, NUMERIC, legalOf, config, localIso, addDays, utcToDate, maskPhone,
+module.exports = { ACTIVE, FAIL_REASONS, RELATIONS, PHOTO_MAX, SIGNATURE_MAX, DEFAULTS, NUMERIC, BOUNDS, legalOf, config, localIso, addDays, utcToDate, maskPhone,
   COLD_MIN, COLD_MAX, parseTemp, tempOut, transitMinutes, coldAlerts, overdueOf, checkImage, coord, newCode, validMobile, otpHash, sameHash, makeMessenger, quoteFee, legalCheck };

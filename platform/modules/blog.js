@@ -251,7 +251,8 @@ function routes(pr, pctx) {
     const m = pdb.get("SELECT m.mime, m.data FROM blog_media m JOIN blog_posts p ON p.id = m.post_id WHERE m.id = ? AND p.status = 'published'", Number(q.params.id));
     if (!m) fail(404, 'Không thấy ảnh');
     // cache: tiêu đề Cache-Control (json() của nền tảng đọc khi có; xem docs/modules/blog.md)
-    return { ...q.file(Buffer.from(m.data), m.mime, undefined, { inline: true }), cache: 'public, max-age=86400' };
+    // 5 phút như ảnh trang phòng khám: gỡ bài thì ảnh hết trong bộ đệm nhanh (rà soát Đợt 9, A-8).
+    return { ...q.file(Buffer.from(m.data), m.mime, undefined, { inline: true }), cache: 'public, max-age=300' };
   });
   pr.get('/api/platform/public/posts/:slug', pr.PUBLIC, (q) => {
     const r = resolve(q.params.slug);

@@ -3,7 +3,6 @@ title: Mã nhận hàng hết hạn và bấm trùng
 description: Làm gì khi mã nhận hàng hết hạn, và vì sao bấm hai lần hoặc gửi lại từ hàng chờ không làm ghi trùng.
 roles: [shipper, partner]
 menus: [dl_ship]
-apps: [m:gh]
 order: 40
 ---
 Mã nhận hàng 6 số có hạn dùng. Quá hạn thì không giao được cho tới khi gửi mã mới.

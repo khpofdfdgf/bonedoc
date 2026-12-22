@@ -23,6 +23,7 @@
 // Gốc cho canonical / sitemap: biến môi trường PUBLIC_URL (vd. https://bonedoc.vn), không có thì lấy Host của yêu cầu (chỉ khi chạy thử).
 const fs = require('node:fs');
 const path = require('node:path');
+const { ipBucket } = require('./ipbucket');
 
 const CODE = /^[A-Za-z0-9]{3,12}$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;          // trang con và mục: chữ thường không dấu, số, gạch nối (vd. dich-vu, bac-si)
@@ -123,7 +124,7 @@ const SOFTWARE_PAGES = {
 };
 const IMG_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
-function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
+function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
   const providers = {};
   const register = (section, p) => { providers[section] = { ...(providers[section] || {}), ...p }; };
 
@@ -233,7 +234,10 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
     const status = meta ? (Number.isInteger(meta.status) ? meta.status : 200) : 404;
     if (!meta) meta = { title: 'Không tìm thấy trang - Bonedoc', noindex: true };
     const head = headTags(meta, { url: origin && status === 200 ? origin + pathOf(m) : null, origin });
-    const body = status === 200 && typeof meta.body === 'string' ? meta.body.slice(0, MAX_BODY) : '';
+    // Nội dung quá dài thì bỏ hẳn (React vẫn vẽ trang), không cắt giữa thẻ HTML (rà soát Đợt 9, A-9).
+    const tooLong = typeof meta.body === 'string' && meta.body.length > MAX_BODY;
+    if (tooLong) log('[trang web] nội dung dựng sẵn quá dài, bỏ', m.section, pathOf(m), meta.body.length);
+    const body = status === 200 && typeof meta.body === 'string' && !tooLong ? meta.body : '';
     const extra = { 'Content-Type': 'text/html; charset=utf-8' };
     if (meta.noindex) extra['X-Robots-Tag'] = 'noindex';
     if (m.section === 'survey') Object.assign(extra, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });   // mã phiếu nằm trên địa chỉ
@@ -250,7 +254,9 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
 
   function robots(req, res) {
     const origin = originOf(req);
-    const lines = ['User-agent: *', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg', 'Disallow: /'];
+    // Ảnh chia sẻ (og:image) nằm dưới /api/...: cho robot tải được (rà soát Đợt 9, A-10).
+    const lines = ['User-agent: *', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg',
+      'Allow: /api/public/site/media/', 'Allow: /api/platform/public/posts/media/', 'Disallow: /'];
     if (origin) lines.push('', `Sitemap: ${origin}/sitemap.xml`);
     return sendText(res, req, 200, 'text/plain; charset=utf-8', lines.join('\n') + '\n', 'public, max-age=3600');
   }
@@ -289,7 +295,22 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {} }) {
     if (img) { guideAsset(req, res, img[1]); return true; }
     const m = matchSite(url.pathname);
     if (!m) return false;
+    if (!pageRate(req)) { send(res, req, 429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60', 'Cache-Control': 'no-store' }, 'Quá nhiều yêu cầu, vui lòng thử lại sau một phút.'); return true; }
     page(req, res, m);
+    return true;
+  }
+
+  // Giới hạn trang HTML công khai theo IP (IPv6 gộp /64): PAGE_MAX lượt / phút. Mỗi trang mở CSDL phòng khám và dựng nội dung (rà soát Đợt 9, A-2).
+  const PAGE_MAX = 240, pageHits = new Map();
+  let pageSweep = Date.now();
+  function pageRate(req) {
+    let ip = null;
+    try { ip = ipOf ? ipOf(req) : req.socket?.remoteAddress; } catch { ip = null; }
+    const k = ipBucket(ip) || String(ip || '?'), t = Date.now();
+    if (t - pageSweep > 120e3) { pageSweep = t; for (const [key, a] of pageHits) if (!a.length || t - a[a.length - 1] > 60e3) pageHits.delete(key); }
+    const a = (pageHits.get(k) || []).filter((x) => t - x < 60e3);
+    if (a.length >= PAGE_MAX) { pageHits.set(k, a); return false; }
+    a.push(t); pageHits.set(k, a);
     return true;
   }
 

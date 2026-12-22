@@ -495,7 +495,7 @@ test('admin QL-24: diễn tập phục hồi theo quý, trạng thái RPO, cản
     assert.equal((await t.admin.post('/api/adm/backups')).status, 409);
     process.env.CLINIC_BACKUP_KEY = saved;
     const al = (await t.admin.get('/api/adm/alerts?open=1')).data;
-    assert.equal(al[0].kind, 'backup_failed'); assert.equal(al[0].delivery, 'mock-sent'); assert.match(al[0].channels, /it@pk\.vn/);
+    assert.equal(al[0].kind, 'backup_failed'); assert.equal(al[0].delivery, 'not-sent', 'B-10: không có cổng email thì ghi rõ chưa gửi thật (không còn "mock-sent")'); assert.match(al[0].channels, /it@pk\.vn/);
     const b = (await t.admin.post('/api/adm/backups')).data;
     const id = t.db.get('SELECT id FROM adm_backups WHERE filename = ?', b.filename).id;
     assert.equal((await t.admin.get('/api/adm/backups/status')).data.rpo_ok, true);

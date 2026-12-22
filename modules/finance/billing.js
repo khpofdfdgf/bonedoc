@@ -188,12 +188,26 @@ module.exports = function (r, ctx, H, X) {
     return rows.map(x => { const s = L.receiptState(db, x.id); const p = db.get('SELECT full_name FROM patients WHERE id = ?', s.patient_id); return { ...s, patient_name: p?.full_name }; }).filter(s => !status || s.state === status);
   });
   r.get(`${P}/receipts/:id`, CASH, (q) => { ownRc(q, q.params.id); const d = detail(Number(q.params.id)); if (!d) q.fail(404, 'Không thấy phiếu thu'); q.audit('view', 'receipt', d.id); return d; });
+  // KT-24: phiếu in ghi phần bảo hiểm chi trả / phần người bệnh trả khi lượt khám đã ghi nhận bảo hiểm (ph_ins_lines). Tính lại bằng
+  // ctx.services.insurance.split; không tính được (hết hạn hợp đồng, ngoài phạm vi...) thì dùng số đã ghi nhận. Không có bảo hiểm: null.
+  const insuranceOf = (q, visitId) => {
+    let ln;
+    try { ln = db.get('SELECT l.*, p.name AS plan_name, pol.policy_no FROM ph_ins_lines l JOIN ph_ins_plans p ON p.id = l.plan_id JOIN ph_ins_policies pol ON pol.id = l.policy_id WHERE l.visit_id = ? AND l.voided = 0 ORDER BY l.id DESC', visitId); }
+    catch { return null; }   // không có module nhà thuốc
+    if (!ln) return null;
+    const out = { plan_name: ln.plan_name, policy_no: ln.policy_no, total: ln.total, insurer_amount: ln.insurer_amount, patient_amount: ln.patient_amount, source: 'recorded' };
+    try {
+      const s = ctx.services.insurance?.split(q, { visit_id: visitId, policy_id: ln.policy_id });
+      if (s) Object.assign(out, { total: s.total, insurer_amount: s.insurer_amount, patient_amount: s.patient_amount, source: 'calc' });
+    } catch { /* giữ số đã ghi nhận */ }
+    return out;
+  };
   r.get(`${P}/receipts/:id/print`, CASH, (q) => { ownRc(q, q.params.id);
     const d = detail(Number(q.params.id)); if (!d) q.fail(404, 'Không thấy phiếu thu');
     const copy = d.printed_count > 0;
     db.run('UPDATE fin_receipts SET printed_count = printed_count + 1 WHERE id = ?', d.id);
     q.audit('print', 'receipt', d.id, { copy });
-    return { ...d, copy, label: copy ? 'Bản sao' : 'Bản gốc', barcode: d.code, printed_count: d.printed_count + 1 };
+    return { ...d, copy, label: copy ? 'Bản sao' : 'Bản gốc', barcode: d.code, printed_count: d.printed_count + 1, insurance: insuranceOf(q, d.visit_id) };
   });
   r.post(`${P}/receipts/:id/pay`, CASH, (q) => { ownRc(q, q.params.id);
     const id = Number(q.params.id); if (!db.get('SELECT 1 FROM fin_receipts WHERE id = ?', id)) q.fail(404, 'Không thấy phiếu thu');

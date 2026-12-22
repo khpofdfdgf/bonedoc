@@ -3,13 +3,14 @@
 // Máy chủ quyết định mọi quyền (modules/pa_share); phòng khám chưa dùng app bệnh nhân hoặc tắt chia sẻ thì khung không hiện.
 import { useState } from 'react';
 import { api } from '../../lib/api.js';
+import { date } from '../../lib/format.js';
 import { useApi } from '../../lib/hooks.js';
 import { useSession } from '../../lib/session.js';
 import { Button, Card, Icon, Loading, Modal, Muted, Tag, confirmBox, promptBox, toast } from '../../ui/index.js';
 import s from './ExternalSummary.module.css';
 
 const P = '/api/pa-share';
-const when = (iso) => (iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '');
+const when = (iso) => { const v = date(iso); return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v) ? `${v.slice(11)} ${dmy(v)}` : v; };   // giờ Việt Nam (+07)
 const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
 
 function Group({ title, rows, render, pick, sel, toggle, src }) {

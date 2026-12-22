@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import pages from 'virtual:platform-pages';
 import { ErrorBoundary, Icon, Loading, Logo } from '../ui/index.js';
-import { go, NAV, PlatformContext, useRoute } from './ctx.js';
+import { go, GUIDE_HOME, NAV, PlatformContext, useRoute } from './ctx.js';
 
 const cache = new Map();
 const lazyOf = (key) => {
@@ -84,7 +84,7 @@ export default function Layout({ me, reload, onLogout }) {
           <span id="who">
             <span className="who-name"><Icon name="user" size={16} /> {me.admin.full_name || me.admin.username}</span>
             <span className="roles"><span className="role clinic"><Icon name="shield" size={14} /> Admin hệ thống</span></span>
-            <button id="hd" type="button" className="ghost btn-icon" data-href="/api/platform/public/guide/go?screen=platform" onClick={(e) => window.open(e.currentTarget.dataset.href, '_blank', 'noopener')} title="Hướng dẫn" aria-label="Hướng dẫn"><b aria-hidden="true">?</b></button>
+            <button id="hd" type="button" className="ghost btn-icon" data-href="/api/platform/public/guide/go?screen=platform" onClick={() => go('guide', GUIDE_HOME)} title="Hướng dẫn" aria-label="Hướng dẫn"><b aria-hidden="true">?</b></button>
             <button id="lo" type="button" className="ghost" onClick={onLogout}><Icon name="logout" size={16} /> Thoát</button>
           </span>
         </header>

@@ -1,10 +1,10 @@
 // Cấu hình giao thuốc: số lần giao lại, mã nhận hàng, ngưỡng miễn phí, bảng phí theo khu vực / khoảng cách.
 // Quyền xem: delivery.dispatch hoặc delivery.config; sửa chỉ khi có delivery.config (máy chủ chặn thật).
 import { useState } from 'react';
-import { api } from '../lib/api.js';
+import { api, ApiError } from '../lib/api.js';
 import { formData } from '../lib/form.js';
 import { useAction, useApi } from '../lib/hooks.js';
-import { money } from '../lib/format.js';
+import { date, money } from '../lib/format.js';
 import { Async, Button, Card, Field, FormGrid, Select, Table, Tag } from '../ui/index.js';
 
 const FIELDS = [
@@ -17,6 +17,9 @@ const FIELDS = [
   ['require_signed_rx', 'Chỉ giao đơn thuốc đã được bác sĩ ký (1 = bật, mặc định bật)'],
 ];
 
+// Cận khớp máy chủ (modules/delivery/lib.js BOUNDS); máy chủ vẫn là nơi chặn thật.
+const LIMITS = { max_attempts: [1, 10], otp_max_wrong: [1, 10], otp_ttl_minutes: [1, 1440], otp_max_sends: [1, 10], overdue_hours: [1, 720], default_fee: [0, 1e7], photo_retention_days: [30, 365], cold_max_hours: [1, 72], capture_gps: [0, 1], require_signature: [0, 1], require_signed_rx: [0, 1] };
+
 export default function DlConfig() {
   const st = useApi('/api/delivery/config');
   return <div data-page="dl_config"><Async state={st}>{(r) => <Body r={r} reload={st.reload} />}</Async></div>;
@@ -28,8 +31,13 @@ function Body({ r, reload }) {
     const o = formData(e.currentTarget);
     const body = {};
     for (const [k] of FIELDS) body[k] = Number(o[k]);
-    return api('/api/delivery/config', 'PUT', body);
+    setBad(null);
+    try { return await api('/api/delivery/config', 'PUT', body); } catch (err) {
+      if (err instanceof ApiError && err.data?.field) setBad({ field: err.data.field, msg: err.message });   // báo ngay dưới ô sai
+      throw err;
+    }
   }, { ok: 'Đã lưu cấu hình', after: reload });
+  const [bad, setBad] = useState(null);
   const [add, adding] = useAction(async (o) => api('/api/delivery/fees', 'POST', o.kind === 'region'
     ? { kind: 'region', region_id: Number(o.region_id), fee: o.fee ?? 0, note: o.note }
     : { kind: 'distance', km_from: o.km_from ?? 0, km_to: o.km_to, fee: o.fee ?? 0, note: o.note }), { ok: 'Đã thêm', after: reload });
@@ -48,7 +56,7 @@ function Body({ r, reload }) {
       <Card title="Cấu hình">
         <form onSubmit={(e) => { e.preventDefault(); save(e); }}>
           <FormGrid>
-            {FIELDS.map(([k, l]) => <Field key={k} label={l}><input name={k} type="number" min="0" defaultValue={c[k]} /></Field>)}
+            {FIELDS.map(([k, l]) => <Field key={k} label={l} error={bad?.field === k ? bad.msg : undefined}><input name={k} type="number" min={LIMITS[k]?.[0] ?? 0} max={LIMITS[k]?.[1]} defaultValue={c[k]} aria-invalid={bad?.field === k || undefined} /></Field>)}
           </FormGrid>
           <div className="toolbar" style={{ marginTop: 10 }}>
             <Button variant="pri" type="submit" icon="save" busy={saving}>Lưu cấu hình</Button>
@@ -86,7 +94,7 @@ function Body({ r, reload }) {
 function TestOutbox() {
   const ob = useApi('/api/delivery/mock-outbox');
   const columns = [
-    { key: 'at', label: 'Lúc', render: (m) => String(m.at || '').replace('T', ' ').slice(0, 16) },
+    { key: 'at', label: 'Lúc', render: (m) => date(m.at) },
     { key: 'to_masked', label: 'Số nhận' },
     { key: 'delivery_id', label: 'Đơn', render: (m) => (m.delivery_id ? '#' + m.delivery_id : '') },
     { key: 'text', label: 'Nội dung (có mã nhận hàng)' },

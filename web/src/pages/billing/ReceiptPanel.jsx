@@ -1,7 +1,7 @@
 // Chi tiết một phiếu thu: thu thêm, QR, liên kết thanh toán, in, yêu cầu hoàn tiền, đính kèm chứng từ.
 import { useEffect, useRef, useState } from 'react';
 import { useAction, useApi } from '../../lib/hooks.js';
-import { money } from '../../lib/format.js';
+import { date, money } from '../../lib/format.js';
 import { readAsDataUrl } from '../../lib/form.js';
 import { Async, Button, Card, Select, Stat, Stats, Table, Tag, toast } from '../../ui/index.js';
 import { fin, METHODS, RECEIPT_STATE, stateOf } from './common.js';
@@ -104,7 +104,7 @@ function PayMore({ r, id, onDone }) {
       )}
       {link && (
         <div className="card">
-          <p>Liên kết thanh toán {link.order_ref}: <b>{money(link.amount)}</b>, hết hạn {String(link.expires_at).replace('T', ' ')}.</p>
+          <p>Liên kết thanh toán {link.order_ref}: <b>{money(link.amount)}</b>, hết hạn {date(link.expires_at)}.</p>
           <textarea readOnly rows={2} value={location.origin + link.pay_path} aria-label="Đường dẫn thanh toán" />
           <p className="muted">Cổng thanh toán đang ở chế độ mô phỏng: cần đăng ký cổng thật để bệnh nhân trả bằng ví điện tử/thẻ.</p>
           <div className="toolbar">

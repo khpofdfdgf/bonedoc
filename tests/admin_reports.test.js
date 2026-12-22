@@ -177,7 +177,7 @@ test('báo cáo tùy biến và lịch gửi: mẫu chia sẻ, đúng giờ, ph�
     // lịch: kiểm tra đầu vào
     const bad = (b) => t.admin.post('/api/adm/report-schedules', { template_id: flat, frequency: 'daily', hour: 8, recipients: [m1.userId], format: 'csv', ...b });
     assert.equal((await bad({ hour: 25 })).status, 400); assert.equal((await bad({ frequency: 'weekly' })).status, 400);
-    assert.equal((await bad({ recipients: [] })).status, 400); assert.equal((await bad({ format: 'pdf' })).status, 400);
+    assert.equal((await bad({ recipients: [] })).status, 400); assert.equal((await bad({ format: 'xlsx' })).status, 400);
     assert.equal((await bad({ recipients: [99999] })).status, 400);
     const sid = (await bad({ recipients: [m1.userId, m2.userId, doc.userId], format: 'html' })).data.id;
     const wk = (await bad({ frequency: 'weekly', weekday: new Date().getDay(), recipients: [m1.userId] })).data.id;

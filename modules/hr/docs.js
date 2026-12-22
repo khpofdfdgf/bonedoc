@@ -1,6 +1,7 @@
 // Tài liệu PDF của Nhân sự (Đợt 9): hợp đồng lao động (NS-04), phiếu lương (NS-20) và báo "phiếu lương đã sẵn sàng" khi chốt kỳ.
 // Dựng bằng core/pdf.js. Phiếu lương chỉ tải được SAU KHI kỳ đã chốt (kể cả với người có quyền lương).
-// Mật khẩu PDF không bắt buộc: bản HTML mã hóa AES-256-GCM (GET /api/hr/payslips/:id/protected) vẫn giữ cho ai cần.
+// Mật khẩu PDF không bắt buộc: POST /api/hr/payslips/:id/pdf với thân { password } (tối thiểu 8 ký tự, có chữ và số) cho PDF mở bằng mật khẩu (AES-256).
+// Không có mật khẩu mặc định và mật khẩu không đi trên URL (GET có ?password / ?protected: 400). Bản HTML mã hóa: POST /api/hr/payslips/:id/protected.
 const pdf = require('../../core/pdf');
 
 const TYPE_NAME = { probation: 'HỢP ĐỒNG THỬ VIỆC', fixed: 'HỢP ĐỒNG LAO ĐỘNG XÁC ĐỊNH THỜI HẠN', indefinite: 'HỢP ĐỒNG LAO ĐỘNG KHÔNG XÁC ĐỊNH THỜI HẠN', service: 'HỢP ĐỒNG CỘNG TÁC VIÊN / DỊCH VỤ' };
@@ -58,14 +59,15 @@ module.exports = {
     });
 
     // ---------- PDF phiếu lương (chỉ kỳ đã chốt) ----------
-    r.get('/api/hr/payslips/:id/pdf', r.ANY, (q) => {
+    // GET: PDF không mật khẩu. Có ?protected hoặc ?password: 400 (mật khẩu không đi trên URL). POST { password }: PDF mở bằng mật khẩu đó.
+    const payslipPdf = (q, password) => {
       const s = db.get('SELECT s.*, p.status pstatus, p.month FROM hr_payslips s JOIN hr_pay_periods p ON p.id = s.period_id WHERE s.id = ?', Number(q.params.id)) || fail(404, 'Không thấy phiếu lương');
       const e = empOf(s.employee_id);   // ngoài phạm vi khu vực: 403
       if (e.user_id !== q.user.id && !priv(q, PAY)) fail(403, 'Không có quyền');
       if (s.pstatus !== 'locked') fail(409, 'Kỳ lương chưa được chốt, chưa tải được PDF');
       const d = JSON.parse(s.data_json), L = H.slipLines(d), org = clinicName(e.branch_id);
       const buf = build(() => {
-        const doc = pdf.create({ title: `Phiếu lương tháng ${mmyyyy(s.month)} - ${d.employee.name}`, author: org });
+        const doc = pdf.create({ title: `Phiếu lương tháng ${mmyyyy(s.month)} - ${d.employee.name}`, author: org, password });
         doc.header(() => ({ left: org, right: 'Phiếu lương - bảo mật' })).footer();
         doc.heading(`PHIẾU LƯƠNG THÁNG ${mmyyyy(s.month)}`, 1);
         doc.text(`Hợp đồng ${d.contract_number || ''} (${d.contract_type || ''})`, { color: '#555555', gap: 8 });
@@ -79,13 +81,22 @@ module.exports = {
         doc.text('Phiếu này do phần mềm Bonedoc tạo. Thắc mắc về phiếu lương: gửi khiếu nại trong Cổng nhân viên trong thời hạn quy định.', { size: 8.5, color: '#555555' });
         return doc.end();
       });
-      q.audit('download_pdf', 'hr_payslip', s.id, { month: s.month, own: e.user_id === q.user.id });
+      q.audit('download_pdf', 'hr_payslip', s.id, { month: s.month, own: e.user_id === q.user.id, protected: !!password });
       return send(q, buf, `phieu-luong-${s.month}-${d.employee.code}.pdf`);
-    });
+    };
+    r.get('/api/hr/payslips/:id/pdf', r.ANY, (q) => { H.rejectUrlPassword(q); return payslipPdf(q); });
+    r.post('/api/hr/payslips/:id/pdf', r.ANY, (q) => payslipPdf(q, H.slipPassword(q)));
 
     // ---------- Báo phiếu lương khi chốt kỳ (email payslip_ready + thông báo trong app + đẩy); KHÔNG ghi số tiền ----------
-    const once = (pid, eid, ch) => { if (db.get('SELECT 1 FROM hr_payslip_notices WHERE period_id = ? AND employee_id = ? AND channel = ?', pid, eid, ch)) return false;
-      db.run('INSERT INTO hr_payslip_notices(period_id, employee_id, channel) VALUES (?,?,?)', pid, eid, ch); return true; };
+    const noticed = (pid, eid, ch) => !!db.get('SELECT 1 FROM hr_payslip_notices WHERE period_id = ? AND employee_id = ? AND channel = ?', pid, eid, ch);
+    const mark = (pid, eid, ch) => db.run('INSERT OR IGNORE INTO hr_payslip_notices(period_id, employee_id, channel) VALUES (?,?,?)', pid, eid, ch);
+    const once = (pid, eid, ch) => { if (noticed(pid, eid, ch)) return false; mark(pid, eid, ch); return true; };
+    // B-18: thư văn bản thuần cần đường dẫn đầy đủ: địa chỉ công khai https (cài đặt reception.public_url hoặc PUBLIC_URL), không có thì đường dẫn tương đối như cũ.
+    const slipLink = () => {
+      const cfg = db.get('SELECT value FROM settings WHERE key = ?', 'reception.public_url')?.value;
+      const origin = [cfg, process.env.PUBLIC_URL].map(x => String(x || '').trim().replace(/\/+$/, '')).find(x => /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(x)) ?? '';
+      return `${origin}/m/#me_payslips`;
+    };
     H.announcePayslips = (p) => {
       const mail = ctx.platform?.services?.email, pushIds = [];
       for (const row of db.all('SELECT DISTINCT employee_id FROM hr_payslips WHERE period_id = ?', p.id)) {
@@ -94,10 +105,13 @@ module.exports = {
         try {
           if (e.user_id && once(p.id, e.id, 'app')) { H.notify(e.user_id, `Phiếu lương tháng ${p.month} đã sẵn sàng`, null, 'hr_payroll'); pushIds.push(e.user_id); }
           const to = String(e.email || '').trim();
-          if (mail && EMAIL_RE.test(to) && once(p.id, e.id, 'email')) {
-            // Lỗi gửi (chưa cấu hình, quá hạn mức) không làm hỏng việc chốt kỳ.
-            Promise.resolve(mail.send({ to, template: 'payslip_ready', vars: { period: mmyyyy(p.month), clinic: clinicName(e.branch_id), link: '/m/#me_payslips' } },
-              { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `payslip:${p.id}:${e.id}` })).catch(() => {});
+          if (mail && EMAIL_RE.test(to) && !noticed(p.id, e.id, 'email')) {
+            // B-5: chỉ đánh dấu "đã báo" SAU khi thư được nhận gửi (chưa cấu hình email, quá hạn mức: không đánh dấu, lần gọi lại sẽ gửi).
+            // Lỗi gửi không làm hỏng việc chốt kỳ.
+            const pr = Promise.resolve(mail.send({ to, template: 'payslip_ready', vars: { period: mmyyyy(p.month), clinic: clinicName(e.branch_id), link: slipLink() } },
+              { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `payslip:${p.id}:${e.id}` }));
+            mark(p.id, e.id, 'email');
+            pr.catch(() => { try { db.run('DELETE FROM hr_payslip_notices WHERE period_id = ? AND employee_id = ? AND channel = ?', p.id, e.id, 'email'); } catch { /* đóng CSDL */ } });
           }
         } catch { /* một nhân viên lỗi không chặn người khác */ }
       }

@@ -3,6 +3,7 @@
 // API công khai (gói đang bán, thông tin đơn vị, đăng ký dùng thử) và API admin hệ thống xử lý đăng ký. Xem docs/modules/marketing.md.
 // Bảng ở data/platform.db, tiền tố mk_. SĐT, email, họ tên, lời nhắn mã hóa bằng khóa chủ (pctx.PC).
 const { rateLimiter } = require('../../core/app');
+const { ipBucket } = require('../../core/ipbucket');
 const legalFile = require('../../core/legal');
 // Khóa pháp lý platform.* (xem docs/legal-keys/wave6_marketing.json); thiếu thì dùng mặc định.
 const LG = (k, d) => { try { const v = legalFile.get().platform?.[k]; return v === undefined || v === null ? d : v; } catch { return d; } };
@@ -38,6 +39,8 @@ function routes(pr, pctx) {
   const dedupeHours = () => { const n = Number(LG('trial_dedupe_hours', 24)); return Number.isFinite(n) && n > 0 ? n : 24; };
   const ipMax = () => { const n = Number(LG('trial_ip_max_per_hour', 8)); return Number.isInteger(n) && n >= 1 ? n : 8; };
   const dailyMax = () => { const n = Number(LG('trial_daily_max', 200)); return Number.isInteger(n) && n >= 1 ? n : 200; };
+// Không có mã SMS xác nhận (SMS còn mô phỏng): trần nhỏ hơn, vài IP không làm đầy hàng đợi được (rà soát Đợt 9, A-5).
+const dailyMaxNoOtp = () => { const n = Number(LG('trial_daily_max_no_otp', 30)); return Math.min(dailyMax(), Number.isInteger(n) && n >= 1 ? n : 30); };
   // Bắt buộc mã SMS khi cổng SMS chạy thật, hoặc TRIAL_REQUIRE_OTP=1 (để thử với mô phỏng). Cổng đọc lúc dùng vì mô-đun sms có thể nạp sau.
   const smsGate = () => pctx.services.sms;
   const otpRequired = () => !!(smsGate()?.live() || process.env.TRIAL_REQUIRE_OTP === '1');
@@ -107,7 +110,7 @@ function routes(pr, pctx) {
     if (!PHONE_RE.test(phone)) fail(400, 'Số điện thoại không đúng. Nhập số di động 10 số, ví dụ 0901234567.', { field: 'phone' });
     const sms = smsGate();
     if (!sms) fail(503, 'Chưa có cổng SMS. Vui lòng liên hệ trực tiếp với chúng tôi.');
-    const rk = 'trialotp:' + (q.ip || '?');
+    const rk = 'trialotp:' + (ipBucket(q.ip) || '?');   // IPv6 gộp /64 (rà soát Đợt 9, A-3)
     if (otpIpRl.count(rk) >= 10) fail(429, 'Bạn yêu cầu mã quá nhiều lần. Vui lòng thử lại sau một giờ.');
     otpIpRl.note(rk);
     return sms.otp.send({ phone, purpose: 'trial', ip: q.ip, template: 'otp_trial' });
@@ -115,7 +118,7 @@ function routes(pr, pctx) {
   pr.post('/api/platform/public/trial', pr.PUBLIC, (q) => {
     const b = q.body;
     if (b.website != null && String(b.website) !== '') fail(400, 'Yêu cầu không hợp lệ');
-    const rk = 'trial:' + (q.ip || '?');
+    const rk = 'trial:' + (ipBucket(q.ip) || '?');
     if (ipRl.count(rk) >= ipMax()) fail(429, 'Bạn gửi đăng ký quá nhiều lần. Vui lòng thử lại sau một giờ hoặc liên hệ trực tiếp với chúng tôi.');
     const full_name = text(b.full_name, 'full_name', 'Họ tên', { min: 2, max: 100 });
     const clinic_name = text(b.clinic_name, 'clinic_name', 'Tên phòng khám', { min: 2, max: 150 });
@@ -132,7 +135,7 @@ function routes(pr, pctx) {
 
     // Trần chung cho cả hệ thống (nhiều IP / IPv6 đổi liên tục không làm đầy bảng): mặc định 200 đăng ký mỗi 24 giờ.
     // Kiểm TRƯỚC khi dùng mã SMS để hết trần thì mã không bị dùng mất. (Trùng SĐT vẫn kiểm SAU mã: không thành chỗ dò số đã đăng ký.)
-    if (pdb.get('SELECT COUNT(*) n FROM mk_trials WHERE created_at >= ?', new Date(Date.now() - 864e5).toISOString()).n >= dailyMax())
+    if (pdb.get('SELECT COUNT(*) n FROM mk_trials WHERE created_at >= ?', new Date(Date.now() - 864e5).toISOString()).n >= (otpRequired() ? dailyMax() : dailyMaxNoOtp()))
       fail(429, 'Hôm nay chúng tôi nhận quá nhiều đăng ký. Vui lòng thử lại sau hoặc liên hệ trực tiếp với chúng tôi.');
     // Mã SMS: kiểm sau khi dữ liệu hợp lệ (nhập sai ô khác không làm cháy mã), trước khi lưu. Có gửi mã thì kiểm cả khi không bắt buộc.
     let verified = 0;

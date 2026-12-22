@@ -117,6 +117,26 @@ module.exports = async ({ B, base, step, shot, login }) => {
     return 'ok';
   });
 
+  await step('đồng ý đăng ảnh (A-6): bật cho một người, nhập ghi chú, lưu nháp: hiện "Đã ghi nhận đồng ý bởi ... lúc ..."; tắt thì mất', async () => {
+    await tab('Người hành nghề');
+    // bật hiển thị người đầu tiên nếu chưa bật, rồi bật đồng ý
+    await B.ev(`(() => { const d = document.querySelector('[data-user]'); const cb = d.querySelector('label.inline input[type=checkbox]'); if (!cb.checked) cb.click(); })()`);
+    must(await B.waitFor("document.querySelector('[data-user] .se-person-f')", 5000), 'không mở khung người hành nghề');
+    await B.ev(`(() => { const d = document.querySelector('[data-user]'); const l = [...d.querySelectorAll('label.inline')].find((x) => /đã đồng ý cho đăng ảnh/.test(x.textContent)); const cb = l.querySelector('input'); if (!cb.checked) cb.click(); })()`);
+    must(await B.waitFor("document.querySelector('[data-consent] input[name=photo_consent_ref]')", 5000), 'không hiện ô ghi chú đồng ý');
+    must(/Chưa ghi nhận người xác nhận/.test(await B.text('.se-consent-by')), 'trước khi lưu phải nhắc: ' + (await B.text('.se-consent-by')));
+    await B.type('[data-consent] input[name=photo_consent_ref]', 'Phiếu đồng ý số 07');
+    await B.click('[data-act="save"]');
+    must(await B.waitFor("/Đã ghi nhận đồng ý bởi .+ lúc \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}/.test((document.querySelector('.se-consent-by') || {}).innerText || '')", 8000), 'chưa ghi nhận người / lúc: ' + (await B.text('.se-consent-by')));
+    await shot('editor-dong-y-anh');
+    const msg = await B.text('.se-consent-by');
+    await B.ev(`(() => { const d = document.querySelector('[data-user]'); const l = [...d.querySelectorAll('label.inline')].find((x) => /đã đồng ý cho đăng ảnh/.test(x.textContent)); l.querySelector('input').click(); })()`);
+    must(await B.waitFor("!document.querySelector('[data-consent]')", 5000), 'tắt đồng ý mà ô ghi chú vẫn còn');
+    await B.click('[data-act="save"]');
+    await B.waitFor("/Nháp đã lưu/.test(document.querySelector('.se-bar').innerText)", 8000);
+    return msg;
+  });
+
   await step('trang chủ /pk/PK001 ở 1280 px: tên, nút Đặt lịch, Tải app, tin kèm số xác nhận, chi nhánh', async () => {
     await B.viewport(DESKTOP);
     await publicPage('/pk/PK001', '[data-sc="name"]');

@@ -7,6 +7,7 @@ const C = require('../../core/crypto');
 const D = require('./ext_data');
 const adapter = require('./adapter');
 const qr = require('./qr');
+const refill = require('./refill');   // KB-26 (Đợt 9b): nhắc người bệnh mạn tính sắp hết thuốc
 
 const MAX_ATTEMPTS = 5;
 const ALLOWED_EXT = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
@@ -71,6 +72,7 @@ module.exports = {
       if (!db.get('SELECT 1 FROM clinical_lab_refs LIMIT 1'))
         for (const r of D.LAB_REFS) db.run('INSERT INTO clinical_lab_refs(name, unit, gender, age_from, age_to, ref_low, ref_high, crit_low, crit_high) VALUES (?,?,?,?,?,?,?,?,?)', ...r);
     });
+    refill.migrate(db);
   },
 
   // ---- Hàm dùng chung cho clinical.js ----
@@ -664,5 +666,8 @@ ${rxs.length ? sec('Đơn thuốc', rxs.map(rx => `<div><b>${esc(rx.code)}</b>: 
       const ref = q.query.name ? E.labRefFor(h, q.query.name, q.query.gender, q.query.age != null ? Number(q.query.age) : null) : null;
       return q.query.name ? ref : db.all('SELECT * FROM clinical_lab_refs ORDER BY name, gender');
     });
+
+    // ---------- KB-26 (Đợt 9b) nhắc người bệnh mạn tính sắp hết thuốc ----------
+    refill.routes(r, ctx, h);
   },
 };

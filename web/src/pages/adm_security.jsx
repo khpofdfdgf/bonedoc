@@ -1,6 +1,7 @@
 // An ninh (admin): sự kiện an ninh (quét luật), cảnh báo chưa xử lý, báo cáo 2FA.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
+import { date } from '../lib/format.js';
 import { useAction, useApi } from '../lib/hooks.js';
 import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Field, Select, Stat, Stats, Table, Tag, Toolbar, promptBox, toast } from '../ui/index.js';
@@ -75,7 +76,7 @@ function Events({ items, status, onDone }) {
   });
   return (
     <Table rows={items} empty={status === 'open' ? 'Không có sự kiện an ninh đang mở' : 'Chưa có sự kiện'} emptyIcon="shield" columns={[
-      { key: 'at', label: 'Thời điểm (UTC)', render: (x) => String(x.window_end || x.created_at).replace('T', ' ').slice(0, 19) },
+      { key: 'at', label: 'Thời điểm', render: (x) => date(x.window_end || x.created_at) },
       { key: 'kind', label: 'Loại', render: (x) => KIND[x.kind] || x.kind },
       { key: 'severity', label: 'Mức', render: (x) => <Sev s={x.severity} /> },
       { key: 'who', label: 'Người dùng / IP', render: (x) => <>{x.full_name || x.username || ''} <span className="muted">{x.ip || ''}</span></> },
@@ -90,7 +91,7 @@ function Alerts({ items, onDone }) {
   const [ack] = useAction(async (a) => { await api(`/api/adm/alerts/${a.id}/ack`, 'POST', {}); toast('Đã xác nhận cảnh báo'); onDone(); });
   return (
     <Table rows={items} empty="Không có cảnh báo chưa xử lý" emptyIcon="bell" columns={[
-      { key: 'created_at', label: 'Thời điểm (UTC)' },
+      { key: 'created_at', label: 'Thời điểm', render: (x) => date(x.created_at) },
       { key: 'kind', label: 'Loại' },
       { key: 'severity', label: 'Mức', render: (a) => <Sev s={a.severity} /> },
       { key: 'message', label: 'Nội dung' },

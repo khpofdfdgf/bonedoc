@@ -362,8 +362,8 @@
       "priority": "Trung bình",
       "phase": 4,
       "acceptance": "Nhắc gửi trước ngày hẹn theo số ngày cấu hình; bệnh nhân từ chối nhận nhắc không bị gửi; báo cáo tỷ lệ tái khám đúng hẹn theo bệnh.",
-      "status": "partial",
-      "status_note": "Nhắc/lịch tái khám do module lễ tân tạo từ ngày hẹn (tôn trọng từ chối nhận tin ở CRM); báo cáo tỷ lệ tái khám đúng hẹn theo bệnh có ở clinical. Chưa có nhắc dùng thuốc mạn tính định kỳ."
+      "status": "done",
+      "status_note": "Nhắc / lịch tái khám do module lễ tân tạo từ ngày hẹn (tôn trọng từ chối nhận tin ở CRM); báo cáo tỷ lệ tái khám đúng hẹn theo bệnh. Nhắc người bệnh mạn tính hoặc đơn dài ngày sắp hết thuốc trước N ngày (mặc định 5), mỗi đơn một lần, qua app trước rồi SMS mẫu refill_remind, tin không có tên thuốc / tên bệnh; trang Tái khám có mục 'Sắp hết thuốc', phiếu khám có ô 'Đơn dài ngày' (Đợt 9). Gửi SMS thật cần đăng ký mẫu với nhà mạng."
     },
     {
       "id": "KB-27",

@@ -176,7 +176,7 @@ function Inventory() {
   const [st, apply, q] = useFiltered('/api/adm/reports/inventory', range());
   return (
     <>
-      <PeriodForm init={q} onApply={apply} actions={(read) => <Button icon="download" variant="ghost" onClick={(e) => downloadUrl('/api/adm/reports/inventory/export' + qs(read(e.currentTarget)), 'so-kho.csv')}>Xuất sổ kho (CSV)</Button>} />
+      <PeriodForm init={q} onApply={apply} actions={(read) => <><Button icon="download" variant="ghost" onClick={(e) => downloadUrl('/api/adm/reports/inventory/export' + qs(read(e.currentTarget)), 'so-kho.csv')}>Xuất sổ kho (CSV)</Button><Button icon="download" variant="ghost" onClick={(e) => downloadUrl('/api/adm/reports/inventory/export' + qs({ ...read(e.currentTarget), format: 'pdf' }), 'so-kho.pdf')}>Tải PDF</Button></>} />
       <Async state={st}>
           {(r) => {
             if (!r.available) return <Empty text="Chưa có dữ liệu kho" icon="package" />;

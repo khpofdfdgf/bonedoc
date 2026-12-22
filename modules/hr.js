@@ -6,6 +6,9 @@ const payX = require('./hr/pay');
 const extX = require('./hr/ext');
 const peopleX = require('./hr/people');
 const docsX = require('./hr/docs');
+// B-4: số tài khoản trong phiếu lương (data_json) luôn che, chỉ giữ 4 số cuối.
+const maskBank = (s) => (s ? '****' + String(s).replace(/\s+/g, '').slice(-4) : s);
+const isMaskedBank = (s) => /^\*{4}\d{0,4}$/.test(String(s));
 
 const HR = ['hr', 'manager'];                       // quản lý nhân sự
 const VIEW = ['hr', 'manager', 'accountant'];       // xem hồ sơ/lương
@@ -126,6 +129,15 @@ module.exports = {
     addCol('hr_overtime', 'consent_at', 'TEXT');
     addCol('hr_overtime', 'consent_by', 'INTEGER');
     org.migrate(db); timeX.migrate(db); payX.migrate(db); extX.migrate(db); peopleX.migrate(db); docsX.migrate(db);
+    // B-4: che số tài khoản trong các phiếu lương đã có (chạy mỗi lần khởi động, chỉ đụng phiếu còn số đầy đủ nên chạy lại an toàn).
+    // Phiếu của kỳ đã chốt bị trigger chặn sửa: tắt trigger trong chính giao dịch này rồi dựng lại.
+    const stale = db.all(`SELECT id, data_json FROM hr_payslips WHERE data_json LIKE '%"bank_account":"%'`).filter(s => { try { const b = JSON.parse(s.data_json).employee?.bank_account; return b && !isMaskedBank(b); } catch { return false; } });
+    if (stale.length) db.tx(() => {
+      db.exec('DROP TRIGGER IF EXISTS hr_payslips_locked_upd');
+      for (const s of stale) { const d = JSON.parse(s.data_json); d.employee.bank_account = maskBank(d.employee.bank_account); db.run('UPDATE hr_payslips SET data_json = ? WHERE id = ?', JSON.stringify(d), s.id); }
+      db.exec(`CREATE TRIGGER IF NOT EXISTS hr_payslips_locked_upd BEFORE UPDATE ON hr_payslips
+        WHEN (SELECT status FROM hr_pay_periods WHERE id = OLD.period_id) = 'locked' BEGIN SELECT RAISE(ABORT, 'Kỳ lương đã khóa'); END;`);
+    });
   },
 
   routes(r0, ctx) {
@@ -613,7 +625,7 @@ module.exports = {
           if (slip.negative) warnings.push('Thực lĩnh âm');
           const pv = prev && db.get('SELECT net FROM hr_payslips WHERE period_id = ? AND employee_id = ?', prev.id, e.id);
           if (pv && pv.net > 0 && Math.abs(slip.net - pv.net) / pv.net > 0.3) warnings.push('Lệch trên 30% so với kỳ trước');
-          const data = { employee: { id: e.id, code: e.code, name: e.full_name, position: e.position, department: e.department, bank_account: e.bank_account, bank_name: e.bank_name },
+          const data = { employee: { id: e.id, code: e.code, name: e.full_name, position: e.position, department: e.department, bank_account: maskBank(e.bank_account), bank_name: e.bank_name },   // B-4: phiếu chỉ giữ số che; số đầy đủ đọc từ hr_employees (H.bankOf)
             month: p.month, contract_id: bi.contract.id, contract_type: bi.contract.type, contract_number: bi.contract.number, input: bi.inp, ...slip, ...bi.extra, commission_base: bi.commissionBase, warnings };
           db.run('INSERT INTO hr_payslips(period_id, employee_id, data_json, gross, net) VALUES (?,?,?,?,?)', p.id, e.id, JSON.stringify(data), slip.gross, slip.net);
           out.push({ employee_id: e.id, name: e.full_name, gross: slip.gross, net: slip.net, warnings });
@@ -708,8 +720,9 @@ ${(d.warnings || []).length ? `<p class="warn noprint">Lưu ý: ${esc(d.warnings
       const lines = [['STT', 'Ho ten', 'So tai khoan', 'Ngan hang', 'So tien', 'Noi dung'].join(',')];
       let i = 0, total = 0;
       for (const d of H.slipsInScope(q, p.id)) {
-        if (d.net <= 0 || !d.employee.bank_account) continue;
-        lines.push([++i, d.employee.name, d.employee.bank_account, d.employee.bank_name || '', d.net, `Luong thang ${p.month}`].map(csvCell).join(',')); total += d.net;
+        const bk = H.bankOf(d.employee.id);   // số đầy đủ lấy từ hồ sơ nhân viên (đã mã hóa), không từ phiếu
+        if (d.net <= 0 || !bk.bank_account) continue;
+        lines.push([++i, d.employee.name, bk.bank_account, bk.bank_name || d.employee.bank_name || '', d.net, `Luong thang ${p.month}`].map(csvCell).join(',')); total += d.net;
       }
       q.audit('export', 'hr_bank_csv', p.id, { rows: i, total });
       return q.file('\uFEFF' + lines.join('\r\n') + '\r\n', 'text/csv; charset=utf-8', `luong-${p.month}.csv`);

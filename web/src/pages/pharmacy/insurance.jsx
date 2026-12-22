@@ -95,6 +95,7 @@ function ClaimsBody({ claims, rv, ins, reload }) {
           ) },
           { key: 'act', label: '', className: 'actions', render: (c) => (
             <>
+              <a href={`/api/ph/insurance/claims/${c.id}/pdf`} download><button type="button" className="ghost btn-icon" title="Tải PDF hồ sơ" aria-label="Tải PDF hồ sơ"><Icon name="file-medical" size={16} /></button></a>
               <a href={`/api/ph/insurance/claims/${c.id}/export`} download><button type="button" className="ghost btn-icon" title="Xuất Excel (CSV)" aria-label="Xuất Excel (CSV)"><Icon name="download" size={16} /></button></a>
               {c.status === 'draft' && <Button disabled={busy} onClick={() => post(c, 'send')}>Gửi</Button>}
               {c.status === 'sent' && <Button disabled={busy} onClick={() => post(c, 'decide', { decision: 'approved' })}>Được duyệt</Button>}

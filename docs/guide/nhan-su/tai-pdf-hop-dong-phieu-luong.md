@@ -3,7 +3,6 @@ title: Tải PDF hợp đồng và phiếu lương
 description: Nhân sự và kế toán tải hợp đồng lao động, phiếu lương dạng PDF; nhân viên tải bản của chính mình.
 roles: [hr, manager, accountant, doctor, nurse, receptionist]
 menus: [hr_contracts, hr_payroll, hr_portal]
-apps: [m:tt, m:bs, m:dd, m:ktv, m:ds, m:ql, m:gh]
 order: 30
 ---
 Hợp đồng lao động và phiếu lương có bản PDF để lưu hoặc in. Phiếu lương chỉ tải được sau khi kế toán đã chốt kỳ lương.
@@ -20,4 +19,4 @@ Hợp đồng lao động và phiếu lương có bản PDF để lưu hoặc in
 - Trên máy tính: menu **Cổng nhân viên**, bấm **Tải PDF** ở hợp đồng hoặc phiếu lương. Menu **Lương** cũng có nút **Tải PDF**.
 - Trên điện thoại (app /m): **Tôi** > **Phiếu lương, hợp đồng**, bấm vào dòng cần tải.
 
-> **Lưu ý:** Kỳ chưa chốt thì chưa có PDF phiếu lương. Mỗi lượt tải đều được ghi nhật ký. Nhân viên chỉ tải được phiếu và hợp đồng của mình. Cần bản có mật khẩu thì dùng **Bản mã hóa** ở Cổng nhân viên.
+> **Lưu ý:** Kỳ chưa chốt thì chưa có PDF phiếu lương. Mỗi lượt tải đều được ghi nhật ký. Nhân viên chỉ tải được phiếu và hợp đồng của mình. Cần bản có mật khẩu thì bấm **Tải PDF có mật khẩu** (Cổng nhân viên, menu **Lương**, hoặc app /m ở dòng **PDF có mật khẩu**), nhập mật khẩu hai lần rồi bấm **Tải PDF**. Mật khẩu do bạn tự đặt: tối thiểu 8 ký tự, có cả chữ và số. Hệ thống không đặt sẵn mật khẩu (không dùng số CCCD) và không lưu mật khẩu, quên thì tải lại với mật khẩu mới.

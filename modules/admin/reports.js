@@ -1,5 +1,6 @@
 // Phần mở rộng module admin: báo cáo (QL-13, 16, 17, 20) và giám sát an ninh (QL-35, báo cáo 2FA). Xem docs/modules/admin.md.
 // Mọi báo cáo áp phạm vi khu vực 'reports' của người xem (q.scope). Báo cáo bệnh phổ biến chỉ trả số liệu tổng hợp, ẩn ô nhỏ.
+const reportPdf = require('../_lib/report-pdf');
 const DEFAULT_MIN_CELL = 3;               // đề xuất khóa pháp lý statistics.min_cell (docs/legal-keys/admin.json)
 const MAX_ROWS = 5000;                    // giới hạn dòng một lần chạy báo cáo tùy biến (shortcut: cắt cứng, cần phân trang/xuất nền nếu dữ liệu lớn hơn)
 const FILE_KEEP_DAYS = 30;                // tệp báo cáo tạo sẵn lưu trong phần mềm 30 ngày (QL-20 / KT-28)
@@ -49,7 +50,7 @@ function migrate(db) {
     id INTEGER PRIMARY KEY, schedule_id INTEGER NOT NULL, template_id INTEGER NOT NULL, period_key TEXT NOT NULL, recipient_id INTEGER NOT NULL,
     status TEXT NOT NULL, reason TEXT, rows INTEGER, format TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP,   -- status: ok | skipped | error
     UNIQUE(schedule_id, period_key, recipient_id));
-  -- Hàng đợi email giả lập: chưa gửi thật. Cần đăng ký SMTP/nhà cung cấp email; PDF/Excel thật cần thư viện nên hiện xuất CSV/HTML in được.
+  -- Hàng đợi email giả lập: chưa gửi thật. Cần đăng ký SMTP/nhà cung cấp email; tệp là CSV, HTML in được hoặc PDF (PDF lưu base64).
   CREATE TABLE IF NOT EXISTS adm_report_outbox(
     id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES adm_report_runs(id), to_user_id INTEGER NOT NULL, to_email TEXT, subject TEXT NOT NULL,
     format TEXT NOT NULL, filename TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',   -- queued | no_address
@@ -344,6 +345,8 @@ function routes(r, ctx, H) {
     if (!dsAllowed(user, ds)) fail(403, 'Vai trò của bạn không được dùng tập dữ liệu này');
     const name = String(b.name ?? old?.name ?? '').trim();
     if (!name || name.length > 100) fail(400, 'Thiếu tên mẫu hoặc tên quá dài (tối đa 100 ký tự)');
+    // B-19: tên mẫu được đưa vào email "báo cáo sẵn sàng" gửi người khác: không cho tên giống đường dẫn / địa chỉ thư (dùng để giả mạo thông báo)
+    if (/https?:|ftp:|www\.|:\/\/|@|\b[a-z0-9-]+\.(com|net|org|vn|io|info|xyz|top|ru|cn)\b/i.test(name)) fail(400, 'Tên mẫu không được chứa đường dẫn web hoặc địa chỉ email', { field: 'name' });
     const columns = strArr(b.columns ?? (old ? JSON.parse(old.columns || '[]') : []), 'columns'), groupBy = strArr(b.group_by ?? (old ? JSON.parse(old.group_by || '[]') : []), 'group_by');
     const badC = columns.filter(c => !ds.columns[c]); if (badC.length) fail(400, `Cột không hợp lệ: ${badC.join(', ')}`);
     const badG = groupBy.filter(c => !ds.groupable.includes(c)); if (badG.length) fail(400, `Không nhóm được theo: ${badG.join(', ')}`);
@@ -378,6 +381,16 @@ function routes(r, ctx, H) {
     const labels = { ...Object.fromEntries(Object.entries(ds.columns).map(([k, c]) => [k, c.label])), n: 'Số dòng' };
     return { dataset: tpl.dataset, columns: cols.map(k => ({ key: k, label: labels[k] })), rows: out, truncated, filters: f };
   }
+  // PDF cùng dữ liệu, cùng phạm vi với CSV (res đã chạy dưới quyền và phạm vi của người xem). Tối đa 5.000 dòng, quá thì 413 bảo dùng CSV.
+  const MONEY_COLS = new Set(['amount', 'revenue']);
+  const pdfOf = (user, tpl, res, by = user) => {
+    const f = res.filters || {}, ds = DATASETS[tpl.dataset];
+    const branch = f.branch_id ? db.get('SELECT name FROM branches WHERE id = ?', f.branch_id)?.name ?? `#${f.branch_id}` : null;
+    const groups = (tpl.group_by || []).map(k => ds.columns[k]?.label ?? k).join(', ');
+    return reportPdf.make(fail, { title: tpl.name, clinic: reportPdf.clinicName(db, ctx), user: by, truncated: res.truncated,
+      filters: [['Tập dữ liệu', ds.label], ['Từ ngày', f.from], ['Đến ngày', f.to], ['Chi nhánh', branch], ['Khu vực', f.region_id ? `#${f.region_id}` : null], ['Trạng thái', f.status], ['Nhóm theo', groups]],
+      sections: [{ columns: res.columns.map(c => ({ key: c.key, label: c.label, type: MONEY_COLS.has(c.key) ? 'money' : undefined })), rows: res.rows }] });
+  };
   const csvOf = (res) => toCsv(res.columns.map(c => c.label), res.rows.map(x => res.columns.map(c => x[c.key])));
   const htmlOf = (title, res) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escHtml(title)}</title><style>body{font-family:sans-serif}table{border-collapse:collapse}th,td{border:1px solid #999;padding:4px 8px;text-align:left}</style></head><body>
 <h2>${escHtml(title)}</h2><p>Kỳ: ${escHtml(res.filters.from ?? '')} → ${escHtml(res.filters.to ?? '')}. Số dòng: ${res.rows.length}${res.truncated ? ` (cắt ở ${MAX_ROWS} dòng)` : ''}.</p>
@@ -412,9 +425,11 @@ function routes(r, ctx, H) {
     const t = tplFor(q, q.params.id), tpl = { ...tplView(t) };
     if (!t.active) fail(409, 'Mẫu đã ngừng dùng');
     const over = {}; for (const k of ['from', 'to', 'period']) { const x = q.body[k] ?? q.query[k]; if (x) over[k] = x; }
-    const res = runDataset(viewerOf(q), tpl, over, q.legal), csv = (q.query.format ?? q.body.format) === 'csv';
-    q.audit(csv ? 'export' : 'read', 'report_template', t.id, { dataset: t.dataset, rows: res.rows.length, format: csv ? 'csv' : 'json' });
+    const res = runDataset(viewerOf(q), tpl, over, q.legal), fmt = q.query.format ?? q.body.format, csv = fmt === 'csv', isPdf = fmt === 'pdf';
+    const buf = isPdf ? pdfOf(q.user, tpl, res) : null;   // quá 5.000 dòng: lỗi 413, không ghi audit xuất
+    q.audit(csv || isPdf ? 'export' : 'read', 'report_template', t.id, { dataset: t.dataset, rows: res.rows.length, format: isPdf ? 'pdf' : csv ? 'csv' : 'json' });
     if (csv) return send(q, csvOf(res), 'text/csv; charset=utf-8', `bao-cao-${t.id}.csv`);
+    if (isPdf) return send(q, buf, 'application/pdf', `bao-cao-${t.id}.pdf`);
     return { template: { id: t.id, name: t.name, dataset: t.dataset }, generated_at: new Date().toISOString(), ...res };
   };
   r.post('/api/adm/report-templates/:id/run', MGR, runTemplate);
@@ -429,7 +444,7 @@ function routes(r, ctx, H) {
     const frequency = b.frequency ?? o.frequency, hour = Number(b.hour ?? o.hour), format = b.format ?? o.format ?? 'csv';
     if (!['daily', 'weekly', 'monthly'].includes(frequency)) fail(400, 'frequency phải là daily, weekly hoặc monthly');
     if (!Number.isInteger(hour) || hour < 0 || hour > 23) fail(400, 'hour phải từ 0 đến 23');
-    if (!['csv', 'html'].includes(format)) fail(400, 'format phải là csv hoặc html (PDF/Excel thật cần thư viện, chưa hỗ trợ)');
+    if (!['csv', 'html', 'pdf'].includes(format)) fail(400, 'format phải là csv, html hoặc pdf');
     let weekday = null, day = null;
     if (frequency === 'weekly') { weekday = Number(b.weekday ?? o.weekday); if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) fail(400, 'weekday phải từ 0 (Chủ nhật) đến 6'); }
     if (frequency === 'monthly') { day = Number(b.day ?? o.day); if (!Number.isInteger(day) || day < 1 || day > 28) fail(400, 'day phải từ 1 đến 28'); }
@@ -469,7 +484,9 @@ function routes(r, ctx, H) {
       const viewer = { ...u, roles, isOwner: u.kind === 'owner' }, v = { user: viewer, scope: ctx.scopeOf(viewer) };   // phạm vi dữ liệu của CHÍNH người nhận
       if (!dsAllowed(viewer, DATASETS[t.dataset])) { rec(uid, 'skipped', 'Người nhận không có quyền với tập dữ liệu này', null); continue; }
       try {
-        const res = runDataset(v, tpl, {}, legal), body = s.format === 'html' ? htmlOf(t.name, res) : csvOf(res);
+        const res = runDataset(v, tpl, {}, legal);
+        // PDF lưu dạng base64 trong cùng cột body (mã hóa như CSV/HTML); đọc lại ở /api/adm/report-runs/:id/file
+        const body = s.format === 'html' ? htmlOf(t.name, res) : s.format === 'pdf' ? pdfOf(viewer, tpl, res, { full_name: `${u.full_name} (theo lịch)` }).toString('base64') : csvOf(res);
         const r2 = rec(uid, 'ok', null, res.rows.length, body, `bao-cao-${t.id}-${key.replace(':', '-')}.${s.format}`, u.email || null, `[Báo cáo] ${t.name} (${key.slice(2)})`);
         if (r2.changes) { q.audit('export', 'report_run', r2.id, { schedule_id: s.id, recipient_id: uid, dataset: t.dataset, rows: res.rows.length }); notifyReady(r2.id, u, t.name); }
       } catch (e) { rec(uid, 'error', String(e.message || e).slice(0, 300), null); }
@@ -534,6 +551,7 @@ function routes(r, ctx, H) {
     const t = db.get('SELECT * FROM adm_report_templates WHERE id = ?', o.template_id);
     if (!t || !t.active || !DATASETS[t.dataset] || !dsAllowed(viewerOfUser(q.user), DATASETS[t.dataset])) fail(403, 'Bạn không còn quyền xem báo cáo này');
     q.audit('export', 'report_run', id, { download: true, dataset: t.dataset });
+    if (o.format === 'pdf') return q.file(Buffer.from(o.body, 'base64'), 'application/pdf', o.filename);
     return q.file(o.body, o.format === 'html' ? 'text/html; charset=utf-8' : 'text/csv; charset=utf-8', o.filename);
   });
   const parseNow = (x) => {
@@ -548,10 +566,10 @@ function routes(r, ctx, H) {
     q.audit('create', 'report_schedule', id, { template_id: s.template_id, frequency: s.frequency, recipients: s.recipients.length }); return { id };
   });
   r.get('/api/adm/report-schedules', MGR, (q) => {
-    const ran = runDue(q, new Date(), q.legal);   // gọi danh sách cũng chạy các lịch đến hạn (cron tay): mỗi kỳ chỉ một lần nhờ khóa kỳ
-    return { ran_due: ran.due, items: db.all(`SELECT s.*, t.name AS template FROM adm_report_schedules s JOIN adm_report_templates t ON t.id = s.template_id
+    // B-17: GET chỉ đọc. Lịch đến hạn do platform/modules/sched.js chạy mỗi 5 phút; chạy tay dùng POST /api/adm/report-schedules/run-due.
+    return { items: db.all(`SELECT s.*, t.name AS template FROM adm_report_schedules s JOIN adm_report_templates t ON t.id = s.template_id
       WHERE (? = 1 OR s.created_by = ?) ORDER BY s.id DESC LIMIT 500`, q.user.isOwner ? 1 : 0, q.user.id).map(schedView),
-      note: 'Email là hàng đợi giả lập (adm_report_outbox): cần đăng ký SMTP/nhà cung cấp email. PDF/Excel thật cần thư viện nên hiện xuất CSV/HTML in được.' };
+      note: 'Email là hàng đợi giả lập (adm_report_outbox): cần đăng ký SMTP/nhà cung cấp email. Tệp báo cáo theo lịch (CSV, HTML hoặc PDF) lưu trong phần mềm 30 ngày, chỉ người nhận tải.' };
   });
   r.put('/api/adm/report-schedules/:id', MGR, (q) => {
     const old = db.get('SELECT * FROM adm_report_schedules WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy lịch');

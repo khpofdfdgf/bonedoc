@@ -12,6 +12,7 @@ export default function MedReminders({ profile }) {
   const [names, setNames] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toggle] = useAct((r) => papi(`/meds/reminders/${r.id}`, 'PUT', { active: !r.active }), { ok: (r) => (r.active ? 'Đã bật nhắc' : 'Đã tắt nhắc'), after: st.reload });
+  const [togglePush] = useAct((r) => papi(`/meds/reminders/${r.id}`, 'PUT', { push: !r.push }), { ok: (r) => (r.push ? 'Đã bật thông báo đẩy' : 'Đã tắt thông báo đẩy'), after: st.reload });
   const [del] = useAct((r) => papi(`/meds/reminders/${r.id}/delete`, 'POST', {}), { ok: 'Đã xóa lời nhắc', after: st.reload });
   const remove = async (r) => { if (await ask(`Xóa lời nhắc "${r.name}"?`, { ok: 'Xóa', danger: true })) del(r); };
   const download = async () => { setBusy(true); try { await openFile(`/meds/reminders.ics?profile_id=${profile.id}&names=${names ? 1 : 0}`, 'nhac-uong-thuoc.ics'); } finally { setBusy(false); } };
@@ -30,8 +31,10 @@ export default function MedReminders({ profile }) {
                       <div className="pa-row-between"><b>{r.name}</b>{r.active ? <Badge tone="ok">Đang nhắc</Badge> : <Badge>Đã tắt</Badge>}</div>
                       <p className="th-sub">{r.times.join(' · ')} · {rangeText(r)}</p>
                       {r.stopped ? <p className="th-sub">{r.stopped}</p> : null}
+                      {r.active ? <p className="th-sub" data-push={r.push ? 'on' : 'off'}>{r.push ? 'Có thông báo đẩy đúng giờ uống (cần bật thông báo trong Tài khoản).' : 'Đã tắt thông báo đẩy cho lời nhắc này.'}</p> : null}
                       <div className="pa-row">
                         <Btn kind="secondary" icon="edit" onClick={() => setSheet({ id: r.id, name: r.name, times: r.times, start_date: r.start_date, end_date: r.end_date })}>Sửa giờ</Btn>
+                        {r.active ? <Btn kind="ghost" data-act="push-toggle" onClick={() => togglePush(r)}>{r.push ? 'Tắt đẩy' : 'Bật đẩy'}</Btn> : null}
                         <Btn kind="ghost" onClick={() => toggle(r)}>{r.active ? 'Tắt' : 'Bật lại'}</Btn>
                         <Btn kind="ghost" icon="trash" onClick={() => remove(r)}>Xóa</Btn>
                       </div>

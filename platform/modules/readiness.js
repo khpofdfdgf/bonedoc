@@ -83,6 +83,13 @@ function evaluate(env, deps) {
       ? row('backup_key', 'Khóa sao lưu', 'warn', 'Khóa sao lưu không đúng dạng 64 ký tự hex hoặc trùng khóa chủ.', 'Đặt CLINIC_BACKUP_KEY là chuỗi 64 ký tự hex khác CLINIC_KEY.', ['CLINIC_BACKUP_KEY'])
       : row('backup_key', 'Khóa sao lưu', 'ok', 'Đã có khóa sao lưu riêng. Nhớ lưu một bản ở nơi riêng: mất khóa là không giải mã được bản sao lưu.', '', ['CLINIC_BACKUP_KEY']));
 
+  // Múi giờ máy chủ: giờ địa phương, ranh giới ngày (hàng chờ, báo cáo), giờ yên tĩnh và lịch sao lưu đều theo múi giờ của tiến trình (docs/VAN_HANH.md, mục 7).
+  const tzOff = deps.tzOffsetMin ?? -new Date().getTimezoneOffset();
+  rows.push(tzOff === 420
+    ? row('timezone', 'Múi giờ máy chủ', 'ok', 'Máy chủ chạy theo giờ Việt Nam (+07:00).', '', ['TZ'])
+    : row('timezone', 'Múi giờ máy chủ', 'warn', `Máy chủ đang chạy ở UTC${tzOff >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(tzOff) / 60)).padStart(2, '0')}:${String(Math.abs(tzOff) % 60).padStart(2, '0')}, không phải +07:00: ngày đổi sai giờ, giờ yên tĩnh và lịch sao lưu lệch.`,
+      'Đặt TZ=Asia/Ho_Chi_Minh trong tệp môi trường (Windows: đặt múi giờ hệ thống là SE Asia Standard Time) rồi khởi động lại.', ['TZ']));
+
   const pu = env.PUBLIC_URL;
   rows.push(httpsOrigin(pu) ? row('public_url', 'Địa chỉ công khai (PUBLIC_URL)', 'ok', 'Đã đặt địa chỉ https.', '', ['PUBLIC_URL'])
     : httpOrigin(pu) ? row('public_url', 'Địa chỉ công khai (PUBLIC_URL)', 'warn', 'Địa chỉ đang là http, không phải https.', 'Đặt PUBLIC_URL dạng https://ten-mien-cua-ban.vn (không có dấu / ở cuối).', ['PUBLIC_URL'])

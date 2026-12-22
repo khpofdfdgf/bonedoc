@@ -97,6 +97,7 @@ export function ReportTab({ drugs, canWh }) {
         <Field label="Đến ngày"><input type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} /></Field>
         <Button variant="pri" icon="search" onClick={() => (JSON.stringify(draft) === JSON.stringify(range) ? nxt.reload() : setRange(draft))}>Xem</Button>
         <DownloadButton url={`/api/ph/reports/nxt?${q}&format=csv`} name="nhap-xuat-ton.csv">Xuất Excel (CSV)</DownloadButton>
+        <DownloadButton url={`/api/ph/reports/nxt?${q}&format=pdf`} name="nhap-xuat-ton.pdf">Tải PDF</DownloadButton>
       </Toolbar>
       <Card title="Nhập - xuất - tồn">
         <Async state={nxt}>

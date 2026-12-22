@@ -352,8 +352,8 @@
       "priority": "Trung bình",
       "phase": 6,
       "acceptance": "Phân tách đúng phần bảo hiểm và phần tự trả trên hóa đơn; không vượt hạn mức gói; tạo được bảng kê hồ sơ theo kỳ ra Excel/PDF; hồ sơ bị từ chối ghi lý do và có thể gửi lại; công nợ phải thu bảo hiểm khớp với tổng hồ sơ chưa thanh toán.",
-      "status": "partial",
-      "status_note": "Đã làm: gói bảo hiểm (tỷ lệ, hạn mức, danh mục chi trả), hợp đồng của bệnh nhân, tách phần BH/tự trả theo lượt khám (ctx.services.insurance.split cho tài chính), hồ sơ theo kỳ, trạng thái Đã gửi/Đã duyệt/Từ chối (có lý do, gửi lại)/Đã thanh toán, công nợ phải thu khớp hồ sơ, xuất CSV mở bằng Excel. Còn thiếu: gửi hồ sơ điện tử cho từng công ty bảo hiểm (cần đăng ký), xuất PDF, in phần tách trực tiếp trên hóa đơn (do module tài chính gọi dịch vụ)."
+      "status": "done",
+      "status_note": "Gói bảo hiểm (tỷ lệ, hạn mức, danh mục chi trả), hợp đồng của bệnh nhân, tách phần BH / tự trả theo lượt khám, hồ sơ theo kỳ (Đã gửi / Đã duyệt / Từ chối có lý do, gửi lại / Đã thanh toán), công nợ phải thu khớp hồ sơ, xuất CSV và PDF (Đợt 9, chỉ mã bệnh nhân); phiếu thu in phần bảo hiểm chi trả và phần người bệnh trả. Gửi hồ sơ điện tử cho từng công ty bảo hiểm cần đăng ký riêng."
     },
     {
       "id": "KT-25",
@@ -412,7 +412,7 @@
       "phase": 7,
       "acceptance": "Số liệu các báo cáo khớp nhau và khớp thẻ kho/sổ công nợ; báo cáo 12 tháng dữ liệu tải dưới 10 giây; xuất file đúng định dạng và đúng phân quyền chi nhánh; báo cáo theo lịch gửi đúng giờ cấu hình.",
       "status": "partial",
-      "status_note": "Đã làm (lọc theo phạm vi khu vực phần reports): nhập-xuất-tồn, giá trị tồn, bán chạy/tồn chậm, báo cáo gộp theo chi nhánh (CSV), doanh thu bán lẻ và bán buôn, công nợ NCC/đối tác theo tuổi nợ, hủy, sổ KSĐB, hoa hồng/chuyển tuyến/xét nghiệm/bảo hiểm theo đối tác. Chưa làm: xuất PDF (không dùng thư viện ngoài), gửi báo cáo theo lịch qua email (cần nhà cung cấp email), chưa đo tải 12 tháng dữ liệu."
+      "status_note": "Đã làm (lọc theo phạm vi khu vực): nhập-xuất-tồn, giá trị tồn, bán chạy / tồn chậm, báo cáo gộp theo chi nhánh, doanh thu bán lẻ và bán buôn, công nợ NCC / đối tác theo tuổi nợ, hủy, sổ KSĐB, hoa hồng / chuyển tuyến / xét nghiệm / bảo hiểm theo đối tác; xuất CSV và PDF tối đa 5.000 dòng (Đợt 9). Còn: đo tải 12 tháng dữ liệu; lịch gửi tự động hiện chỉ có cho các tập dữ liệu của Báo cáo tùy biến (QL-20)."
     },
     {
       "id": "KT-29",

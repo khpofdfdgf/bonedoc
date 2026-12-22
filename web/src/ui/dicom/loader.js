@@ -1,6 +1,7 @@
 // Tải và giải tệp cho DicomViewer: hàng đợi ưu tiên (4 tải song song), bộ đệm giới hạn dung lượng (LRU).
 import { decodeFrames, inflateDeflated } from './parse.js';
 import { frameBytes, normalizeFrame } from './render.js';
+import { assertImageSize } from './imgsize.js';
 
 // Tải mặc định: cookie phiên + header chống CSRF của app nhân viên (X-Clinic lấy từ localStorage nếu có).
 export async function defaultLoad(url) {
@@ -19,6 +20,8 @@ const isDicom = (buf) => {
 // Biến ArrayBuffer thành { frames: [khung chuẩn hóa], bytes }. Ném Error(tiếng Việt) khi không xem được.
 export async function decodeBuffer(buf, file = {}) {
   if (file.kind === 'image' || (file.kind !== 'dicom' && !isDicom(buf))) {
+    const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 4 * 1024 * 1024));
+    if ((head[0] === 0xFF && head[1] === 0xD8) || (head[0] === 0x89 && head[1] === 0x50)) assertImageSize(head);   // JPEG / PNG: chặn ảnh khai báo kích thước khổng lồ TRƯỚC khi giải mã
     if (typeof createImageBitmap !== 'function') throw new Error('Trình duyệt không hiển thị được ảnh này.');
     let bmp;
     try { bmp = await createImageBitmap(new Blob([buf])); } catch { throw new Error('Tệp không phải ảnh hợp lệ.'); }

@@ -84,6 +84,7 @@ function TemplatesBody({ dsList, tpls, reload, uid }) {
               <div className="toolbar">
                 <Button variant="ghost" icon="eye" disabled={running} onClick={() => run(t.id)}>Chạy</Button>
                 <Button variant="ghost" icon="download" onClick={() => downloadUrl(`/api/adm/report-templates/${t.id}/run?format=csv`, `bao-cao-${t.id}.csv`)}>CSV</Button>
+                <Button variant="ghost" icon="download" data-a="pdf" onClick={() => downloadUrl(`/api/adm/report-templates/${t.id}/run?format=pdf`, `bao-cao-${t.id}.pdf`).catch(() => {})}>Tải PDF</Button>
                 {t.owner_id === uid && <Button variant="ghost" icon="edit" onClick={() => edit(t)}>Sửa</Button>}
               </div>
             ) },
@@ -99,7 +100,7 @@ function TemplatesBody({ dsList, tpls, reload, uid }) {
             columns={res.columns.map((c) => ({ key: c.key, label: c.label, render: (x) => (x[c.key] == null ? '' : String(x[c.key])) }))}
           />
           <p className="muted">
-            {res.rows.length} dòng{res.rows.length > 200 ? ' (hiển thị 200 dòng đầu, tải CSV để xem đủ)' : ''}
+            {res.rows.length} dòng{res.rows.length > 200 ? ' (hiển thị 200 dòng đầu, tải CSV để xem đủ; PDF tối đa 5.000 dòng)' : ''}
             {res.truncated ? '; kết quả bị cắt ở giới hạn tối đa' : ''}. Chạy theo phạm vi dữ liệu của bạn.
           </p>
         </Card>
@@ -194,7 +195,7 @@ function ScheduleForm({ tpls, users, after }) {
         <Field label="Giờ gửi (0-23)"><input name="hour" type="number" min="0" max="23" value={f.hour} onChange={(e) => set({ hour: e.target.value })} /></Field>
         {f.frequency === 'weekly' && <Field label="Thứ"><Select name="weekday" value={f.weekday} options={WEEKDAYS.map((w, i) => [i, w])} onChange={(e) => set({ weekday: e.target.value })} /></Field>}
         {f.frequency === 'monthly' && <Field label="Ngày trong tháng (1-28)"><input name="day" type="number" min="1" max="28" value={f.day} onChange={(e) => set({ day: e.target.value })} /></Field>}
-        <Field label="Định dạng"><Select name="format" value={f.format} options={[['csv', 'CSV (mở bằng Excel)'], ['html', 'HTML in được']]} onChange={(e) => set({ format: e.target.value })} /></Field>
+        <Field label="Định dạng"><Select name="format" value={f.format} options={[['csv', 'CSV (mở bằng Excel)'], ['pdf', 'PDF (tối đa 5.000 dòng)'], ['html', 'HTML in được']]} onChange={(e) => set({ format: e.target.value })} /></Field>
       </FormGrid>
       <fieldset><legend>Người nhận (mỗi người nhận số liệu theo phạm vi của chính họ)</legend>
         <Checks items={users.map((u) => ({ key: u.id, label: u.full_name }))} value={f.recipients} onChange={(v) => set({ recipients: v })} />

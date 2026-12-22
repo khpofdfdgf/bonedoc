@@ -12,6 +12,7 @@ User=bonedoc
 Group=bonedoc
 WorkingDirectory=/opt/bonedoc
 EnvironmentFile=/etc/bonedoc/bonedoc.env
+Environment=TZ=Asia/Ho_Chi_Minh
 ExecStart=/usr/bin/node --no-warnings /opt/bonedoc/server.js
 Restart=on-failure
 RestartSec=5
@@ -30,6 +31,21 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=true
 ReadWritePaths=/var/lib/bonedoc
 StateDirectory=bonedoc
+# B-2: tệp CSDL, bản sao lưu và tệp tạm chỉ chủ tài khoản bonedoc đọc được (người dùng Linux khác trên máy không đọc được)
+UMask=0077
+StateDirectoryMode=0700
+# Hạn chế thêm, đã chọn để Node.js vẫn chạy (KHÔNG đặt MemoryDenyWriteExecute: làm hỏng bộ biên dịch JIT của V8)
+ProtectProc=invisible
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
 
 [Install]
 WantedBy=multi-user.target

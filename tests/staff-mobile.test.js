@@ -25,8 +25,7 @@ test('m0: giờ UTC của SQLite và giờ địa phương (staff/time.js)', asy
   const { tsMs, localStamp } = await import('../web/src/staff/time.js');
   assert.equal(tsMs('2026-12-21 15:00:00'), Date.UTC(2026, 11, 21, 15, 0, 0), 'CURRENT_TIMESTAMP là giờ UTC');
   assert.equal(tsMs('2026-12-21T22:00'), new Date(2026, 11, 21, 22, 0).getTime(), 'giờ máy chủ tự ghi là giờ địa phương');
-  const d = new Date(Date.UTC(2026, 11, 21, 15, 0, 0));
-  assert.equal(localStamp('2026-12-21 15:00:00'), `${d.toLocaleDateString('sv-SE')} ${d.toTimeString().slice(0, 5)}`);
+  assert.equal(localStamp('2026-12-21 15:00:00'), '2026-12-21 22:00');   // UTC -> giờ Việt Nam, không phụ thuộc múi giờ máy
   assert.equal(localStamp('2026-12-21T09:30'), '2026-12-21 09:30');
   assert.equal(localStamp(''), '');
   assert.equal(localStamp('không phải giờ'), 'không phải giờ');

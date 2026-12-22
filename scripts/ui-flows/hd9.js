@@ -123,10 +123,25 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     if ((await attr('#hd', 'data-href')) !== `${GO}?screen=platform`) throw new Error('địa chỉ: ' + (await attr('#hd', 'data-href')));
     if (false) throw new Error('không mở tab mới');
     await shot('nut-hd-platform');
-    // chưa có bài cho /platform thì về trang chủ hướng dẫn
+    // nút "?" mở bài tổng quan ngay trong /platform (bài nội bộ, A-4); địa chỉ go cũng chuyển về đó
+    await B.click('#hd');
+    if (!(await B.waitFor("location.hash === '#guide/quan-tri-he-thong/tong-quan-cong-platform' && document.querySelector('[data-page=guide] .gd-md h2')", 10000))) throw new Error('nút ? không mở bài trong /platform: ' + (await B.ev('location.hash')));
     await B.goto(base + `${GO}?screen=platform`);
-    const p = await B.waitFor("/^\\/huong-dan/.test(location.pathname) && location.pathname", 10000);
-    if (!p) throw new Error('không chuyển tới /huong-dan');
+    const p = await B.waitFor("location.pathname === '/platform' && location.hash === '#guide/quan-tri-he-thong/tong-quan-cong-platform' && location.pathname + location.hash", 10000);
+    if (!p) throw new Error('go?screen=platform không chuyển tới trang đọc: ' + (await B.ev('location.href')));
     return p;
+  });
+  await step('hướng dẫn công khai không có nhóm nội bộ (A-4): trang chủ, nhóm, bài 404 + noindex, không có trong sitemap', async () => {
+    for (const u of ['/huong-dan/van-hanh', '/huong-dan/van-hanh/cai-dat', '/huong-dan/quan-tri-he-thong', '/huong-dan/quan-tri-he-thong/tong-quan-cong-platform']) {
+      const s = await B.ev(`fetch(${JSON.stringify(u)}).then(async (r) => [r.status, r.headers.get('x-robots-tag'), (await r.text()).includes('sysadmin-initial-password')])`);
+      if (s[0] !== 404 || !/noindex/.test(s[1] || '')) throw new Error(`${u}: ${JSON.stringify(s)}`);
+      if (s[2]) throw new Error(u + ' lộ nội dung bài nội bộ');
+    }
+    await B.goto(base + '/huong-dan');
+    await B.waitFor("document.querySelector('.hd-hero h1')");
+    if (await B.ev("/van-hanh|quan-tri-he-thong/.test(document.body.innerHTML)")) throw new Error('trang chủ hướng dẫn còn liên kết tới nhóm nội bộ');
+    const sm = await B.ev("fetch('/sitemap.xml').then((r) => r.text())");
+    if (/van-hanh|quan-tri-he-thong/.test(sm)) throw new Error('sitemap còn bài nội bộ');
+    return 'ok';
   });
 };

@@ -7,6 +7,7 @@ import { formData } from '../lib/form.js';
 import { money } from '../lib/format.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Select, Stat, Stats, Table, Tag, promptBox } from '../ui/index.js';
 import { NoProfile, numOrU, useHrRoles } from './hr-people/common.jsx';
+import { ProtectedPdfButton } from './hr-pay/common.jsx';
 
 export default function HrPortal() {
   const p = useApi('/api/hr/portal');
@@ -132,7 +133,7 @@ function Portal({ p, reload }) {
             <span className="inline" style={{ flexWrap: 'wrap' }}>
               <a className="ghost" target="_blank" rel="noreferrer" href={`/api/hr/payslips/${s.id}/print`}>Xem</a>
 <a className="ghost" href={`/api/hr/payslips/${s.id}/pdf`} download>Tải PDF</a>
-              <a className="ghost" href={`/api/hr/payslips/${s.id}/protected`} download>Bản mã hóa</a>
+              <ProtectedPdfButton slipId={s.id} />
               <Button variant="ghost" onClick={() => complaint(s)}>Khiếu nại</Button>
             </span>) }]} />
         {complaints.data?.length > 0 && (

@@ -4,6 +4,7 @@
 // Nền tảng (platform/modules/patient_meds.js) gọi qua pctx.patient.gather/callTenant; patientId luôn lấy từ pa_links, không từ trình duyệt.
 // Tôn trọng cài đặt patientapp.show_prescriptions (0 = ẩn, không trả đơn). Mỗi lần xem ghi audit_log (appAudit). Xem docs/modules/pa_meds.md.
 const { setting, resolvePatient, patientIds, appAudit } = require('./pa/common');
+const { vnDay } = require('../core/time');
 
 const DEFAULT_LOOKBACK_DAYS = 180;   // đơn đã kê trong N ngày gần đây (q.legal.patient_app_meds.rx_lookback_days)
 const pad = (n) => String(n).padStart(2, '0');
@@ -33,7 +34,7 @@ module.exports = {
       return got <= 0 ? 'none' : got >= Number(it.quantity) ? 'full' : 'partial';
     };
     const itemView = (rx, it, today) => {
-      const start = String(rx.issued_at).slice(0, 10);
+      const start = vnDay(rx.issued_at);   // issued_at lưu UTC: ngày theo giờ Việt Nam
       const days = Math.max(1, Number(it.days) || 1);
       const end = addDays(start, days - 1);
       return {

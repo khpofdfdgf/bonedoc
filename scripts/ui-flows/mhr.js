@@ -57,6 +57,24 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
     return `${slip} và ${con} -> PDF`;
   });
 
+  await step('B-8: PDF có mật khẩu: hộp nhập hai lần, mật khẩu yếu / không khớp bị chặn, không có mật khẩu mặc định', async () => {
+    if (!(await ST.open(B, base, 'me_payslips'))) throw new Error('không mở màn');
+    await ST.clickText(B, 'PDF có mật khẩu', '[data-screen="me_payslips"]');
+    const inputs = "document.querySelectorAll('.pa-sheet input[type=password]')";
+    if (!(await B.waitFor(`${inputs}.length === 2`, 5000))) throw new Error('không thấy hộp nhập mật khẩu hai lần');
+    const fill = (i, v) => B.ev(`(() => { const el = ${inputs}[${i}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await fill(0, 'abc123'); await fill(1, 'abc123');
+    await ST.clickText(B, 'Tải PDF', '.pa-sheet-foot');
+    const t1 = await B.text('body'); if (!/tối thiểu 8 ký tự/.test(t1)) throw new Error('không báo mật khẩu ngắn');
+    await fill(0, 'Mat-khau-9'); await fill(1, 'Mat-khau-8');
+    await ST.clickText(B, 'Tải PDF', '.pa-sheet-foot');
+    const t2 = await B.text('body'); if (!/chưa giống nhau/.test(t2)) throw new Error('không báo hai lần nhập khác nhau');
+    await shot('pdf-co-mat-khau');
+    const g = await ST.api(B, 'GET', `/api/hr/payslips/${seed.payslip_id}/pdf?protected=1`);
+    if (g.status !== 403 && g.status !== 400) throw new Error('GET protected phải bị từ chối: ' + g.status);
+    return 'ngắn / không khớp bị chặn trước khi gọi máy chủ';
+  });
+
   await step('Người khác không tải được phiếu lương của nhân viên này (403)', async () => {
     await ST.login(B, base, login, 'tieptan_kv1');
     const r = await ST.api(B, 'GET', `/api/hr/payslips/${seed.payslip_id}/pdf`);

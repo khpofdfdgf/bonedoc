@@ -3,7 +3,6 @@ title: Giao thuốc lạnh: ghi nhiệt độ
 description: Cách ghi nhiệt độ lúc nhận và lúc giao đơn thuốc cần bảo quản lạnh, và việc cần làm khi nhiệt độ ngoài 2-8 °C.
 roles: [shipper, partner]
 menus: [dl_ship]
-apps: [m:gh]
 order: 20
 ---
 Đơn cần bảo quản lạnh phải ghi nhiệt độ thùng lạnh hai lần: lúc nhận hàng và lúc giao.

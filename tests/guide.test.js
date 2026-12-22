@@ -103,7 +103,7 @@ test('hướng dẫn: tìm không dấu, tối đa 20 kết quả, có đoạn t
   assert.deepEqual(g.search('x'), [], 'một ký tự: không tìm');
   assert.deepEqual(g.search('khongcotu'), []);
   assert.deepEqual(g.search('dang khongcotu'), [], 'mọi từ khóa phải có');
-  for (let i = 0; i < 30; i++) put(dir, `van-hanh/bai-${i}.md`, art({ title: 'Sao lưu số ' + i, description: 'Sao lưu dữ liệu.' }));
+  for (let i = 0; i < 30; i++) put(dir, `tiep-don/bai-${i}.md`, art({ title: 'Sao lưu số ' + i, description: 'Sao lưu dữ liệu.' }));
   g.fresh(true);
   assert.equal(g.search('sao luu').length, 20);
 });
@@ -259,16 +259,16 @@ test('hướng dẫn: trang /huong-dan có nội dung dựng sẵn, JSON-LD Tech
 test('hướng dẫn: bài mới thêm vào thư mục hiện ra sau khi đọc lại (qua máy chủ)', async () => {
   const dir = fixture(), s = await start(dir);
   try {
-    assert.equal((await s.get('/huong-dan/van-hanh/moi')).status, 404);
-    put(dir, 'van-hanh/moi.md', art({ title: 'Bài vừa thêm', description: 'Bài do nhóm khác viết.', extra: 'menus: [adm_backup]\n' }));
+    assert.equal((await s.get('/huong-dan/tiep-don/moi')).status, 404);
+    put(dir, 'tiep-don/moi.md', art({ title: 'Bài vừa thêm', description: 'Bài do nhóm khác viết.', extra: 'menus: [adm_backup]\n' }));
     await new Promise((r) => setTimeout(r, 5200));
-    const r = await s.get('/huong-dan/van-hanh/moi');
+    const r = await s.get('/huong-dan/tiep-don/moi');
     assert.equal(r.status, 200);
     assert.match(r.text, /Bài vừa thêm/);
-    assert.equal((await s.api('page?group=van-hanh&slug=moi')).status, 200);
+    assert.equal((await s.api('page?group=tiep-don&slug=moi')).status, 200);
     const g = await s.get('/api/platform/public/guide/go?menu=adm_backup');
     assert.equal(g.status, 302, 'nút "?" chuyển hướng 302');
-    assert.equal(g.headers.get('location'), '/huong-dan/van-hanh/moi');
+    assert.equal(g.headers.get('location'), '/huong-dan/tiep-don/moi');
   } finally { await s.stop(); }
 });
 
@@ -289,4 +289,85 @@ test('hướng dẫn: thư mục docs/guide thật đọc được, bài khung c
   assert.ok(!logs.some((m) => /bat-dau\/|app-nguoi-benh\//.test(m)), 'bài khung không có cảnh báo: ' + logs.join('\n'));
   assert.equal(g.find({ app: 'patient' }), '/huong-dan/app-nguoi-benh/cai-app');
   assert.equal(g.find({ menu: 'adm_dashboard' }), '/huong-dan/bat-dau/bat-dau-nhanh');
+});
+
+// ---------- Rà soát Đợt 9, A-4: nhóm nội bộ không ra công khai ----------
+function internalFixture() {
+  const d = fixture();
+  put(d, 'quan-tri-he-thong/tong-quan-cong-platform.md', art({ title: 'Tổng quan cổng platform', description: 'Cổng quản trị hệ thống.', extra: 'roles: [sysadmin]\napps: [platform]\norder: 1\n' },
+    '## Đăng nhập\nXem [Cài đặt](/huong-dan/van-hanh/cai-dat) và [Bắt đầu](/huong-dan/bat-dau/dang-nhap). Tệp `sysadmin-initial-password.txt`.'));
+  put(d, 'van-hanh/cai-dat.md', art({ title: 'Cài đặt lần đầu', description: 'Cài máy chủ.', extra: 'roles: [sysadmin]\nmenus: [adm_backup]\n' }, 'Đặt khóa chủ.'));
+  return d;
+}
+
+test('hướng dẫn nội bộ (A-4): công khai không thấy van-hanh / quan-tri-he-thong ở trang, API, tìm kiếm, sitemap', async () => {
+  const s = await start(internalFixture());
+  try {
+    for (const u of ['/huong-dan/van-hanh', '/huong-dan/van-hanh/cai-dat', '/huong-dan/quan-tri-he-thong', '/huong-dan/quan-tri-he-thong/tong-quan-cong-platform']) {
+      const r = await s.get(u);
+      assert.equal(r.status, 404, u);
+      assert.match(r.text, /noindex/, u);
+      assert.ok(!r.text.includes('sysadmin-initial-password'), u);
+    }
+    const home = await s.get('/huong-dan');
+    assert.ok(!/van-hanh|quan-tri-he-thong|Tổng quan cổng platform|Cài đặt lần đầu/.test(home.text), 'trang chủ không liệt kê bài nội bộ');
+    const ix = (await s.api('index')).data;
+    assert.ok(!ix.groups.some((g) => ['van-hanh', 'quan-tri-he-thong'].includes(g.slug)), 'index công khai');
+    assert.ok(!ix.roles.some((r) => r.code === 'sysadmin'), 'vai trò chỉ có bài nội bộ không hiện');
+    assert.equal(ix.total, 5, 'total chỉ đếm bài công khai');
+    assert.equal((await s.api('page?group=van-hanh&slug=cai-dat')).status, 404);
+    assert.equal((await s.api('page?group=quan-tri-he-thong&slug=tong-quan-cong-platform')).status, 404);
+    assert.deepEqual((await s.api('search?q=' + encodeURIComponent('khóa chủ'))).data.results, []);
+    assert.deepEqual((await s.api('search?q=' + encodeURIComponent('cổng platform'))).data.results, []);
+    const sm = (await s.get('/sitemap.xml')).text;
+    assert.ok(!sm.includes('van-hanh') && !sm.includes('quan-tri-he-thong'), 'sitemap');
+    assert.equal((await s.get('/api/platform/guide/index')).status, 401, 'API nội bộ cần đăng nhập sysadmin');
+    assert.equal((await s.get('/api/platform/guide/page?group=van-hanh&slug=cai-dat')).status, 401);
+    // nút "?": screen=platform chuyển tới trang đọc trong /platform
+    const g = await s.get('/api/platform/public/guide/go?screen=platform');
+    assert.equal(g.headers.get('location'), '/platform#guide/quan-tri-he-thong/tong-quan-cong-platform');
+  } finally { await s.stop(); }
+});
+
+test('hướng dẫn nội bộ (A-4): sysadmin đọc index / page nội bộ, bài công khai không đọc được qua API nội bộ', async () => {
+  const s = await start(internalFixture());
+  try {
+    const jar = {};
+    const call = async (u, method = 'GET', body) => {
+      const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+      const r = await fetch(`http://127.0.0.1:${s.p.server.address().port}` + u, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'clinic', ...(cookie ? { cookie } : {}) }, body: body && JSON.stringify(body) });
+      for (const c of r.headers.getSetCookie()) { const kv = c.split(';')[0], i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); }
+      return { status: r.status, data: (r.headers.get('content-type') || '').includes('json') ? await r.json() : await r.text() };
+    };
+    assert.equal((await call('/api/platform/login', 'POST', { username: 'sysadmin', password: process.env.PLATFORM_ADMIN_PASSWORD })).status, 200);
+    const ix = await call('/api/platform/guide/index');
+    assert.equal(ix.status, 200);
+    assert.deepEqual(ix.data.groups.map((g) => g.slug), ['quan-tri-he-thong', 'van-hanh']);
+    assert.equal(ix.data.total, 2);
+    const pg = await call('/api/platform/guide/page?group=quan-tri-he-thong&slug=tong-quan-cong-platform');
+    assert.equal(pg.status, 200);
+    assert.match(pg.data.html, /href="\/huong-dan\/van-hanh\/cai-dat"/, 'liên kết nội bộ giữ nguyên, giao diện /platform tự mở trong cổng');
+    assert.ok(!pg.data.html.includes('<script'));
+    assert.equal(pg.data.next, null);
+    assert.equal((await call('/api/platform/guide/page?group=bat-dau&slug=dang-nhap')).status, 404, 'bài công khai không đi qua API nội bộ');
+    assert.equal((await call('/api/platform/guide/page?group=van-hanh&slug=khong-co')).status, 404);
+  } finally { await s.stop(); }
+});
+
+test('hướng dẫn nội bộ (A-4): docs/guide thật: không bài công khai nào liên kết sang bài nội bộ, mọi liên kết /huong-dan/... đều tới bài có thật', () => {
+  const g = create({ dir: path.join(__dirname, '..', 'docs', 'guide'), log: () => {} });
+  const all = new Set(g.pages().map((p) => p.group + '/' + p.slug)), groups = new Set(g.pages().map((p) => p.group));
+  const bad = [], leaks = [];
+  for (const p of g.pages()) {
+    for (const m of p.src.matchAll(/\]\((\/huong-dan[^)\s]*)\)/g)) {
+      const parts = m[1].split('#')[0].split('/').filter(Boolean).slice(1);   // bỏ "huong-dan"
+      const ok = parts.length === 0 || (parts.length === 1 && groups.has(parts[0])) || (parts.length === 2 && all.has(parts.join('/')));
+      if (!ok) bad.push(`${p.group}/${p.slug}: ${m[1]}`);
+      if (!p.internal && parts[0] && g.INTERNAL_GROUPS.has(parts[0])) leaks.push(`${p.group}/${p.slug}: ${m[1]}`);
+    }
+  }
+  assert.deepEqual(bad, [], 'liên kết hỏng');
+  assert.deepEqual(leaks, [], 'bài công khai trỏ sang bài nội bộ (người đọc sẽ gặp 404)');
+  assert.ok(g.pubGroups().every((x) => !g.INTERNAL_GROUPS.has(x.slug)));
+  assert.equal(g.find({ app: 'platform' }), '/platform#guide/quan-tri-he-thong/tong-quan-cong-platform');
 });

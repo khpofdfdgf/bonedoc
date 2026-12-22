@@ -293,8 +293,8 @@
       "priority": "Trung bình",
       "phase": 5,
       "acceptance": "Phiếu lương không gửi khi kỳ chưa duyệt; nhân viên chỉ xem được phiếu của mình; PDF mở được bằng mật khẩu; khiếu nại ghi nhận và có trạng thái xử lý; tổng các dòng trên phiếu khớp bảng lương.",
-      "status": "partial",
-      "status_note": "Dòng phiếu khớp thực lĩnh, chỉ gửi sau khi chốt kỳ. PDF phiếu lương tải được sau khi chốt (Đợt 9); báo qua app, thông báo đẩy và email payslip_ready (không ghi số tiền). Tệp có mật khẩu là bản HTML mã hóa AES-256-GCM; PDF chưa đặt mật khẩu."
+      "status": "done",
+      "status_note": "Dòng phiếu khớp thực lĩnh, chỉ gửi sau khi chốt kỳ, nhân viên chỉ xem phiếu của mình. PDF phiếu lương tải sau khi chốt; PDF có mật khẩu AES-256 do người dùng tự đặt (8-128 ký tự, gửi bằng POST, không lưu) (Đợt 9); báo qua app, thông báo đẩy và email payslip_ready (không ghi số tiền); số tài khoản trên phiếu đã che."
     },
     {
       "id": "NS-21",
@@ -393,8 +393,8 @@
       "priority": "Trung bình",
       "phase": 7,
       "acceptance": "Bút toán lương sinh ra đúng định khoản và cân bằng nợ/có; thay đổi trạng thái nhân viên (nghỉ việc, hết chứng chỉ) phản ánh sang module khác trong 1 phút; mọi lỗi tích hợp có log và hàng đợi gửi lại.",
-      "status": "partial",
-      "status_note": "Bút toán lương cân Nợ/Có theo bộ phận/chi nhánh, hàng đợi tích hợp có log lỗi và gửi lại, ctx.services.hrSchedule/hrStaff/hrEvents cho module khác. Còn: chưa có dịch vụ kế toán nhận bút toán (ctx.services.accounting.postJournal) và API ngân hàng thật."
+      "status": "done",
+      "status_note": "Bút toán lương cân Nợ / Có theo bộ phận / chi nhánh, ghi vào sổ cái qua ctx.services.accounting.postJournal (kiểm tài khoản, kỳ khóa, chống ghi trùng theo kỳ lương) (Đợt 9); hàng đợi tích hợp có log lỗi và gửi lại; ctx.services.hrSchedule / hrStaff / hrEvents cho module khác. Tệp chuyển lương ngân hàng là mẫu, API ngân hàng thật cần đăng ký."
     },
     {
       "id": "NS-28",

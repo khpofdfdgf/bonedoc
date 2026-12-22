@@ -1,7 +1,9 @@
 // KT-24: công ty bảo hiểm, gói bảo hiểm, tách phần bảo hiểm chi trả và phần bệnh nhân tự trả, hồ sơ thanh toán theo kỳ, công nợ phải thu.
 // Chưa gửi hồ sơ điện tử cho công ty bảo hiểm (cần đăng ký với từng công ty): bảng kê xuất CSV mở bằng Excel.
 const U = require('./util');
+const pdf = require('../../core/pdf');
 const { today, nowIso, isDate, nextCode, inScope } = U;
+const ST = { draft: 'Nháp', sent: 'Đã gửi', approved: 'Đã duyệt', rejected: 'Bị từ chối', paid: 'Đã thanh toán' };
 
 function routes(r, ctx) {
   const { db } = ctx;
@@ -175,6 +177,35 @@ function routes(r, ctx) {
     q.audit('export', 'ph_ins_claim', c.id);
     return q.file(U.toCsv(['Hồ sơ', 'Số hợp đồng BH', 'Mã bệnh nhân', 'Ngày khám', 'Tổng chi phí', 'BH chi trả', 'Bệnh nhân tự trả'],
       c.lines.map(l => [c.code, l.policy_no, l.patient_code, l.visit_date, l.total, l.insurer_amount, l.patient_amount])), 'text/csv; charset=utf-8', `ho-so-bao-hiem-${c.code}.csv`);
+  });
+  // PDF hồ sơ đề nghị thanh toán gửi công ty bảo hiểm: mỗi lượt một dòng (BH chi trả / người bệnh trả), có tổng. Chỉ mã bệnh nhân, không tên (như bản CSV).
+  const vnd = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const dmy = (d) => String(d || '').slice(0, 10).split('-').reverse().join('/');
+  r.get('/api/ph/insurance/claims/:id/pdf', WR, (q) => {
+    const c = claimOut(loadClaim(q));
+    if (c.lines.length > 5000) q.fail(409, 'Hồ sơ quá 5.000 dòng, hãy xuất CSV');
+    const org = db.get('SELECT name FROM branches ORDER BY id LIMIT 1')?.name || ctx.tenant?.name || 'Phòng khám';
+    const now = new Date(), p2 = (n) => String(n).padStart(2, '0'), at = `${p2(now.getDate())}/${p2(now.getMonth() + 1)}/${now.getFullYear()} ${p2(now.getHours())}:${p2(now.getMinutes())}`;
+    let buf;
+    try {
+      const doc = pdf.create({ title: `Hồ sơ đề nghị thanh toán ${c.code}`, author: org });
+      doc.header(() => ({ left: org, right: `Hồ sơ ${c.code}` })).footer();
+      doc.heading('HỒ SƠ ĐỀ NGHỊ THANH TOÁN BẢO HIỂM', 1);
+      doc.text(`Kính gửi: ${c.partner_name}`, { bold: true, gap: 2 });
+      doc.text(`Mã hồ sơ: ${c.code}   Kỳ thanh toán: ${dmy(c.period_from)} - ${dmy(c.period_to)}   Trạng thái: ${(ST[c.status] || c.status)}`, { gap: 2 });
+      doc.text(`Người xuất: ${q.user.full_name || q.user.username}   Giờ xuất: ${at}`, { size: 9, color: '#555555', gap: 8 });
+      const tot = c.lines.reduce((a, l) => ({ t: a.t + l.total, i: a.i + l.insurer_amount, p: a.p + l.patient_amount }), { t: 0, i: 0, p: 0 });
+      doc.table({ size: 9, zebra: true, columns: [{ label: 'STT', width: 0.7, align: 'right' }, { label: 'Ngày khám', width: 1.5 }, { label: 'Số hợp đồng BH', width: 2.2 }, { label: 'Mã bệnh nhân', width: 1.8 },
+        { label: 'Tổng chi phí', width: 1.8, align: 'right' }, { label: 'BH chi trả', width: 1.8, align: 'right' }, { label: 'Người bệnh trả', width: 1.8, align: 'right' }],
+      rows: [...c.lines.map((l, i) => [String(i + 1), dmy(l.visit_date), l.policy_no, l.patient_code, vnd(l.total), vnd(l.insurer_amount), vnd(l.patient_amount)]),
+        ['', 'TỔNG', `${c.lines.length} lượt`, '', vnd(tot.t), vnd(tot.i), vnd(tot.p)]] });
+      doc.space(8);
+      doc.text(`Số tiền đề nghị thanh toán: ${vnd(c.total_requested)} đồng`, { bold: true, gap: 2 });
+      doc.text('Đơn vị: đồng. Phần "BH chi trả" là số đề nghị công ty bảo hiểm thanh toán; phần "Người bệnh trả" do người bệnh thanh toán tại phòng khám.', { size: 8.5, color: '#555555' });
+      buf = doc.end();
+    } catch (e) { q.fail(500, 'Không tạo được PDF: ' + e.message); }
+    q.audit('export_pdf', 'ph_ins_claim', c.id, { lines: c.lines.length });
+    return q.file(buf, 'application/pdf', `ho-so-bao-hiem-${c.code}.pdf`);
   });
   // Công nợ phải thu = hồ sơ đã gửi (số đề nghị) + đã duyệt (số được duyệt), chưa thanh toán. Hồ sơ nháp, bị từ chối, dòng chưa vào hồ sơ báo riêng.
   r.get('/api/ph/insurance/receivable', WR, () => {

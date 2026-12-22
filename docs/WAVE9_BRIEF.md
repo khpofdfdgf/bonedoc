@@ -281,6 +281,9 @@ bài `docs/guide/quan-tri/bao-cao.md` chỉ phần PDF (ghi rõ đoạn thêm).
    PDF có tên phòng khám, tên báo cáo, bộ lọc, người xuất, giờ xuất, số trang; bảng tự sang trang; số tiền định dạng Việt Nam. Cùng quyền và phạm vi khu vực như CSV; ghi audit.
 2. Lịch gửi báo cáo (QL-20, `adm_report_outbox`) chọn được định dạng CSV hoặc PDF; tệp vẫn mã hóa, 30 ngày, chỉ người nhận tải.
 3. Giới hạn: tối đa 5.000 dòng mỗi PDF (quá thì báo dùng CSV). Đo thời gian 5.000 dòng trong test.
+4. NS-20 "PDF mở được bằng mật khẩu": thêm vào `core/pdf.js` tùy chọn `password` theo chuẩn bảo mật của PDF (Standard security handler, AES-256, `/V 5 /R 6`, `node:crypto`),
+   mã hóa mọi luồng và chuỗi; PDF phiếu lương (`modules/hr/docs.js`, chỉ chỗ gọi) dùng cùng mật khẩu với bản HTML mã hóa (mặc định 6 số cuối CCCD; xem mã hiện có).
+   Test tự giải mã theo thuật toán 2.A của chuẩn để chắc mở được bằng đúng mật khẩu và không mở được bằng mật khẩu sai. PD sở hữu phần này của hai tệp đó.
 
 ### Nhóm KT: bảo hiểm và kế toán
 

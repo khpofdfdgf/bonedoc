@@ -169,7 +169,13 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
     if (!(await B.waitFor(`document.querySelector('[data-role="img-viewer"]')`))) throw new Error('không có khung xem ảnh');
     await B.waitFor(`(document.querySelector('[data-role="img-viewer"] canvas') || document.querySelector('.dcm-stub'))`, 12000);
     await shot('bacsi-xem-anh');
+    // B-12: báo cáo là PDF do đối tác nộp: màn hình ghi rõ chữ ký chưa được xác thực, nhận kết quả phải bấm xác nhận đã kiểm người ký
+    if (!(await B.exists('[data-role="img-pdf-warning"]'))) throw new Error('không có cảnh báo PDF chưa xác thực chữ ký');
+    await shot('bacsi-canh-bao-pdf');
     await clickText('[data-page="img_orders"]', 'Nhận kết quả');
+    if (!(await B.waitFor(`document.querySelector('dialog[open]') && /chữ ký chưa được xác thực/.test(document.querySelector('dialog[open]').textContent)`))) throw new Error('không hỏi xác nhận người ký PDF');
+    await shot('bacsi-xac-nhan-pdf');
+    await B.ev(`[...document.querySelectorAll('dialog[open] button')].find((x) => /Đã kiểm tra/.test(x.textContent))?.click()`);
     const t = await toast();
     if (!/Đã nhận kết quả/.test(t || '')) throw new Error('toast: ' + t);
     const o = must(await F('GET', '/api/imaging/orders?q=' + S.code), 'ca').find((x) => x.code === S.code);

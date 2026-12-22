@@ -3,7 +3,7 @@ import { api } from '../../lib/api.js';
 import { useApi } from '../../lib/hooks.js';
 import { money } from '../../lib/format.js';
 import { Async, Button, Card, Muted, Table, promptBox } from '../../ui/index.js';
-import { LEGAL, Unlinked, WhenReady, useDo, useLinked } from './common.jsx';
+import { LEGAL, ProtectedPdfButton, Unlinked, WhenReady, useDo, useLinked } from './common.jsx';
 
 export default function MyPayslips() {
   const link = useLinked();
@@ -33,7 +33,7 @@ export default function MyPayslips() {
                       <div className="toolbar">
                         <a className="ghost" href={`/api/hr/payslips/${s.id}/print`} target="_blank" rel="noopener">Xem / In phiếu</a>
                         <a className="ghost" href={`/api/hr/payslips/${s.id}/pdf`} download>Tải PDF</a>
-              <a className="ghost" href={`/api/hr/payslips/${s.id}/protected`} download>Tải bản mã hóa</a>
+                        <ProtectedPdfButton slipId={s.id} />
                         <Button variant="ghost" icon="message" onClick={() => complain(s)}>Khiếu nại</Button>
                       </div>
                     ),

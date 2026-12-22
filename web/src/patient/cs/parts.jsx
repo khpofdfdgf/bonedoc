@@ -1,8 +1,10 @@
 // Phần dùng chung của các màn hình chia sẻ (nhóm CS): thời gian địa phương, nhãn mục, hộp đọc và đồng ý văn bản.
 import './cs.css';
+import { toVn } from '../../lib/format.js';
 import { Badge, Check, Field, Select } from '../ui.jsx';
 
-export const localTime = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso ?? '') : d.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }); };
+// Giờ Việt Nam (+07), dạng 'dd/mm/yyyy HH:mm'; không đọc được thì trả nguyên chuỗi
+export const localTime = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(toVn(iso)); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : String(iso ?? ''); };
 export const localDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }); };
 
 const ITEM = { allergy: 'dị ứng', history: 'tiền sử', chronic: 'bệnh mạn tính', meds: 'thuốc', vaccines: 'tiêm chủng', visits: 'lượt khám' };

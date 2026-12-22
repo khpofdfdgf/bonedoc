@@ -235,3 +235,20 @@ test('danh mục tìm cài đặt: mọi mục trỏ đúng menu thật, tìm kh
   assert.ok(M.searchSettings('thiet lap', ownerMenu).some((e) => e.menu === 'adm_setup'));
   assert.ok(!M.searchSettings('bang gia', ownerMenu).length, 'chủ không có menu Bảng giá nên không thấy');
 });
+test('FX-I B-16: chỉ chủ phòng khám được ẩn việc nhóm An toàn dữ liệu; quản trị khác nhận 403', async () => {
+  const adm = await t.login('admin', 'receptionist');
+  assert.equal((await adm.get('/api/me')).data.user.owner, false);
+  const d = await tasksOf(adm);
+  const safety = d.tasks.filter((x) => x.group === 'safety');
+  assert.ok(safety.some((x) => x.key === 'owner_2fa'), 'quản trị thấy việc 2FA của chủ');
+  for (const x of safety) {
+    const r = await adm.put(`/api/setup/tasks/${x.key}/hidden`, { hidden: true });
+    assert.equal(r.status, 403, x.key); assert.match(r.data.error, /chủ phòng khám/);
+  }
+  assert.equal((await tasksOf(t.admin)).tasks.filter((x) => x.hidden).length, 0, 'không có gì bị ẩn');
+  const other = d.tasks.find((x) => x.group !== 'safety');
+  assert.equal((await adm.put(`/api/setup/tasks/${other.key}/hidden`, { hidden: true })).status, 200, 'việc khác nhóm vẫn ẩn được');
+  assert.equal((await adm.put(`/api/setup/tasks/${other.key}/hidden`, { hidden: false })).status, 200);
+  assert.equal((await t.admin.put('/api/setup/tasks/owner_2fa/hidden', { hidden: true })).status, 200, 'chủ ẩn được');
+  assert.equal((await t.admin.put('/api/setup/tasks/owner_2fa/hidden', { hidden: false })).status, 200);
+});

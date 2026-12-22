@@ -54,9 +54,16 @@ function routes(pr, pctx) {
   const nearLimit = (cfg) => count("kind = 'otp' AND created_at >= ?", ago(864e5)) >= Math.ceil(cfg.otp_daily_max * 0.8);
   const warnNear = (cfg) => { const d = iso().slice(0, 10); if (warnedDay !== d && nearLimit(cfg)) { warnedDay = d; log('[email] CẢNH BÁO: mã đăng nhập email trong ngày đã đạt 80% hạn mức (EMAIL_OTP_DAILY_MAX=' + cfg.otp_daily_max + ').'); } };
 
-  function limits(cfg, { ah, tenant, kind }) {
+  // B-9: cảnh báo sao lưu (backup_alert) không bị hạn mức thư theo phòng khám / toàn hệ thống chặn (thư OTP, báo cáo, phiếu lương có thể đã dùng hết hạn mức);
+  // vẫn chịu giới hạn theo địa chỉ nhận, và tối đa ALERT_DAILY_MAX thư mỗi phòng khám mỗi ngày để không thành đường gửi thư tràn.
+  const ALERT_TEMPLATES = ['backup_alert'], ALERT_DAILY_MAX = 50;
+  function limits(cfg, { ah, tenant, kind, template }) {
     if (count('addr_hash = ? AND created_at >= ?', ah, ago(600e3)) >= cfg.addr_10min_max) fail(429, 'Đã gửi quá nhiều thư tới địa chỉ này. Thử lại sau 10 phút.');
     if (count('addr_hash = ? AND created_at >= ?', ah, ago(864e5)) >= cfg.addr_day_max) fail(429, 'Địa chỉ này đã nhận quá nhiều thư trong ngày. Thử lại vào ngày mai.');
+    if (ALERT_TEMPLATES.includes(template)) {
+      if (count('template = ? AND tenant_code IS ? AND created_at >= ?', template, tenant, ago(864e5)) >= ALERT_DAILY_MAX) fail(429, 'Phòng khám đã gửi quá nhiều cảnh báo trong ngày.');
+      return;
+    }
     if (tenant && count('tenant_code = ? AND created_at >= ?', tenant, ago(864e5)) >= cfg.tenant_daily_max) fail(429, 'Phòng khám đã gửi hết số thư cho phép trong ngày.');
     if (kind === 'otp') { if (count("kind = 'otp' AND created_at >= ?", ago(864e5)) >= cfg.otp_daily_max) fail(429, 'Hệ thống đã gửi hết số mã xác thực qua email cho phép trong ngày. Thử lại sau.'); }
     else if (count("kind <> 'otp' AND created_at >= ?", ago(864e5)) >= cfg.daily_max) fail(429, 'Hệ thống đã gửi hết số thư cho phép trong ngày.');
@@ -117,7 +124,7 @@ function routes(pr, pctx) {
     if (!m.template) fail(400, 'Thư chỉ gửi theo mẫu (template)');
     let r; try { r = L.render(m.template, m.vars || {}); } catch (e) { fail(400, e.message); }
     const tenant = opts.tenant ? String(opts.tenant).toUpperCase().slice(0, 12) : null, ah = limHash(to);
-    limits(cfg, { ah, tenant, kind: r.kind });
+    limits(cfg, { ah, tenant, kind: r.kind, template: m.template });
     if (r.kind === 'otp') warnNear(cfg);
     const provider = cfg.live ? cfg.provider : 'mock', t = iso();
     const id = pdb.run(`INSERT INTO email_log(created_at, tenant_code, kind, template, ref, addr_hash, addr_mask, provider, status, payload_enc) VALUES (?,?,?,?,?,?,?,?,?,?)`,

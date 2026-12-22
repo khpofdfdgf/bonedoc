@@ -42,6 +42,7 @@ const TEMPLATES = {
   followup_remind: { kind: 'notice', label: 'Nhắc lịch tái khám', text: '{clinic} nhac lich tai kham ngay {date}. Can doi lich vui long goi {phone}.' },
   waitlist_open: { kind: 'notice', label: 'Báo có giờ khám trống cho người chờ', text: '{clinic}: co gio kham trong luc {time} ngay {date}. Vui long goi {phone} de dat lich.' },
   recall_remind: { kind: 'notice', label: 'Nhắc khám lại (CRM: đơn thuốc / liệu trình đến hạn)', text: '{clinic} nhac ban den kham lai theo hen cua bac si. Can dat lich vui long goi {phone}.' },
+  refill_remind: { kind: 'notice', label: 'Nhắc tái khám, lấy thuốc (KB-26: đơn bệnh mạn tính sắp hết)', text: '{clinic} nhac ban den tai kham, lay thuoc theo hen cua bac si. Can dat lich vui long goi {phone}.' },
   survey_invite: { kind: 'notice', label: 'Mời đánh giá dịch vụ (CRM)', text: '{clinic} moi ban danh gia chat luong dich vu tai: {link}' },
   test: { kind: 'notice', label: 'Tin thử của admin hệ thống', text: 'Bonedoc: tin nhan thu nghiem luc {time}.' },
 };

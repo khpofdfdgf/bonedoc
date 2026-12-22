@@ -128,14 +128,17 @@ Chưa cấu hình thì mô phỏng (không gửi thật). Muốn gửi thật: c
 | Thiết lập phòng khám | menu "Thiết lập phòng khám" (`adm_setup`) | 19 việc có trạng thái; thẻ "Còn N việc thiết lập" trên Tổng quan |
 | Cấu hình hệ thống | `/platform` mục "Cấu hình hệ thống" | Đạt / Thiếu / Cảnh báo cho từng biến và dịch vụ; sửa thông tin công ty ngay trên trang |
 | Sao lưu tự động | trang Sao lưu (chỉ chủ) | Mỗi giờ hoặc mỗi ngày, giữ N bản; lỗi hoặc quá hạn thì cảnh báo, email, thông báo đẩy |
-| PDF | Hợp đồng LĐ, phiếu lương (sau khi chốt kỳ) | `core/pdf.js` tự viết, phông Be Vietnam Pro (OFL) ở `assets/fonts/` |
+| PDF | Hợp đồng LĐ, phiếu lương (sau khi chốt kỳ), nút "Tải PDF" ở các báo cáo (tối đa 5.000 dòng), hồ sơ bảo hiểm | `core/pdf.js` tự viết, phông Be Vietnam Pro (OFL) ở `assets/fonts/`; PDF có mật khẩu AES-256, mật khẩu do người dùng tự đặt |
+| Nhắc thuốc | Trang Tái khám mục "Sắp hết thuốc"; ô "Đơn dài ngày" ở phiếu khám; app người bệnh: thông báo đẩy đúng giờ uống | Qua app trước, chưa có app thì SMS mẫu `refill_remind`; tin không có tên thuốc, tên bệnh |
+| Hướng dẫn cho admin hệ thống | `/platform` mục "Hướng dẫn" | Bài vận hành và quản trị hệ thống không hiện ở trang công khai |
 
 - Máy chủ trả sẵn nội dung chính của trang công khai (máy tìm kiếm và người tắt JavaScript đọc được), JSON-LD, sitemap có `lastmod`.
 - Bộ chạy định kỳ trong máy chủ (`platform/modules/sched.js`) mỗi 5 phút: sao lưu tự động, gửi báo cáo theo lịch. `SCHED_OFF=1` tắt.
 - Triển khai: `deploy/` (`.env.example`, Caddy, nginx, systemd, dịch vụ Windows, chép bản sao lưu ra ngoài máy) và `docs/VAN_HANH.md`.
 - Bác sĩ đọc phim của đối tác CĐHA chỉ ký được ca thuộc phạm vi hành nghề đã khai (trang Người dùng, nút "Phạm vi đọc phim").
 - Máy chủ không khởi động nếu khóa chủ không khớp dữ liệu (không tự tạo khóa mới đè lên).
-- Thiết kế: `docs/WAVE9_BRIEF.md`; mô-đun: `docs/modules/guide.md`, `docs/modules/blog.md`, `docs/modules/pdf.md`, `docs/modules/site.md`, `docs/modules/marketing.md`.
+- Giờ hiển thị: cột lưu giờ UTC (`CURRENT_TIMESTAMP`, ISO có `Z`) hiện theo giờ Việt Nam (`web/src/lib/format.js`, `core/time.js`).
+- Thiết kế: `docs/WAVE9_BRIEF.md`; mô-đun: `docs/modules/guide.md`, `docs/modules/blog.md`, `docs/modules/pdf.md`, `docs/modules/site.md`, `docs/modules/marketing.md`; rà soát bảo mật `docs/wave9/REVIEW.md`.
 
 ## Giao diện React (`web/`)
 
@@ -212,7 +215,9 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | Bài viết, trang phần mềm | `platform/modules/blog.js`, `platform/modules/marketing/` | `docs/modules/blog.md`, `docs/modules/marketing.md` |
 | Cấu hình hệ thống, thông tin công ty | `platform/modules/readiness.js` | `docs/guide/van-hanh/cau-hinh-he-thong.md` |
 | Bộ chạy định kỳ | `platform/modules/sched.js` | `docs/modules/admin.md` |
-| PDF tiếng Việt | `core/pdf.js` | `docs/modules/pdf.md` |
+| PDF tiếng Việt | `core/pdf.js`, `modules/_lib/report-pdf.js` (bảng báo cáo -> PDF) | `docs/modules/pdf.md` |
+| Nhắc thuốc mạn tính sắp hết | `modules/clinical/refill.js` | `docs/guide/tiep-don/tai-kham-va-goi-lai.md` |
+| Giờ Việt Nam cho CSV / PDF / email | `core/time.js` | `docs/VAN_HANH.md` mục 7 |
 
 ## Biến môi trường khi chạy thật
 
@@ -249,7 +254,9 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `EMAIL_DAILY_MAX`, `EMAIL_OTP_DAILY_MAX`, `EMAIL_TENANT_DAILY_MAX`, `EMAIL_ADDR_10MIN_MAX`, `EMAIL_ADDR_DAY_MAX` | Giới hạn gửi (mặc định 2000 / ngày, 1000 mã / ngày, 500 / phòng khám / ngày, 5 / địa chỉ / 10 phút, 20 / địa chỉ / ngày) |
 | `DEV_OTP=1` | CHỈ máy thử / demo: trả mã OTP mô phỏng trong phản hồi để đăng nhập thử. Luôn bị bỏ qua khi chạy thật |
 | `TRIAL_REQUIRE_OTP=1` | Bắt buộc mã SMS khi đăng ký dùng thử cả khi SMS đang mô phỏng (mặc định chỉ bắt buộc khi có nhà cung cấp thật) |
-| `SCHED_OFF=1` | Tắt bộ chạy định kỳ (sao lưu tự động, báo cáo theo lịch). Chỉ dùng khi kiểm thử |
+| `SCHED_OFF=1` | Tắt bộ chạy định kỳ (sao lưu tự động, báo cáo theo lịch, nhắc giờ uống thuốc). Chỉ dùng khi kiểm thử |
+| `TZ=Asia/Ho_Chi_Minh` | Múi giờ của tiến trình (ranh giới ngày, giờ yên tĩnh, lịch sao lưu). Windows: đặt múi giờ máy là "SE Asia Standard Time". `/platform` > Cấu hình hệ thống báo khi lệch +07:00 |
+| `SMS_TRIAL_OTP_DAILY_MAX` | Trần mã SMS đăng ký dùng thử mỗi 24 giờ (mặc định 1/5 trần mã chung), để bơm mã dùng thử không làm hết mã đăng nhập của người bệnh |
 
 Danh sách đầy đủ có giải thích: `deploy/.env.example`. Kiểm nhanh khi chạy: `/platform` mục "Cấu hình hệ thống".
 

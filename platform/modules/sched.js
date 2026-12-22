@@ -5,7 +5,7 @@
 // Lỗi của một phòng khám (hoặc một việc) không chặn phòng khám / việc khác. SCHED_OFF=1: tắt (kiểm thử).
 // shortcut: một tiến trình, tuần tự từng phòng khám; nhiều trăm phòng khám thì chia lô hoặc dùng hàng đợi riêng.
 const FIRST_MS = 60e3, EVERY_MS = 5 * 60e3;
-const JOBS = [['backup', 'runDue'], ['reports', 'runDue']];
+const JOBS = [['backup', 'runDue'], ['reports', 'runDue'], ['refill', 'runDue']];   // refill: KB-26 nhắc thuốc mạn tính (modules/clinical/refill.js)
 
 // Chạy một vòng. Trả { tenants, errors: [{ code, job, error }] }.
 function runOnce(tenants, log = () => {}) {

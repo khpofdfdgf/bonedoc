@@ -388,6 +388,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/clinical/prescriptions/:id/delivery` |  |  |  | [x] | [x] |  |  | [x] |  |  |  |  |  |  |
 | POST | `/api/clinical/prescriptions/:id/delivery` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/prescriptions/:id/expand` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
+| POST | `/api/clinical/prescriptions/:id/long-term` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api/clinical/prescriptions/:id/national` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/prescriptions/:id/print` |  |  |  | [x] | [x] |  |  | [x] |  |  |  |  |  |  |
 | GET | `/api/clinical/prescriptions/:id/qr` |  |  |  | [x] | [x] |  |  | [x] |  |  |  |  |  |  |
@@ -395,6 +396,11 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | GET | `/api/clinical/records` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/records/:patientId` |  |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/records/:patientId/access-log` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/clinical/refills` |  |  | [x] | [x] | [x] |  | [x] |  |  |  |  |  |  |  |
+| GET | `/api/clinical/refills/config` |  |  | [x] | [x] | [x] |  | [x] |  |  |  |  |  |  |  |
+| PUT | `/api/clinical/refills/config` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/api/clinical/refills/marks` |  |  |  | [x] |  |  |  |  |  |  |  |  |  |  |
+| POST | `/api/clinical/refills/run` |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/reports/followup-adherence` |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/reports/summary` |  |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  |
 | GET | `/api/clinical/rx-delivery/pending` |  |  | [x] |  |  |  |  | [x] |  |  |  |  |  |  |
@@ -855,8 +861,10 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/hr/payslips/:id/complaints` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/lines` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/pdf` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| POST | `/api/hr/payslips/:id/pdf` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/print` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/:id/protected` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+| POST | `/api/hr/payslips/:id/protected` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/payslips/mine` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | GET | `/api/hr/portal` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
 | POST | `/api/hr/portal/profile` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
@@ -1122,6 +1130,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/ph/insurance/claims/:id/decide` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 | GET | `/api/ph/insurance/claims/:id/export` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 | POST | `/api/ph/insurance/claims/:id/pay` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
+| GET | `/api/ph/insurance/claims/:id/pdf` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 | POST | `/api/ph/insurance/claims/:id/resubmit` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 | POST | `/api/ph/insurance/claims/:id/send` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |
 | GET | `/api/ph/insurance/lines` |  |  | [x] |  |  |  |  |  |  | [x] |  |  |  |  |

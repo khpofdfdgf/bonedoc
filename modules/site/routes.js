@@ -1,6 +1,7 @@
 // API của module Trang web phòng khám. Quản lý: /api/site/... (quyền site.manage). Công khai: /api/public/site... (chỉ bản đã xuất bản).
 const L = require('./lib');
 const B = require('./build');
+const { ipBucket } = require('../../core/ipbucket');
 
 const MANAGE = ['perm:site.manage'];
 
@@ -67,10 +68,8 @@ module.exports = function routes(r, ctx) {
     arr.push(t); limiter.set(key, arr); return true;
   };
   setInterval(() => { const t = Date.now(); for (const [k, a] of limiter) { const f = a.filter((x) => t - x < 600e3); if (f.length) limiter.set(k, f); else limiter.delete(k); } }, 5 * 60e3).unref?.();
-  const ipOf = (q) => {
-    if (process.env.TRUST_PROXY === '1') { const xff = q.headers?.['x-forwarded-for']; if (xff) { const last = String(xff).split(',').map((s) => s.trim()).filter(Boolean).pop(); if (last) return last; } }
-    return q.ip;
-  };
+  // q.ip đã xử lý TRUST_PROXY ở core/app.js; IPv6 gộp /64 (rà soát Đợt 9, A-3, A-11)
+  const ipOf = (q) => ipBucket(q.ip) || String(q.ip || '?');
   const guard = (q, key, max) => { if (!rate(key + ':' + ipOf(q), max)) q.fail(429, 'Bạn thao tác quá nhanh, vui lòng thử lại sau'); };
 
   // ================= Công khai =================
@@ -124,7 +123,7 @@ module.exports = function routes(r, ctx) {
     const x = row(q.db), draft = load(q.db, x.draft), lim = L.limitsOf(q.legal);
     return { ...metaOf(x), content: draft, dirty: !x.published || JSON.stringify(load(q.db, x.published)) !== JSON.stringify(draft),
       media: mediaList(q.db), options: options(q.db), review: L.review(draft, lim, { users: usersMap(q.db, draft) }),
-      limits: { max_image_bytes: lim.max_image_bytes, max_media: lim.max_media, max_gallery: lim.max_gallery, max_people: lim.max_people, max_news_items: lim.max_news_items, ad_cert_required: lim.ad_cert_required },
+      limits: { max_image_bytes: lim.max_image_bytes, max_media: lim.max_media, max_gallery: lim.max_gallery, max_people: lim.max_people, max_news_items: lim.max_news_items, ad_cert_required: lim.ad_cert_required, banned_phrases_block: lim.banned_phrases_block },
       public_path: codeOf() ? `/pk/${codeOf()}` : null, clinic_name: clinicName(q.db) };
   });
 
@@ -134,8 +133,22 @@ module.exports = function routes(r, ctx) {
     if (base != null && Number(base) !== x.draft_version) q.fail(409, 'Bản nháp vừa được người khác sửa. Hãy tải lại trang rồi sửa tiếp.', { draft: { version: x.draft_version, by: x.draft_by_name, at: x.draft_at } });
     let c;
     try { c = L.sanitize(q.body.content, lim, mediaOkOf(q.db)); } catch (e) { if (e.status === 400) q.fail(400, e.message, { field: e.field }); throw e; }
-    L.carryOld(load(q.db, x.draft), withSlugs(q.db, c));
+    const prev = load(q.db, x.draft);
+    L.carryOld(prev, withSlugs(q.db, c));
     const at = L.nowLocal(), v = x.draft_version + 1;
+    // Đồng ý đăng ảnh (rà soát Đợt 9, A-6): máy chủ tự ghi ai bật + lúc nào (bỏ giá trị khách gửi); đang đồng ý từ trước thì giữ người / lúc cũ. Bật / tắt đều vào nhật ký.
+    const prevP = new Map(prev.people.map((p) => [p.user_id, p]));
+    for (const p of c.people) {
+      const o = prevP.get(p.user_id), was = o?.photo_consent === true;
+      if (p.photo_consent && !was) {
+        p.photo_consent_by = who(q).name; p.photo_consent_at = at;
+        q.audit('site.photo_consent_on', 'user', p.user_id, { has_ref: !!p.photo_consent_ref });
+      } else if (p.photo_consent && was) {
+        p.photo_consent_by = o.photo_consent_by; p.photo_consent_at = o.photo_consent_at;
+        if (p.photo_consent_ref !== o.photo_consent_ref) q.audit('site.photo_consent_ref', 'user', p.user_id, { has_ref: !!p.photo_consent_ref });
+      } else if (!p.photo_consent && was) q.audit('site.photo_consent_off', 'user', p.user_id);
+    }
+    for (const o of prev.people) if (o.photo_consent === true && !c.people.some((p) => p.user_id === o.user_id)) q.audit('site.photo_consent_off', 'user', o.user_id, { removed: true });
     q.db.run('UPDATE site_content SET draft = ?, draft_version = ?, draft_by = ?, draft_by_name = ?, draft_at = ? WHERE id = 1', JSON.stringify(c), v, who(q).id, who(q).name, at);
     q.audit('site.draft_save', 'site', 1, { version: v });
     return { ok: true, version: v, at, by: who(q).name, content: c, review: L.review(c, lim, { users: usersMap(q.db, c) }) };
@@ -150,6 +163,7 @@ module.exports = function routes(r, ctx) {
     const x = row(q.db), lim = L.limitsOf(q.legal), c = load(q.db, x.draft);   // load() đã gán đường dẫn cho mục còn thiếu: bản xuất bản giữ đường dẫn cố định
     if (q.body.version != null && Number(q.body.version) !== x.draft_version) q.fail(409, 'Bản nháp đã đổi, hãy xem lại rồi xuất bản');
     const rv = L.review(c, lim, { users: usersMap(q.db, c) });
+    if (rv.banned_block) q.fail(409, 'Chưa xuất bản được: ' + rv.errors.filter((e) => e.includes('cụm cấm')).join(' '), { errors: rv.errors, warnings: rv.warnings });   // A-7: legal.site.banned_phrases_block
     if (rv.errors.length) q.fail(400, rv.errors[0], { errors: rv.errors, warnings: rv.warnings });
     const at = L.nowLocal(), v = x.published_version + 1, json = JSON.stringify(c);
     q.db.tx(() => {

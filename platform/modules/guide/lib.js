@@ -22,6 +22,9 @@ const GROUPS = [
 ];
 const GROUP_ORDER = new Map(GROUPS.map(([k], i) => [k, i]));
 const GROUP_LABEL = new Map(GROUPS);
+// Nhóm nội bộ (rà soát Đợt 9, A-4): KHÔNG có trên /huong-dan công khai (trang, API, tìm kiếm, sitemap); chỉ sysadmin đọc trong /platform.
+const INTERNAL_GROUPS = new Set(['van-hanh', 'quan-tri-he-thong']);
+const isInternal = (group) => INTERNAL_GROUPS.has(group);
 
 // Vai trò: core/accounts.js (ROLES của core/app.js) + vai trò ngoài phòng khám. Tên cố định phòng khi không nạp được core/app.js.
 const EXTRA_ROLES = { patient: 'Người bệnh', partner: 'Đối tác', sysadmin: 'Quản trị hệ thống', operator: 'Người vận hành' };
@@ -56,7 +59,9 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
   const warned = new Set();
   const warn = (key, msg) => { if (!warned.has(key + msg)) { warned.add(key + msg); log('[hướng dẫn] ' + msg); } };
   const imgDir = path.join(dir, 'img');
-  let state = { sig: null, checked: 0, pages: [], byKey: new Map(), groups: [] };
+  const empty = () => ({ pages: [], byKey: new Map(), groups: [] });
+  // pages / byKey / groups: mọi bài; pub: chỉ bài công khai; int: chỉ bài nội bộ.
+  let state = { sig: null, checked: 0, ...empty(), pub: empty(), int: empty() };
 
   // Danh sách tệp bài: [{ group, slug, file, mtime, size }]; nhóm / bài tên sai bị bỏ (báo một lần).
   function scan() {
@@ -101,7 +106,7 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
       return good;
     };
     const R = roleLabels();
-    return { group: e.group, slug: e.slug, title: meta.title, description: meta.description, order, mtime: e.mtime,
+    return { group: e.group, slug: e.slug, internal: isInternal(e.group), title: meta.title, description: meta.description, order, mtime: e.mtime,
       roles: list('roles', (x) => Object.prototype.hasOwnProperty.call(R, x), 'vai trò'),
       menus: list('menus', (x) => CODE.test(x), 'mã menu'), apps: list('apps', (x) => CODE.test(x), 'mã app'),
       src: fm.body, rendered: null };
@@ -111,14 +116,17 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
     const pages = files.map(load).filter(Boolean);
     const gOrder = (g) => (GROUP_ORDER.has(g) ? GROUP_ORDER.get(g) : 1000);
     pages.sort((a, b) => gOrder(a.group) - gOrder(b.group) || a.group.localeCompare(b.group) || a.order - b.order || a.title.localeCompare(b.title, 'vi'));
-    const byKey = new Map(pages.map((p) => [p.group + '/' + p.slug, p]));
-    const groups = [];
-    for (const p of pages) {
-      let g = groups[groups.length - 1];
-      if (!g || g.slug !== p.group) { g = { slug: p.group, label: GROUP_LABEL.get(p.group) || p.group.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), pages: [] }; groups.push(g); }
-      g.pages.push(p);
-    }
-    return { pages, byKey, groups };
+    const assemble = (list) => {
+      const byKey = new Map(list.map((p) => [p.group + '/' + p.slug, p]));
+      const groups = [];
+      for (const p of list) {
+        let g = groups[groups.length - 1];
+        if (!g || g.slug !== p.group) { g = { slug: p.group, label: GROUP_LABEL.get(p.group) || p.group.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), pages: [] }; groups.push(g); }
+        g.pages.push(p);
+      }
+      return { pages: list, byKey, groups };
+    };
+    return { ...assemble(pages), pub: assemble(pages.filter((p) => !p.internal)), int: assemble(pages.filter((p) => p.internal)) };
   }
 
   // Đọc lại khi tệp đổi. Kiểm tối đa mỗi 5 giây (force: bỏ giới hạn, dùng khi khởi động).
@@ -132,7 +140,8 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
     return state;
   }
 
-  const pageOf = (group, slug) => fresh().byKey.get(String(group) + '/' + String(slug)) || null;
+  // scope: 'pub' (mặc định, trang công khai) hoặc 'int' (nhóm nội bộ, chỉ cho sysadmin). Bài nội bộ không bao giờ lộ qua 'pub'.
+  const pageOf = (group, slug, scope = 'pub') => fresh()[scope === 'int' ? 'int' : 'pub'].byKey.get(String(group) + '/' + String(slug)) || null;
 
   // Ảnh: tên đúng dạng, tệp thường (không liên kết tượng trưng), ≤ 150 KB, chữ ký tệp khớp đuôi. -> { type, body } | null
   function asset(name) {
@@ -163,17 +172,19 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
 
   const brief = (p) => ({ group: p.group, slug: p.slug, title: p.title, description: p.description });
   const urlOf = (p) => `/huong-dan/${p.group}/${p.slug}`;
+  // Địa chỉ mở bài: bài nội bộ mở trong cổng /platform (#guide/<nhóm>/<bài>), bài công khai ở /huong-dan.
+  const urlFor = (p) => (p.internal ? `/platform#guide/${p.group}/${p.slug}` : urlOf(p));
 
-  function index() {
-    const s = fresh(), R = roleLabels();
+  function index(scope = 'pub') {
+    const s = fresh()[scope === 'int' ? 'int' : 'pub'], R = roleLabels();
     const roles = Object.keys(R).map((code) => ({ code, label: R[code], articles: s.pages.filter((p) => p.roles.includes(code)).map(brief) })).filter((r) => r.articles.length);
     return { total: s.pages.length, groups: s.groups.map((g) => ({ slug: g.slug, label: g.label, articles: g.pages.map((p) => ({ ...brief(p), roles: p.roles })) })), roles };
   }
 
-  function page(group, slug) {
-    const p = pageOf(group, slug);
+  function page(group, slug, scope = 'pub') {
+    const p = pageOf(group, slug, scope);
     if (!p) return null;
-    const s = fresh(), g = s.groups.find((x) => x.slug === p.group), i = g.pages.indexOf(p), R = roleLabels(), r = render(p);
+    const s = fresh()[scope === 'int' ? 'int' : 'pub'], g = s.groups.find((x) => x.slug === p.group), i = g.pages.indexOf(p), R = roleLabels(), r = render(p);
     return { title: p.title, description: p.description, group: { slug: g.slug, label: g.label }, html: r.html, toc: r.toc, roles: p.roles, role_labels: p.roles.map((c) => R[c]),
       updated: new Date(p.mtime).toISOString().slice(0, 10), prev: i > 0 ? brief(g.pages[i - 1]) : null, next: i < g.pages.length - 1 ? brief(g.pages[i + 1]) : null };
   }
@@ -183,7 +194,7 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
     const terms = fold(String(q ?? '').slice(0, 100)).split(' ').filter((t) => t.length >= 2).slice(0, 6);
     if (!terms.length) return [];
     const out = [];
-    for (const p of fresh().pages) {
+    for (const p of fresh().pub.pages) {
       const title = fold(p.title), desc = fold(p.description), text = render(p).text, body = fold(text);
       let score = 0, ok = true;
       for (const t of terms) {
@@ -207,14 +218,16 @@ function create({ dir, log = () => {}, now = Date.now } = {}) {
     const s = fresh();
     const pick = (field, v) => (typeof v === 'string' && CODE.test(v) ? s.pages.find((p) => p[field].includes(v)) || null : null);
     const p = pick('menus', menu) || pick('apps', app) || ((screen === 'patient' || screen === 'platform') ? pick('apps', screen) : null);
-    return p ? urlOf(p) : null;
+    return p ? urlFor(p) : null;
   }
 
   // Khi nào bài mới nhất được sửa (cho sitemap trang chủ / nhóm).
   const newest = (pages) => pages.reduce((m, p) => Math.max(m, p.mtime), 0);
 
   fresh(true);
-  return { fresh, groups: () => fresh().groups, pages: () => fresh().pages, pageOf, render, index, page, search, find, asset, urlOf, newest, labels: roleLabels, GROUPS };
+  // groups() / pages(): MỌI bài (kể cả nội bộ; dùng cho kiểm phủ và kiểm liên kết). Trang công khai dùng pubGroups() / pubPages().
+  return { fresh, groups: () => fresh().groups, pages: () => fresh().pages, pubGroups: () => fresh().pub.groups, pubPages: () => fresh().pub.pages,
+    pageOf, render, index, page, search, find, asset, urlOf, urlFor, newest, labels: roleLabels, GROUPS, INTERNAL_GROUPS };
 }
 
-module.exports = { create, parseFront, fold, GROUPS, EXTRA_ROLES };
+module.exports = { create, parseFront, fold, GROUPS, EXTRA_ROLES, INTERNAL_GROUPS, isInternal };

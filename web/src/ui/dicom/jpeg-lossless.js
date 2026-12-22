@@ -19,7 +19,7 @@ function buildHuff(bits, vals) {
   return { maxcode, mincode, valptr, vals };
 }
 
-export function decodeJpegLossless(u8) {
+export function decodeJpegLossless(u8, expect) {   // expect = { rows, cols, comps } của DICOM: so TRƯỚC khi cấp phát
   const n = u8.length;
   if (n < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) throw new Error(BAD);
   const tables = [];
@@ -50,6 +50,7 @@ export function decodeJpegLossless(u8) {
     } else if (m === 0xC3) {
       const precision = u8[s], rows = (u8[s + 1] << 8) | u8[s + 2], cols = (u8[s + 3] << 8) | u8[s + 4], nc = u8[s + 5];
       if (precision < 2 || precision > 16 || !rows || !cols || nc < 1 || nc > 4 || s + 6 + nc * 3 > e) throw new Error(BAD);
+      if (expect && (rows !== expect.rows || cols !== expect.cols || nc !== expect.comps)) throw new Error('JPEG Lossless không khớp kích thước ảnh DICOM.');
       if (rows * cols * nc > 256 * 1024 * 1024) throw new Error('Ảnh JPEG Lossless quá lớn để xem trên trình duyệt.');
       const comps = [];
       for (let i = 0; i < nc; i++) {
@@ -90,7 +91,7 @@ function scan(u8, start, frame, sel, ss, pt, dri) {
     let b = u8[p];
     if (b === 0xFF) {
       const nx = u8[p + 1];
-      if (nx === 0) { p += 2; } else { b = 0; }   // marker: không tiến, trả 0
+      if (nx === 0) { p += 2; } else throw new Error(BAD);   // gặp marker khi còn cần bit: dữ liệu cụt
     } else p++;
     acc = (acc << 8) | b; nb += 8;
   };

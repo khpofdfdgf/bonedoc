@@ -14,6 +14,7 @@ const OPEN = ['sent', 'scheduled', 'in_progress'];          // đối tác còn 
 const PART_MAX = 1024 * 1024;                               // phần tải lên tối đa 1 MB thô
 const CONSENT_VERSION = 'cdha-1';
 const CONSENT_TEXT = 'Người bệnh đồng ý để phòng khám gửi họ tên, ngày sinh, giới tính, chỉ định chụp và thông tin lâm sàng ngắn cho đơn vị chẩn đoán hình ảnh đối tác nhằm thực hiện và đọc kết quả chụp; đơn vị đối tác chỉ được dùng cho mục đích này.';
+const PDF_UNVERIFIED_MSG = 'PDF do đối tác tải lên, chữ ký chưa được xác thực trong phần mềm.';
 const LEGAL_DEFAULTS = { max_file_mb: 100, max_order_mb: 2048, retention_years: 10 };
 const STAFF = ['doctor', 'technician', 'receptionist', 'nurse', 'manager'];
 const FIN = ['accountant', 'manager'];
@@ -271,8 +272,10 @@ function routes(r, ctx) {
     if (f.kind === 'image' && isHeicHead(head)) reject(HEIC_MSG);
     if (!dicom.MAGIC[f.kind](head)) reject(f.kind === 'dicom' ? 'Nội dung không phải tệp DICOM (thiếu chữ ký DICM)' : f.kind === 'image' ? 'Nội dung không phải ảnh JPG/PNG' : 'Nội dung không phải PDF');
     const sha = hash.digest('hex'), set = { sha256: sha, mime: dicom.mimeOf(f.kind, head), status: 'ready' };
+    const h = f.kind === 'dicom' ? dicom.readHeader(head) : null;
+    const tooBig = dicom.sizeProblem(f.kind, head, h);
+    if (tooBig) reject(tooBig);
     if (f.kind === 'dicom') {
-      const h = dicom.readHeader(head);
       Object.assign(set, { study_uid: h?.study_uid ?? null, series_uid: h?.series_uid ?? null, sop_uid: h?.sop_uid ?? null, instance_no: h?.instance_no ?? null, series_desc: h?.series_desc ?? null,
         modality: h?.modality ?? null, num_images: h?.frames ?? 1, num_series: 1, patient_match: dicom.matchPatient(h, { full_name: o.patient_name, dob: o.patient_dob }) });
     } else if (f.kind === 'image') Object.assign(set, { num_images: 1, num_series: 1 });
@@ -608,13 +611,16 @@ function routes(r, ctx) {
     const o = loadOrder(q, q.params.id); needView(q, o);
     if (o.status !== 'submitted') q.fail(409, 'Chỉ nhận kết quả của ca đối tác đã nộp');
     if (o.mismatch && q.body.confirm_mismatch !== true) q.fail(409, 'Có tệp lệch họ tên/ngày sinh so với hồ sơ bệnh nhân. Hãy kiểm tra rồi xác nhận (confirm_mismatch: true) để nhận kết quả.', { need_confirm: true });
+    // B-12: PDF do nhân viên đối tác nộp, tên và CCHN người ký do họ gõ, phần mềm không xác thực chữ ký: phòng khám phải xác nhận đã đối chiếu trên tệp.
+    const pdfSource = o.report_source !== 'doctor';   // 'pdf' hoặc bản ghi cũ chưa có nguồn
+    if (pdfSource && q.body.confirm_pdf_signer !== true) q.fail(409, PDF_UNVERIFIED_MSG + ' Hãy mở tệp PDF, kiểm tên và số chứng chỉ hành nghề của người ký rồi xác nhận (confirm_pdf_signer: true) để nhận kết quả.', { need_confirm_pdf: true });
     const at = nowIso(), first = filesOf(o.id).find(x => x.study_uid);
     db.tx(() => {
       db.run("UPDATE img_ext_orders SET status = 'completed', accepted_at = ?, accepted_by = ?, mismatch_ack_by = ?, mismatch_ack_at = ? WHERE id = ?", at, q.user.id, o.mismatch ? q.user.id : null, o.mismatch ? at : null, o.id);
       db.run("UPDATE visit_services SET status = 'done', result = ?, result_at = ? WHERE id = ? AND status = 'ordered'", `CĐHA đối tác ${o.partner_name}: ${String(o.conclusion || '').slice(0, 400)}`, at, o.visit_service_id);
       db.run("INSERT INTO clinical_imaging_studies(visit_service_id, kind, study_uid, accession, modality, linked_by) VALUES (?,?,?,?,?,?)", o.visit_service_id, 'partner', first?.study_uid ?? null, o.code, o.modality, q.user.id);
     });
-    q.audit('accept', 'img_ext_order', o.id, { code: o.code, mismatch_confirmed: !!o.mismatch, ...(o.mismatch ? { level: 'high' } : {}) });
+    q.audit('accept', 'img_ext_order', o.id, { code: o.code, mismatch_confirmed: !!o.mismatch, ...(pdfSource ? { pdf_signer_confirmed: true, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license } : {}), ...(o.mismatch ? { level: 'high' } : {}) });
     return { status: 'completed' };
   });
   r.get('/api/imaging/reconcile', FIN, (q) => {

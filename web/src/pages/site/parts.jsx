@@ -161,7 +161,7 @@ export function ServicesTab({ c, set, r }) {
 export function PeopleTab({ c, set, r }) {
   const by = new Map(c.people.map((p) => [p.user_id, p]));
   const put = (u, patch) => {
-    const cur = by.get(u.user_id) || { user_id: u.user_id, show: false, title: '', specialty: '', bio: '', photo: null, photo_consent: false, slug: '', old: [], meta_title: '', meta_desc: '' };
+    const cur = by.get(u.user_id) || { user_id: u.user_id, show: false, title: '', specialty: '', bio: '', photo: null, photo_consent: false, photo_consent_ref: '', photo_consent_by: '', photo_consent_at: '', slug: '', old: [], meta_title: '', meta_desc: '' };
     const next = { ...cur, ...patch };
     set({ people: by.has(u.user_id) ? c.people.map((p) => (p.user_id === u.user_id ? next : p)) : [...c.people, next] });
   };
@@ -186,8 +186,16 @@ export function PeopleTab({ c, set, r }) {
                 <MetaFields m={p} onChange={(patch) => put(u, patch)} />
                 <FormGrid>
                   <MediaPick media={r.media} value={p.photo} onChange={(v) => put(u, { photo: v })} label="Ảnh (không bắt buộc)" />
-                  <label className="inline"><input type="checkbox" checked={p.photo_consent} onChange={(e) => put(u, { photo_consent: e.target.checked })} /> Người này đã đồng ý cho đăng ảnh lên trang web</label>
+                  <label className="inline"><input type="checkbox" checked={p.photo_consent} onChange={(e) => put(u, e.target.checked ? { photo_consent: true } : { photo_consent: false, photo_consent_ref: '', photo_consent_by: '', photo_consent_at: '' })} /> Người này đã đồng ý cho đăng ảnh lên trang web</label>
                 </FormGrid>
+                {p.photo_consent && (
+                  <div data-consent={u.user_id}>
+                    <Field label="Số / ghi chú văn bản đồng ý (không bắt buộc)" hint="Ví dụ: số phiếu đồng ý đã ký, ngày ký. Không ghi số CCCD hay thông tin sức khỏe."><input name="photo_consent_ref" value={p.photo_consent_ref || ''} maxLength={120} onChange={(e) => put(u, { photo_consent_ref: e.target.value })} /></Field>
+                    <p className="muted se-consent-by">{p.photo_consent_by && p.photo_consent_at
+                      ? `Đã ghi nhận đồng ý bởi ${p.photo_consent_by} lúc ${String(p.photo_consent_at).slice(0, 16).replace('T', ' ')}`
+                      : 'Chưa ghi nhận người xác nhận: bấm Lưu nháp để ghi ai và lúc nào bật đồng ý (đồng ý bật từ trước khi có tính năng này cũng cần tắt rồi bật lại).'}</p>
+                  </div>
+                )}
               </div>
             )}
           </div>

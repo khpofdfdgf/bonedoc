@@ -4,14 +4,25 @@ import { api } from '../lib/api.js';
 import { useAction, useApi } from '../lib/hooks.js';
 import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, Select, Table, Tag, Toolbar, promptBox } from '../ui/index.js';
+import FollowupsRefill from './followups_refill.jsx';
 
 const CHANNEL_OPT = { app_then_sms: 'App trước, chưa có app thì SMS', app_only: 'Chỉ gửi qua app', sms_only: 'Chỉ SMS' };
 const CH = { app: 'App', sms: 'SMS', zalo: 'Zalo' };
 const REM_STATUS = { queued: 'Chờ gửi', sent: 'Đã gửi', skipped: 'Bỏ qua', failed: 'Lỗi' };
 const STATUS = { pending: 'Chờ đặt', booked: 'Đã đặt', attended: 'Đã đến' };
 
+function ViewTabs({ view, setView }) {
+  return (
+    <Toolbar>
+      <Button variant={view === 'list' ? 'pri' : 'ghost'} icon="repeat" onClick={() => setView('list')} aria-pressed={view === 'list'}>Lịch tái khám</Button>
+      <Button variant={view === 'refill' ? 'pri' : 'ghost'} icon="pill" onClick={() => setView('refill')} aria-pressed={view === 'refill'}>Sắp hết thuốc</Button>
+    </Toolbar>
+  );
+}
+
 export default function Followups() {
   const { hasRole } = useSession();
+  const [view, setView] = useState('list');
   const canBook = ['receptionist', 'nurse', 'manager'].some(hasRole);   // máy chủ: đặt lịch cần RW; huỷ thêm doctor
   const [status, setStatus] = useState('pending');
   const [ready, setReady] = useState(false);
@@ -48,8 +59,17 @@ export default function Followups() {
     ) : null) },
   ];
 
+  if (view === 'refill') {
+    return (
+      <div data-page="followups">
+        <ViewTabs view={view} setView={setView} />
+        <FollowupsRefill />
+      </div>
+    );
+  }
   return (
     <div data-page="followups">
+      <ViewTabs view={view} setView={setView} />
       <Toolbar>
         <Field label="Trạng thái">
           <Select value={status} onChange={(e) => setStatus(e.target.value)} options={{ pending: 'Chờ đặt', booked: 'Đã đặt', attended: 'Đã đến', '': 'Tất cả' }} />

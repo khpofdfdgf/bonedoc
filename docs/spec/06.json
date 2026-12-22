@@ -265,7 +265,7 @@
       "phase": 3,
       "acceptance": "Tồn cuối kỳ = tồn đầu + nhập − xuất; lô sắp hết hạn gắn cờ cảnh báo; xuất được mẫu sổ kho theo quy định.",
       "status": "partial",
-      "status_note": "Nhập-xuất-tồn, lô hết hạn, xuất sổ kho CSV và lọc theo phạm vi kho; mẫu sổ kho theo quy định cần đối chiếu với pháp chế/dược."
+      "status_note": "Nhập-xuất-tồn, tồn theo lô, lô hết hạn / sắp hết hạn, sổ kho xuất CSV và PDF (Đợt 9), lọc theo phạm vi kho. Còn: mẫu sổ kho theo quy định cần đối chiếu với pháp chế / dược."
     },
     {
       "id": "QL-19",

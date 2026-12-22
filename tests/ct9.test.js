@@ -418,3 +418,34 @@ test('CT-13: HEIC bị từ chối rõ ràng (theo tên tệp và theo nội dun
   assert.equal(c.status, 400); assert.equal(c.data.error, MSG);
   } finally { await w.t.stop(); }
 });
+
+// ---- Đợt 9 sửa lỗi rà soát (nhóm FX-I): B-14, B-13 ----
+test('FX-I B-14: JPEG Lossless cụt báo lỗi; kích thước SOF so với DICOM trước khi cấp phát', async () => {
+  const J = await imp('ui/dicom/jpeg-lossless.js'), P = await imp('ui/dicom/parse.js');
+  // thân ảnh rỗng: trước đây "giải được" ra ảnh đen
+  const full = jpegLossless({ data: sample(40, 40, 1, 12), rows: 40, cols: 40, precision: 12 });
+    const empty = Buffer.concat([full.subarray(0, full.indexOf(Buffer.from([0xFF, 0xDA])) + 2 + 8), Buffer.from([0xFF, 0xD9])]);
+  assert.throws(() => J.decodeJpegLossless(new Uint8Array(empty)), /JPEG Lossless/);
+  for (const cut of [20, 60, 120]) assert.throws(() => J.decodeJpegLossless(new Uint8Array(full.subarray(0, full.length - cut))), /JPEG Lossless/);
+  assert.equal(J.decodeJpegLossless(new Uint8Array(full)).rows, 40, 'tệp đủ vẫn giải được');
+  // SOF 6000x6000 nhưng DICOM 4x4: từ chối trước khi cấp phát, nhanh
+  const big = Buffer.from(jpegLossless({ data: sample(4, 4, 1, 12), rows: 4, cols: 4, precision: 12 }));
+  const i = big.indexOf(Buffer.from([0xFF, 0xC3]));
+  big.writeUInt16BE(6000, i + 5); big.writeUInt16BE(6000, i + 7);
+  const t0 = performance.now();
+  assert.throws(() => J.decodeJpegLossless(new Uint8Array(big), { rows: 4, cols: 4, comps: 1 }), /không khớp/);
+  assert.ok(performance.now() - t0 < 50);
+  const d = P.decodeFrames(ab(build({ ts: TS.LL, rows: 4, cols: 4, bits: 16, frags: [big] })));
+  assert.equal(d.ok, false); assert.match(d.error, /không khớp/);
+});
+
+test('FX-I B-13: hàng chờ chỉ bị xóa khi phiên đã hết (401) và lần cuối thấy hợp lệ quá 8 giờ', async () => {
+  const Q = await imp('staff/cd/upq-core.js');
+  const H = 3600e3, now = 1e12;
+  assert.equal(Q.SESSION_GRACE_MS, 8 * H);
+  assert.equal(Q.sessionLapsed(now - 9 * H, now, true), true);
+  assert.equal(Q.sessionLapsed(now - 7 * H, now, true), false, 'chưa quá 8 giờ: giữ việc (mất sóng, đăng nhập lại là gửi tiếp)');
+  assert.equal(Q.sessionLapsed(now - 9 * H, now, false), false, 'phiên còn hợp lệ: không xóa');
+  assert.equal(Q.sessionLapsed(null, now, true), false, 'chưa biết lần cuối: giữ hạn 24 giờ');
+  assert.equal(Q.LIMIT.ttlMs, 24 * H, 'hạn 24 giờ theo createdAt giữ nguyên');
+});

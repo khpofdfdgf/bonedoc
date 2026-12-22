@@ -120,6 +120,44 @@ const MAGIC = {
   image: (b) => (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) || (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))),
   report_pdf: (b) => b.toString('latin1', 0, 4) === '%PDF',
 };
+// Giới hạn chống "bom giải nén": trình xem phải giải ảnh thành điểm ảnh, tệp nhỏ có thể khai báo kích thước khổng lồ.
+const MAX_PIXELS = 100e6, MAX_FRAMES = 5000, MAX_DICOM_SIDE = 32768;
+// Kích thước PNG (IHDR) / JPEG (SOF) từ phần đầu tệp -> { w, h } hoặc null nếu không đọc được.
+function imageSize(b) {
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) {
+    if (b.toString('latin1', 12, 16) !== 'IHDR') return null;
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  }
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  let p = 2;
+  while (p + 4 <= b.length) {
+    if (b[p] !== 0xFF) { p++; continue; }
+    const m = b[p + 1];
+    if (m === 0xFF) { p++; continue; }
+    if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7) || m === 0) { p += 2; continue; }
+    if (m === 0xD9 || m === 0xDA) return null;                      // hết tiêu đề mà chưa thấy SOF
+    const len = b.readUInt16BE(p + 2);
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) {
+      if (p + 9 > b.length) return null;
+      return { h: b.readUInt16BE(p + 5), w: b.readUInt16BE(p + 7) };
+    }
+    if (len < 2) return null;
+    p += 2 + len;
+  }
+  return null;
+}
+// Trả lời tiếng Việt khi tệp ảnh / DICOM khai báo kích thước quá lớn, null nếu chấp nhận được.
+function sizeProblem(kind, head, hdr) {
+  if (kind === 'image') {
+    const s = imageSize(head);
+    // shortcut: tệp không đọc được kích thước trong 3 MB đầu vẫn nhận; trình xem kiểm lại và từ chối khi không đọc được kích thước (loader.js), nâng cấp nếu cần chặn từ máy chủ.
+    if (s && (!s.w || !s.h || s.w * s.h > MAX_PIXELS)) return `Ảnh quá lớn (${s.w} x ${s.h} điểm ảnh, tối đa 100 triệu điểm); hãy chụp / xuất lại với kích thước nhỏ hơn`;
+  } else if (kind === 'dicom' && hdr) {
+    if (hdr.frames > MAX_FRAMES) return `Tệp DICOM khai báo ${hdr.frames} khung ảnh, quá nhiều (tối đa ${MAX_FRAMES})`;
+    if (hdr.rows > MAX_DICOM_SIDE || hdr.cols > MAX_DICOM_SIDE) return `Tệp DICOM khai báo kích thước ảnh quá lớn (${hdr.cols} x ${hdr.rows}, tối đa ${MAX_DICOM_SIDE} mỗi chiều)`;
+  }
+  return null;
+}
 const mimeOf = (kind, b) => (kind === 'dicom' ? 'application/dicom' : kind === 'report_pdf' ? 'application/pdf' : b[0] === 0xFF ? 'image/jpeg' : 'image/png');
 
-module.exports = { readHeader, matchPatient, nameKey, isDicom, MAGIC, mimeOf };
+module.exports = { readHeader, matchPatient, nameKey, isDicom, MAGIC, mimeOf, imageSize, sizeProblem };

@@ -47,13 +47,14 @@ const TEMPLATES = {
     text: 'Đây là thư thử nghiệm của hệ thống Bonedoc, gửi lúc {time}.' },
 };
 const SECURITY_CHANGES = ['đặt mật khẩu', 'đổi mật khẩu', 'bỏ mật khẩu', 'thêm số điện thoại', 'đổi số điện thoại', 'bỏ số điện thoại', 'thêm email', 'đổi email', 'bỏ email'];
-const BACKUP_PROBLEMS = ['sao lưu lỗi', 'quá hạn sao lưu', 'kiểm tra bản sao lưu lỗi'];
+const BACKUP_PROBLEMS = ['sao lưu lỗi', 'quá hạn sao lưu', 'kiểm tra bản sao lưu lỗi', 'diễn tập phục hồi lỗi', 'chưa diễn tập phục hồi'];
 // Đường dẫn trong thư: https hoặc bắt đầu bằng '/' (không '//'), không khoảng trắng / dấu ngoặc / nháy / ký tự điều khiển.
 const SAFE_LINK = /^(https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~!$&'()*+,;=:@%\/?#-]*)?|\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%\/?#-]*)$/;
+// B-19: {report} chỉ giữ chữ, số, khoảng trắng, - _ ( ): tên báo cáo do quản lý đặt không đưa được đường dẫn / địa chỉ vào thân thư.
 // pick: chỉ nhận đúng một giá trị trong danh sách; ok: kiểm toàn bộ chuỗi (không lọc bớt ký tự).
 const VAR_RULES = { code: { keep: /[^0-9]/g, max: 8 }, minutes: { keep: /[^0-9]/g, max: 4 }, time: { keep: /[^0-9:/ .-]/g, max: 20 },
   change: { pick: SECURITY_CHANGES }, problem: { pick: BACKUP_PROBLEMS },
-  period: { ok: /^(0[1-9]|1[0-2])\/\d{4}$/ }, link: { ok: SAFE_LINK, max: 300 }, report: { keep: /[<>\r\n"]/g, max: 80 }, clinic: { keep: /[<>\r\n]/g, max: 80 } };
+  period: { ok: /^(0[1-9]|1[0-2])\/\d{4}$/ }, link: { ok: SAFE_LINK, max: 300 }, report: { keep: /[^\p{L}\p{N} _\-()]/gu, max: 80 }, clinic: { keep: /[<>\r\n]/g, max: 80 } };
 function render(key, vars = {}) {
   const t = Object.prototype.hasOwnProperty.call(TEMPLATES, key) ? TEMPLATES[key] : null;
   if (!t) throw new Error(`Mẫu thư không có: ${key}`);

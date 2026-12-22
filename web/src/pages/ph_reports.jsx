@@ -60,7 +60,10 @@ function Consolidated() {
   const st = useApi('/api/ph/reports/consolidated?' + q);
   return (
     <>
-      {bar(<DownloadButton url={`/api/ph/reports/consolidated?format=csv&${q}`} name="bao-cao-gop.csv">Xuất Excel (CSV)</DownloadButton>)}
+      {bar(<>
+        <DownloadButton url={`/api/ph/reports/consolidated?format=csv&${q}`} name="bao-cao-gop.csv">Xuất Excel (CSV)</DownloadButton>
+        <DownloadButton url={`/api/ph/reports/consolidated?format=pdf&${q}`} name="bao-cao-gop.pdf">Tải PDF</DownloadButton>
+      </>)}
       <Async state={st}>
         {(r) => (
           <Card title="Theo chi nhánh trong phạm vi báo cáo của bạn">
@@ -85,6 +88,7 @@ function Value() {
     <Async state={st}>
       {(r) => (
         <>
+          <Toolbar><DownloadButton url="/api/ph/reports/inventory-value?format=pdf" name="gia-tri-ton.pdf">Tải PDF</DownloadButton></Toolbar>
           <Stats><Stat label="Tổng giá trị tồn" value={money(r.total)} /></Stats>
           <Card>
             <Table rows={r.rows} rowKey={(x, i) => x.branch_id ?? i} empty="Không có dữ liệu" columns={[
@@ -105,7 +109,7 @@ function Movers() {
   const st = useApi(`/api/ph/reports/movers?from=${range.from}&to=${range.to}`);
   return (
     <>
-      {bar()}
+      {bar(<DownloadButton url={`/api/ph/reports/movers?format=pdf&from=${range.from}&to=${range.to}`} name="ban-chay-ton-cham.pdf">Tải PDF</DownloadButton>)}
       <Async state={st}>
         {(r) => (
           <>
@@ -131,6 +135,7 @@ function Movers() {
 function Partners() {
   const [range, bar] = useRange({ from: FROM0(), to: today() });
   const st = useApi(`/api/ph/reports/partners?from=${range.from}&to=${range.to}`);
+  const pdfBtn = <DownloadButton url={`/api/ph/reports/partners?format=pdf&from=${range.from}&to=${range.to}`} name="bao-cao-doi-tac.pdf">Tải PDF</DownloadButton>;
   const tb = (rows, cols) => (
     <Table rows={rows} rowKey={(x, i) => i} empty={<Empty text="Không có dữ liệu" icon="handshake" />} columns={cols.map(([label, key, isMoney]) => ({
       key, label, num: !!isMoney, render: (x) => (isMoney ? money(x[key]) : x[key]),
@@ -138,7 +143,7 @@ function Partners() {
   );
   return (
     <>
-      {bar()}
+      {bar(pdfBtn)}
       <Async state={st}>
         {(r) => (
           <>

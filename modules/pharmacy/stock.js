@@ -1,5 +1,6 @@
 // Kho: nhập theo lô, thẻ kho, điều chỉnh, chuyển kho, kiểm kê, hủy, khóa lô, thuốc kiểm soát đặc biệt, cảnh báo.
 const U = require('./util');
+const reportPdf = require('../_lib/report-pdf');
 const { today, nowIso, isDate, r3, isCtrl, checkQty, nextCode, has, branchOf, needLicense } = U;
 
 // Mọi biến động tồn đi qua move(): cập nhật lô + ghi thẻ kho (+ sổ thuốc kiểm soát đặc biệt). Gọi trong db.tx.
@@ -121,17 +122,31 @@ function routes(r, ctx) {
       COALESCE(SUM(CASE WHEN substr(l.at,1,10) >= ? AND substr(l.at,1,10) <= ? AND l.qty_change < 0 THEN -l.qty_change END),0) AS qty_out
       FROM ph_stock_ledger l JOIN drugs d ON d.id = l.drug_id WHERE l.branch_id = ? AND substr(l.at,1,10) <= ? GROUP BY l.drug_id ORDER BY d.name`, from, from, to, from, to, branch, to);
     const out = rows.map(x => ({ ...x, closing: r3(x.opening + x.qty_in - x.qty_out) }));
-    if (q.query.format === 'csv') {   // Excel mở được (CSV UTF-8); chưa có PDF
+    if (q.query.format === 'pdf') {   // cùng dữ liệu, quyền và chi nhánh với CSV
+      const n = (key, label) => ({ key, label, type: 'num', width: 2 });
+      return reportPdf.respond(q, db, ctx, { title: 'Báo cáo nhập - xuất - tồn', filters: [['Từ ngày', from], ['Đến ngày', to], ['Chi nhánh', db.get('SELECT name FROM branches WHERE id = ?', branch)?.name ?? `#${branch}`]],
+        sections: [{ columns: [{ key: 'drug_id', label: 'Mã thuốc', type: 'text', width: 1.5 }, { key: 'name', label: 'Tên thuốc', width: 5 }, n('opening', 'Tồn đầu kỳ'), n('qty_in', 'Nhập'), n('qty_out', 'Xuất'), n('closing', 'Tồn cuối kỳ')], rows: out }] },
+      `nhap-xuat-ton-${from}-${to}.pdf`, ['export', 'ph_nxt', `${from}..${to}`, { format: 'pdf', rows: out.length }]);
+    }
+    if (q.query.format === 'csv') {   // Excel mở được (CSV UTF-8)
       q.audit('export', 'ph_nxt', `${from}..${to}`);
       return q.file(U.toCsv(['Mã thuốc', 'Tên thuốc', 'Tồn đầu kỳ', 'Nhập', 'Xuất', 'Tồn cuối kỳ'], out.map(x => [x.drug_id, x.name, x.opening, x.qty_in, x.qty_out, x.closing])),
         'text/csv; charset=utf-8', `nhap-xuat-ton-${from}-${to}.csv`);
     }
     return out;
   });
-  r.get('/api/ph/stock/export', READ, (q) => {   // tồn theo lô ra CSV
+  r.get('/api/ph/stock/export', READ, (q) => {   // tồn theo lô ra CSV (hoặc PDF với ?format=pdf)
     const branch = branchOf(q), t = today();
-    q.audit('export', 'ph_stock', branch);
     const rows = db.all(`SELECT b.*, d.name AS drug_name, d.unit FROM ph_batches b JOIN drugs d ON d.id = b.drug_id WHERE b.branch_id = ? AND b.qty_on_hand > 0 ORDER BY d.name, b.expiry_date`, branch);
+    if (q.query.format === 'pdf') {
+      const STATE = { ok: 'Còn hạn', expired: 'Hết hạn', locked: 'Đã khóa' }, list = rows.map(b => ({ ...b, value: Math.round(b.qty_on_hand * b.unit_cost), state_text: STATE[batchState(b, t)] ?? batchState(b, t) }));
+      return reportPdf.respond(q, db, ctx, { title: 'Tồn kho theo lô', filters: [['Tính đến ngày', t], ['Chi nhánh', db.get('SELECT name FROM branches WHERE id = ?', branch)?.name ?? `#${branch}`]],
+        sections: [{ columns: [{ key: 'drug_name', label: 'Thuốc', width: 5 }, { key: 'unit', label: 'Đơn vị', width: 1.5 }, { key: 'batch_no', label: 'Số lô', width: 2.5 }, { key: 'expiry_date', label: 'Hạn dùng', type: 'date', width: 2.2 },
+          { key: 'qty_on_hand', label: 'Tồn', type: 'num', width: 1.5 }, { key: 'unit_cost', label: 'Giá vốn', type: 'money', width: 2 }, { key: 'value', label: 'Giá trị', type: 'money', width: 2.2 }, { key: 'state_text', label: 'Trạng thái', width: 2 }],
+          rows: list, total: { drug_name: 'Tổng giá trị tồn', value: list.reduce((s, x) => s + x.value, 0) } }] },
+      `ton-kho-${t}.pdf`, ['export', 'ph_stock', branch, { format: 'pdf', rows: list.length }]);
+    }
+    q.audit('export', 'ph_stock', branch);
     return q.file(U.toCsv(['Thuốc', 'Đơn vị', 'Số lô', 'Hạn dùng', 'Tồn', 'Giá vốn', 'Giá trị', 'Trạng thái'],
       rows.map(b => [b.drug_name, b.unit, b.batch_no, b.expiry_date, b.qty_on_hand, b.unit_cost, Math.round(b.qty_on_hand * b.unit_cost), batchState(b, t)])),
     'text/csv; charset=utf-8', `ton-kho-${t}.csv`);

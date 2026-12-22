@@ -309,3 +309,38 @@ test('DV: Loader tải tối đa 4 song song, ưu tiên ảnh đang xem, bộ đ
   assert.equal(ld.state('bad'), 'error'); assert.match(ld.peek('bad').error, /DICOM|ảnh/i);
   ld.dispose();
 });
+
+// ---- Đợt 9 sửa lỗi rà soát (nhóm FX-I): B-6 ----
+test('FX-I B-6: chặn số khung DICOM và giải khung lười cho DICOM không nén', async () => {
+  const P = await imp('ui/dicom/parse.js');
+  const t0 = performance.now();
+  const bomb = P.decodeFrames(ab(build({ rows: 1, cols: 1, bits: 8, frames: 3000000, pixel: Buffer.alloc(8) })));
+  assert.equal(bomb.ok, false); assert.match(bomb.error, /quá nhiều/);
+  assert.ok(performance.now() - t0 < 100, 'từ chối nhanh, không cấp phát hàng triệu khung');
+  assert.equal(P.decodeFrames(ab(build({ rows: 1, cols: 1, bits: 8, frames: P.MAX_FRAMES + 1, pixel: Buffer.alloc(P.MAX_FRAMES + 1) }))).ok, false);
+  const edge = P.decodeFrames(ab(build({ rows: 1, cols: 1, bits: 8, frames: P.MAX_FRAMES, pixel: Buffer.alloc(P.MAX_FRAMES, 9) })));
+  assert.equal(edge.ok, true); assert.equal(edge.count, P.MAX_FRAMES);
+  assert.equal(typeof Object.getOwnPropertyDescriptor(edge.frames, 7).get, 'function', 'khung chưa giải cho tới khi dùng');
+  assert.equal(edge.frames[7][0], 9);
+  assert.equal(edge.frames[7], edge.frames[7], 'có nhớ kết quả');
+  const some = P.decodeFrames(ab(build({ rows: 4, cols: 4, bits: 16, frames: 3, pixel: u16s(Array.from({ length: 48 }, (_, i) => i)) })));
+  assert.equal(some.ok, true); assert.deepEqual(Array.from(some.frames[2]), Array.from({ length: 16 }, (_, i) => 32 + i));
+});
+
+test('FX-I B-7: trình xem đọc kích thước PNG/JPEG và từ chối ảnh quá lớn trước khi giải mã', async () => {
+  const Z = await imp('ui/dicom/imgsize.js');
+  const png = (w, h) => { const b = Buffer.alloc(40); Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return new Uint8Array(b); };
+  const jpeg = (w, h) => new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xFF, 0xD9]);
+  assert.deepEqual(Z.imageSize(png(640, 480)), { w: 640, h: 480 });
+  assert.deepEqual(Z.imageSize(jpeg(1024, 768)), { w: 1024, h: 768 });
+  assert.equal(Z.imageSize(new Uint8Array([1, 2, 3])), null);
+  assert.throws(() => Z.assertImageSize(png(60000, 60000)), /quá lớn/);
+  assert.throws(() => Z.assertImageSize(jpeg(60000, 60000)), /quá lớn/);
+  assert.throws(() => Z.assertImageSize(new Uint8Array([0xFF, 0xD8, 0xFF, 0xD9])), /kích thước/);
+  assert.doesNotThrow(() => Z.assertImageSize(png(4000, 3000)));
+  assert.doesNotThrow(() => Z.assertImageSize(jpeg(4, 4), { rows: 4, cols: 4 }));
+  assert.throws(() => Z.assertImageSize(jpeg(60000, 60000), { rows: 4, cols: 4 }));
+  assert.throws(() => Z.assertImageSize(jpeg(8, 4), { rows: 4, cols: 4 }), /không khớp/);
+  const L = await imp('ui/dicom/loader.js');
+  await assert.rejects(() => L.decodeBuffer(png(60000, 60000).buffer, { kind: 'image' }), /quá lớn/);
+});

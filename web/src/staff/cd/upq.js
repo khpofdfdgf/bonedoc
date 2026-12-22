@@ -13,7 +13,7 @@ import * as core from './upq-core.js';
 
 const PART = 1048576;
 const DB_NAME = 'bonedoc-imgq';
-const S = { who: null, items: [], active: new Set(), running: false, needLogin: false, netFail: false, snap: null, timers: false, memId: 0, doneFns: new Set() };
+const S = { who: null, items: [], active: new Set(), running: false, needLogin: false, netFail: false, snap: null, timers: false, memId: 0, doneFns: new Set(), seen: null };
 const listeners = new Set();
 const emit = () => { S.snap = null; listeners.forEach((f) => { try { f(); } catch { /* người nghe lỗi */ } }); };
 
@@ -116,9 +116,27 @@ async function ensureWho() {
         for (const it of S.items.filter((x) => !core.isMine(x, who.userId, who.clinic))) await removeItem(it);   // máy dùng chung: việc của người trước bị xóa
       }
       S.needLogin = false;
-    } else if (r.status === 401) S.needLogin = true;
+      await markSeen();
+    } else if (r.status === 401) { S.needLogin = true; if (await purgeIfLapsed()) return S.who; }
   } catch { S.netFail = true; /* giữ danh tính đã nhớ */ }
   return S.who;
+}
+
+// Lần cuối máy chủ xác nhận phiên còn hợp lệ (ms). Ghi tối đa 5 phút một lần.
+async function markSeen() {
+  const now = Date.now();
+  if (S.seen && now - S.seen < 300e3) return;
+  S.seen = now;
+  try { await tx('keys', 'readwrite', (s) => s.put(now, 'seen')); } catch { /* bỏ qua */ }
+}
+// Phiên đã hết (401) và lần cuối thấy hợp lệ quá 8 giờ: xóa hàng chờ. Trả true nếu đã xóa.
+async function purgeIfLapsed() {
+  if (S.seen == null) { try { S.seen = (await tx('keys', 'readonly', (s) => s.get('seen'))) ?? null; } catch { /* không có IndexedDB */ } }
+  if (!core.sessionLapsed(S.seen, Date.now(), true)) return false;
+  await clearAll();
+  S.seen = null;
+  try { await tx('keys', 'readwrite', (s) => s.delete('seen')); } catch { /* bỏ qua */ }
+  return true;
 }
 
 export async function bindQueue() {
@@ -167,8 +185,9 @@ async function run(force) {
     let who;
     try { who = await raw('/api/me', 'GET'); } catch { S.netFail = true; return; }
     if (who.status >= 500) { S.netFail = true; return; }
-    if (!who.ok || who.data?.user?.id !== me.userId) { S.needLogin = true; return; }
+    if (!who.ok || who.data?.user?.id !== me.userId) { S.needLogin = true; if (who.status === 401) await purgeIfLapsed(); return; }
     S.needLogin = false;
+    await markSeen();
     let sent = 0;
     for (const it of list) {
       let plain;
@@ -202,7 +221,8 @@ export async function clearAll() {
   await reload();
   for (const it of [...S.items]) await removeItem(it);
   S.who = null;
-  try { await tx('keys', 'readwrite', (s) => s.delete('who')); } catch { /* bỏ qua */ }
+  S.seen = null;
+  try { await tx('keys', 'readwrite', (s) => { s.delete('who'); return s.delete('seen'); }); } catch { /* bỏ qua */ }
   emit();
 }
 

@@ -5,6 +5,7 @@ const C = require('../../core/crypto');
 const ext = require('./ext');
 const D = require('./wave2_data');
 const SIG = require('../imaging/sig');
+const { vnStamp } = require('../../core/time');
 
 const BLOCKED_DEFAULT = ['narcotic', 'psychotropic', 'precursor', 'radioactive', 'toxic', 'special_control'];
 const PHONE_RE = /^(\+84|0)\d{9,10}$/;
@@ -311,7 +312,7 @@ module.exports = {
 <h2>Tình trạng răng hiện tại (FDI)</h2>${dentalSvg(cur, 'permanent')}${hasPrimary ? dentalSvg(cur, 'primary') : ''}
 ${rows ? `<h2>Ghi nhận trong lượt khám này</h2><table><tr><th>Răng</th><th>Mặt</th><th>Tình trạng</th><th>Thủ thuật/ghi chú</th></tr>${rows}</table>` : ''}
 ${dr.map(d => `<h2>${esc(d.title || d.base_label)}</h2><div style="max-width:320px">${d.svg}</div>`).join('')}
-<p class="muted">In lúc ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))}</p>`), 'text/html; charset=utf-8');
+<p class="muted">In lúc ${esc(vnStamp(new Date().toISOString()))}</p>`), 'text/html; charset=utf-8');
     });
 
     // ===== KB-22 báo cáo CĐHA + PACS =====

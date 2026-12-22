@@ -1,4 +1,5 @@
 // App Ca chụp (đối tác CĐHA): phần thuần (không React, chạy được trong node:test). Nhãn, bộ lọc, suy ra trạng thái báo cáo, đọc mã phiếu hẹn.
+import { date } from '../../lib/format.js';
 
 export const STATUS = {
   sent: { label: 'Mới', tone: 'info' },
@@ -92,7 +93,7 @@ export function defaultSlot(cur, now = new Date()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`;
 }
 export const slotOk = (s) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s));
-export const slotText = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '');
+export const slotText = (s) => date(s);   // giờ hẹn là giờ địa phương (không Z) nên giữ nguyên; chuỗi UTC (có Z / dấu cách) đổi sang giờ Việt Nam
 
 // Tháng YYYY-MM cộng/trừ n tháng.
 export function shiftMonth(m, n) {

@@ -24,6 +24,7 @@ export const TS = {
   JPEG_LOSSLESS_SV1: '1.2.840.10008.1.2.4.70',
 };
 import { decodeJpegLossless } from './jpeg-lossless.js';
+import { assertImageSize } from './imgsize.js';
 
 const TS_NAMES = {
   '1.2.840.10008.1.2.1.99': 'Deflate',
@@ -43,6 +44,7 @@ const UNDEF = 0xFFFFFFFF;
 const LONG_VR = new Set(['OB', 'OW', 'OF', 'OD', 'OL', 'OV', 'SQ', 'UN', 'UT', 'UC', 'UR']);
 const MAX_ELEMENTS = 200000;     // chặn tệp hỏng tạo vòng lặp rất dài
 const MAX_DEPTH = 16;            // độ sâu lồng nhau của SQ
+export const MAX_FRAMES = 5000;   // số khung tối đa; chặn tệp 1x1 khai báo hàng triệu khung
 const MAX_FRAME_BYTES = 256 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 
@@ -393,6 +395,7 @@ function decode(input) {
   if (samples === 1 && photometric !== 'MONOCHROME1' && photometric !== 'MONOCHROME2') return fail(`Kiểu điểm ảnh ${photometric} chưa được hỗ trợ.`);
   if (samples === 3 && ba !== 8) return fail('Ảnh màu DICOM 16 bit chưa được hỗ trợ.');
   const nFrames = t.frames, n = rows * cols;
+  if (!(nFrames >= 1 && nFrames <= MAX_FRAMES)) return fail(`Ảnh DICOM khai báo ${nFrames} khung, quá nhiều để xem trên trình duyệt (tối đa ${MAX_FRAMES}).`);
   const fb = n * samples * (ba / 8);
   if (fb > MAX_FRAME_BYTES || fb * nFrames > MAX_TOTAL_BYTES) return fail('Ảnh DICOM quá lớn để xem trên trình duyệt.');
   const signed = t.pixelRepresentation === 1;
@@ -414,8 +417,7 @@ function decode(input) {
       const bytes = u8.subarray(px.off + i * fb, px.off + (i + 1) * fb);
       return samples === 3 ? toRgb(bytes, n, planar, ybr) : toMono(bytes, n, ba, signed, bitsStored, h.le);
     };
-    const frames = [];
-    for (let i = 0; i < nFrames; i++) frames.push(make(i));
+    const frames = lazyFrames(nFrames, make);   // giải khung khi xem, không giải hết một lần
     return { ...base, kind: samples === 3 ? 'rgb' : 'mono', frames };
   }
 
@@ -426,7 +428,9 @@ function decode(input) {
   if (ts === TS.JPEG_BASELINE || ts === TS.JPEG_EXTENDED) {
     const frames = lazyFrames(nFrames, (i) => {
       if (typeof createImageBitmap !== 'function') return Promise.reject(new Error('Trình duyệt không giải mã được ảnh JPEG.'));
-      return createImageBitmap(new Blob([concat(u8, ff[i])], { type: 'image/jpeg' }));
+      const jpg = concat(u8, ff[i]);
+      try { assertImageSize(jpg, { rows, cols }); } catch (e) { return Promise.reject(e); }   // trước khi giải mã
+      return createImageBitmap(new Blob([jpg], { type: 'image/jpeg' }));
     });
     return { ...base, kind: 'bitmap', frames };
   }
@@ -443,7 +447,7 @@ function decode(input) {
   }
   if (ts === TS.JPEG_LOSSLESS || ts === TS.JPEG_LOSSLESS_SV1) {
     const frames = lazyFrames(nFrames, (i) => {
-      const d = decodeJpegLossless(concat(u8, ff[i]));
+      const d = decodeJpegLossless(concat(u8, ff[i]), { rows, cols, comps: samples });
       if (d.rows !== rows || d.cols !== cols || d.comps !== samples) throw new Error('JPEG Lossless không khớp kích thước ảnh DICOM.');
       if (ba === 8 && d.precision > 8) throw new Error('JPEG Lossless không khớp độ sâu bit của ảnh DICOM.');
       let bytes;

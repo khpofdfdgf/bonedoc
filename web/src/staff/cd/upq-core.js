@@ -31,6 +31,11 @@ export function classify(r) {
   return 'fail';
 }
 
+// B-13: KHÔNG xóa hàng chờ ngay khi phiên hết hạn (người chụp ở nơi mất sóng sẽ mất việc, đăng nhập lại là gửi tiếp được).
+// Chỉ xóa khi đã thấy máy chủ báo hết phiên (401) VÀ lần cuối thấy phiên hợp lệ cách đây hơn 8 giờ (ảnh bệnh nhân không nằm lại trên máy bỏ quên).
+export const SESSION_GRACE_MS = 8 * 3600e3;
+export const sessionLapsed = (seenAt, now, loggedOut) => !!loggedOut && Number.isFinite(seenAt) && now - seenAt > SESSION_GRACE_MS;
+
 export const expired = (it, now) => now - it.createdAt > LIMIT.ttlMs;
 export const expiredAll = (items, now) => items.filter((x) => x.status === 'pending' && expired(x, now));
 export const due = (items, { userId, clinic, now, force = false }) =>

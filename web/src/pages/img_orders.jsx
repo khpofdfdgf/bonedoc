@@ -7,7 +7,7 @@ import { useSession } from '../lib/session.js';
 import { money, qs, today } from '../lib/format.js';
 import { printHtml } from '../lib/print.js';
 import { Async, Button, Card, Empty, Field, Icon, Modal, Stat, Stats, Table, Tabs, Tag, confirmBox, promptBox, toast } from '../ui/index.js';
-import { MATCH, MODALITIES, PRIORITIES, SOURCE_LABEL, STATUS, fmtSize, stamp } from './imaging/common.js';
+import { MATCH, MODALITIES, PDF_NOTICE, PRIORITIES, SOURCE_LABEL, STATUS, fmtSize, stamp } from './imaging/common.js';
 import ViewerPanel from './imaging/ViewerPanel.jsx';
 import s from './imaging/imaging.module.css';
 
@@ -154,14 +154,23 @@ function Body({ o, reload, onBack }) {
   const open = ['sent', 'scheduled', 'in_progress'].includes(o.status);
   const [accept, accepting] = useAction(async () => {
     // Lần đầu gọi im lặng: ảnh lệch bệnh nhân (409 need_confirm) thì hỏi xác nhận thay vì hiện thông báo lỗi.
-    try { return await api(`${A}/orders/${o.id}/accept`, 'POST', {}, { quiet: true }); } catch (e) {
-      if (e.data?.need_confirm) {
-        if (!(await confirmBox(`${e.message}\n\nXác nhận đã kiểm tra và vẫn nhận kết quả?`, { danger: true, okText: 'Xác nhận và nhận' }))) return undefined;
-        return api(`${A}/orders/${o.id}/accept`, 'POST', { confirm_mismatch: true });
+    // Máy chủ đòi xác nhận từng bước: lệch hồ sơ (need_confirm), PDF của đối tác chưa xác thực chữ ký (need_confirm_pdf).
+    const body = {};
+    for (let i = 0; i < 3; i++) {
+      try { return await api(`${A}/orders/${o.id}/accept`, 'POST', body, { quiet: true }); } catch (e) {
+        if (e.data?.need_confirm && !body.confirm_mismatch) {
+          if (!(await confirmBox(`${e.message}\n\nXác nhận đã kiểm tra và vẫn nhận kết quả?`, { danger: true, okText: 'Xác nhận và nhận' }))) return undefined;
+          body.confirm_mismatch = true; continue;
+        }
+        if (e.data?.need_confirm_pdf && !body.confirm_pdf_signer) {
+          if (!(await confirmBox(`${PDF_NOTICE}\n\nBạn đã mở tệp PDF và kiểm tên, số chứng chỉ hành nghề của người ký (${o.radiologist_name || '?'} · CCHN ${o.radiologist_license || '?'}) chưa?`, { okText: 'Đã kiểm tra, nhận kết quả' }))) return undefined;
+          body.confirm_pdf_signer = true; continue;
+        }
+        if (e.message) toast(e.message, true);
+        throw e;
       }
-      if (e.message) toast(e.message, true);
-      throw e;
     }
+    return undefined;
   }, { ok: 'Đã nhận kết quả: chỉ định hoàn thành và ảnh được liên kết vào bệnh án', after: reload });
   const [cancelRun, cancelling] = useAction((reason) => api(`${A}/orders/${o.id}/cancel`, 'POST', { reason }), { ok: 'Đã hủy ca', after: reload });
   const cancel = async () => { const r = await promptBox('Lý do hủy ca gửi đối tác', { required: true }); if (r) cancelRun(r); };
@@ -198,6 +207,7 @@ function Body({ o, reload, onBack }) {
                 <dt>Kết luận</dt><dd style={{ whiteSpace: 'pre-wrap' }}><b>{o.conclusion}</b></dd>
                 <dt>Bác sĩ đọc phim</dt><dd>{o.radiologist_name} · CCHN {o.radiologist_license}</dd>
                 <dt>Nguồn kết quả</dt><dd data-role="img-source">{SOURCE_LABEL[o.report_source] || ''}</dd>
+                {o.report_source === 'pdf' && <><dt>Lưu ý</dt><dd data-role="img-pdf-warning" className={`${s.alert} ${s.bad}`} role="note"><Icon name="alert-triangle" size={14} /> {PDF_NOTICE}</dd></>}
                 {o.signed && <><dt>Người ký</dt><dd data-role="img-signer">{o.read_by_name} · CCHN {o.radiologist_license} · lúc {stamp(o.read_at)}</dd><dt>Mã băm (SHA-256)</dt><dd style={{ wordBreak: 'break-all' }}><code>{o.sign_hash}</code></dd></>}
                 {o.critical && o.critical_note && <><dt>Đã báo nguy kịch</dt><dd>{o.critical_note}</dd></>}
               </dl>

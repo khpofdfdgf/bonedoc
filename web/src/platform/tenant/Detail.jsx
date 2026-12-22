@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { formData } from '../../lib/form.js';
-import { money, qs } from '../../lib/format.js';
+import { date, money, qs } from '../../lib/format.js';
 import { useAction, useApi } from '../../lib/hooks.js';
 import { Async, Button, Card, confirmBox, Field, FormGrid, Icon, Muted, Select, Stat, Stats, Table, Tag, toast } from '../../ui/index.js';
 import { go, usePlatform } from '../ctx.js';
@@ -235,7 +235,7 @@ function Dpa({ base }) {
             {d.acceptances.length > 0 && (
               <Table rows={d.acceptances} rowKey={(a, i) => a.version + i} columns={[
                 { key: 'version', label: 'Phiên bản' },
-                { key: 'accepted_at', label: 'Lúc', render: (a) => (a.accepted_at ? String(a.accepted_at).replace('T', ' ').slice(0, 16) : '') },
+                { key: 'accepted_at', label: 'Lúc', render: (a) => date(a.accepted_at) },
                 { key: 'by', label: 'Người chấp nhận', render: (a) => `${a.accepted_by_name || ''} (${a.accepted_by})` },
               ]} />
             )}

@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const reportPdf = require('../_lib/report-pdf');
+const { vnStamp } = require('../../core/time');
 
 const DEFAULT_EXPIRY_WARN_DAYS = 90;    // cảnh báo lô sắp hết hạn trước 90 ngày (mặc định kinh doanh; adm_config.expiry_warn_days)
 const DEFAULT_RPO_HOURS = 1, DEFAULT_RTO_HOURS = 4;   // mục tiêu RPO/RTO theo đặc tả QL-24
@@ -43,15 +45,29 @@ function migrate(db) {
 
 function routes(r, ctx, H) {
   const { db, fail } = ctx;
-  const { MGR, CONFIG_KEYS, CONFIG_SCHEMA, backupDir, backupKey, BACKUP_MAGIC, sha256File } = H;
+  const { MGR, CONFIG_KEYS, CONFIG_SCHEMA, backupDir, backupKey, BACKUP_MAGIC, sha256File, prepBackupDir } = H;
   const cfgNum = (k, d) => Number(db.get('SELECT value FROM adm_config WHERE key = ?', k)?.value) || d;
+  try { prepBackupDir(backupDir(), false); } catch { /* CSDL trong bộ nhớ hoặc thư mục chưa có: không có gì để dọn */ }   // B-2: khởi động thì dọn *.plain.tmp cũ
 
   // ================= Cảnh báo cho quản trị (mock email/Zalo; cần đăng ký nhà cung cấp thật) =================
-  function alert(kind, message, { severity = 'high', dedupe } = {}) {
+  // B-10: alert_email nhận thư thật (mẫu backup_alert) qua cổng email nền tảng cho các loại cảnh báo sao lưu; chưa có cổng / gửi lỗi thì ghi rõ trong cột delivery.
+  // delivery: 'email-sent' | 'mock-sent' (cổng mô phỏng) | 'email-failed' | 'not-sent' (chưa có cổng email, hoặc loại cảnh báo không gửi thư; chỉ có trong phần mềm) | 'no-recipient'.
+  // shortcut: alert_zalo_phone chỉ được ghi nhận, chưa có cổng Zalo nên không gửi; nối cổng thật thì thêm ở đây.
+  const MAIL_PROBLEM = { rpo_breach: 'quá hạn sao lưu', backup_overdue: 'quá hạn sao lưu', backup_failed: 'sao lưu lỗi', backup_verify_failed: 'kiểm tra bản sao lưu lỗi',
+    drill_failed: 'diễn tập phục hồi lỗi', drill_due: 'chưa diễn tập phục hồi' };
+  function alert(kind, message, { severity = 'high', dedupe, skipEmails = [] } = {}) {
     const to = ['alert_email', 'alert_zalo_phone'].map(k => db.get('SELECT value FROM adm_config WHERE key = ?', k)?.value).filter(Boolean);
     const channels = JSON.stringify(to.length ? to : ['(chưa cấu hình alert_email/alert_zalo_phone)']);
-    const res = db.run('INSERT OR IGNORE INTO adm_alerts(kind, severity, message, channels, delivery, dedupe_key) VALUES (?,?,?,?,?,?)', kind, severity, String(message).slice(0, 500), channels, to.length ? 'mock-sent' : 'no-recipient', dedupe ?? null);
-    return res.changes ? res.id : null;
+    const res = db.run('INSERT OR IGNORE INTO adm_alerts(kind, severity, message, channels, delivery, dedupe_key) VALUES (?,?,?,?,?,?)', kind, severity, String(message).slice(0, 500), channels, to.length ? 'not-sent' : 'no-recipient', dedupe ?? null);
+    if (!res.changes) return null;
+    const addr = String(db.get("SELECT value FROM adm_config WHERE key = 'alert_email'")?.value || '').trim().toLowerCase(), mail = ctx.platform?.services?.email;
+    if (addr && MAIL_PROBLEM[kind] && mail && !skipEmails.includes(addr)) {
+      let delivery = 'email-failed';
+      try { const m = mail.send({ to: addr, template: 'backup_alert', vars: { clinic: clinicLabel(), problem: MAIL_PROBLEM[kind], time: vnTime(new Date()) } }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `alert:${kind}` }); delivery = m.mock ? 'mock-sent' : 'email-sent'; }
+      catch { /* cổng chưa cấu hình / địa chỉ sai: giữ 'email-failed', cảnh báo vẫn nằm trong phần mềm */ }
+      db.run('UPDATE adm_alerts SET delivery = ? WHERE id = ?', delivery, res.id);
+    }
+    return res.id;
   }
   r.get('/api/adm/alerts', ['admin'], (q) => db.all('SELECT * FROM adm_alerts WHERE (? IS NULL OR acked_at IS NULL) ORDER BY id DESC LIMIT 200', q.query.open ? 1 : null));
   r.post('/api/adm/alerts/:id/ack', ['admin'], (q) => {
@@ -136,7 +152,7 @@ function routes(r, ctx, H) {
   };
   function makeAutoBackup() {
     const key = backupKey(), dir = backupDir();
-    fs.mkdirSync(dir, { recursive: true });
+    prepBackupDir(dir);
     const base = `backup-${stamp()}-${crypto.randomBytes(3).toString('hex')}`, filename = `${base}.enc`, full = path.join(dir, filename), tmp = path.join(dir, `${base}.plain.tmp`);
     let enc;
     try {
@@ -162,18 +178,19 @@ function routes(r, ctx, H) {
     return n;
   };
   const clinicLabel = () => db.get("SELECT value FROM settings WHERE key = 'clinic_name'")?.value || ctx.tenant?.name || 'Phòng khám';
-  const vnTime = (d) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(d);
+  const vnTime = (d) => { const s = vnStamp(d.toISOString()); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 16)}`; };   // dd/mm/yyyy HH:MM giờ Việt Nam (core/time.js)
   // Báo sự cố sao lưu: cảnh báo trong phần mềm + email backup_alert cho chủ + thông báo đẩy trung tính. Mỗi loại sự cố một lần mỗi ngày (khóa dedupe).
   function notifyProblem(kind, problem, message, now) {
-    const id = alert(kind, message, { dedupe: `sched:${kind}:${localDate(now)}` });
-    if (!id) return null;
     const owners = db.all("SELECT id, email FROM users WHERE kind = 'owner' AND active = 1");
+    const id = alert(kind, message, { dedupe: `sched:${kind}:${localDate(now)}`, skipEmails: owners.map(o => String(o.email || '').trim().toLowerCase()).filter(Boolean) });   // chủ đã nhận thư ở dưới: không gửi hai lần
+    if (!id) return null;
     const mail = ctx.platform?.services?.email, sent = [];
     for (const o of owners) {
       if (!mail || !o.email) continue;
       try { mail.send({ to: o.email, template: 'backup_alert', vars: { clinic: clinicLabel(), problem, time: vnTime(now) } }, { tenant: ctx.tenant?.code ?? ctx.platform?.code, ref: `backup:${kind}:${localDate(now)}` }); sent.push(o.id); }
-      catch { /* cổng email chưa có / quá hạn mức: không làm hỏng sao lưu */ }
+      catch { /* cổng email chưa có / quá hạn mức: không làm hỏng sao lưu; kết quả ghi ở cột delivery bên dưới */ }
     }
+    if (owners.some(o => o.email)) db.run('UPDATE adm_alerts SET delivery = ? WHERE id = ?', !mail ? 'not-sent' : sent.length ? 'email-sent' : 'email-failed', id);   // B-9: gửi hỏng thì còn dấu vết trong phần mềm
     try { Promise.resolve(ctx.services.push?.toUsers(owners.map(o => o.id), { kind: 'backup', title: 'Sao lưu', body: 'Có cảnh báo về sao lưu. Mở phần mềm để xem.', ref: '#adm_backup' })).catch(() => {}); } catch { /* chưa bật thông báo đẩy */ }
     sysAudit('backup_alert', 'database', kind, { problem, emailed: sent.length });
     return id;
@@ -188,9 +205,17 @@ function routes(r, ctx, H) {
       out.ran = true;
       try {
         const b = makeAutoBackup();
-        if (!fileOk(b.filename, b.sha, b.key)) { out.ok = false; db.run('UPDATE adm_backup_schedule SET last_error = ? WHERE id = 1', 'kiểm tra bản sao lưu lỗi'); const a = notifyProblem('backup_verify_failed', 'kiểm tra bản sao lưu lỗi', `Bản sao lưu tự động ${b.filename} không giải mã / đối chiếu được`, now); if (a) out.alerts.push(a); }
-        else { out.ok = true; db.run('UPDATE adm_backup_schedule SET last_ok_at = ?, last_error = NULL WHERE id = 1', now.toISOString()); }
-        out.pruned = prune(s.keep_n);
+        let verified = false;
+        try { verified = fileOk(b.filename, b.sha, b.key); } catch { verified = false; }   // giải mã lỗi cũng là bản hỏng
+        if (!verified) {
+          // B-3: bản hỏng bị xóa và KHÔNG dọn bản cũ (nếu không, mỗi lần lỗi sẽ đẩy dần các bản tốt ra ngoài)
+          try { fs.rmSync(path.join(backupDir(), b.filename), { force: true }); } catch { /* tệp còn lại cũng không bị prune xóa nhầm bản tốt */ }
+          db.run('DELETE FROM adm_backups WHERE id = ?', b.id);
+          out.ok = false; db.run('UPDATE adm_backup_schedule SET last_error = ? WHERE id = 1', 'kiểm tra bản sao lưu lỗi'); const a = notifyProblem('backup_verify_failed', 'kiểm tra bản sao lưu lỗi', `Bản sao lưu tự động ${b.filename} không giải mã / đối chiếu được; đã bỏ bản này và giữ nguyên các bản cũ`, now); if (a) out.alerts.push(a);
+        } else {
+          out.ok = true; db.run('UPDATE adm_backup_schedule SET last_ok_at = ?, last_error = NULL WHERE id = 1', now.toISOString());
+          out.pruned = prune(s.keep_n);   // chỉ dọn sau khi bản mới đã được xác minh
+        }
       } catch (e) {
         out.ok = false; const msg = String(e?.message || e).slice(0, 200);
         db.run('UPDATE adm_backup_schedule SET last_error = ? WHERE id = 1', msg);
@@ -433,6 +458,21 @@ function routes(r, ctx, H) {
   r.get('/api/adm/reports/inventory/export', ['manager'], (q) => {   // sổ kho tóm tắt theo mặt hàng (tồn đầu, nhập, xuất, tồn cuối); mẫu chính thức cần đối chiếu quy định
     const rep = inventoryReport(q);
     if (!rep.available) fail(409, 'Chưa có dữ liệu kho (ph_stock_ledger)');
+    if (q.query.format === 'pdf') {   // cùng dữ liệu và phạm vi với CSV, thêm danh sách lô hết hạn / sắp hết hạn
+      const branch = q.query.branch_id ? db.get('SELECT name FROM branches WHERE id = ?', Number(q.query.branch_id))?.name ?? `#${q.query.branch_id}` : null;
+      const flag = { expired: 'Đã hết hạn', near_expiry: 'Sắp hết hạn' };
+      const buf = reportPdf.make(fail, { title: 'Báo cáo tồn kho và hạn dùng', clinic: clinicLabel(), user: q.user,
+        filters: [['Từ ngày', rep.from], ['Đến ngày', rep.to], ['Chi nhánh', branch], ['Cảnh báo hạn dùng trước', `${rep.warn_days} ngày`]],
+        sections: [
+          { title: 'Nhập - xuất - tồn theo mặt hàng', columns: [{ key: 'code', label: 'Mã thuốc', width: 2 }, { key: 'name', label: 'Tên', width: 5 }, { key: 'unit', label: 'ĐVT', width: 1.5 },
+            { key: 'opening', label: 'Tồn đầu kỳ', type: 'num', width: 2 }, { key: 'qty_in', label: 'Nhập', type: 'num', width: 2 }, { key: 'qty_out', label: 'Xuất', type: 'num', width: 2 }, { key: 'closing', label: 'Tồn cuối kỳ', type: 'num', width: 2 }], rows: rep.rows },
+          { title: 'Lô đã hết hạn hoặc sắp hết hạn', columns: [{ key: 'drug', label: 'Thuốc', width: 5 }, { key: 'batch_no', label: 'Số lô', type: 'text', width: 2.5 }, { key: 'expiry_date', label: 'Hạn dùng', type: 'date', width: 2.5 },
+            { key: 'days_left', label: 'Còn (ngày)', type: 'num', width: 2 }, { key: 'qty_on_hand', label: 'Tồn', type: 'num', width: 2 }, { key: 'flag_text', label: 'Tình trạng', width: 2.5 }],
+          rows: rep.expiring.map(b => ({ ...b, flag_text: flag[b.flag] ?? b.flag })) }],
+        note: 'Sổ kho tóm tắt theo mặt hàng; mẫu sổ chính thức cần đối chiếu quy định hiện hành.' });
+      q.audit('export', 'report_inventory', null, { from: rep.from, to: rep.to, format: 'pdf', rows: rep.rows.length + rep.expiring.length });
+      return q.file(buf, 'application/pdf', `so-kho-${rep.from}-${rep.to}.pdf`);
+    }
     q.audit('export', 'report_inventory', null, { from: rep.from, to: rep.to });
     return q.file(toCsv(['Mã thuốc', 'Tên', 'ĐVT', 'Tồn đầu kỳ', 'Nhập', 'Xuất', 'Tồn cuối kỳ'], rep.rows.map(x => [x.code, x.name, x.unit, x.opening, x.qty_in, x.qty_out, x.closing])), 'text/csv; charset=utf-8', `so-kho-${rep.from}-${rep.to}.csv`);
   });

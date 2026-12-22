@@ -247,7 +247,7 @@ test('HA: tệp lệch bệnh nhân bị đánh dấu, báo cả hai phía, phò
   let r = await bs.post(`/api/imaging/orders/${o.id}/accept`, {});
   assert.equal(r.status, 409); assert.equal(r.data.need_confirm, true);
   assert.equal(s.inClinic('PKA', (sv, db) => db.get('SELECT status FROM visit_services WHERE id = ?', ids.vs2).status), 'ordered');
-  r = await bs.post(`/api/imaging/orders/${o.id}/accept`, { confirm_mismatch: true });
+  r = await bs.post(`/api/imaging/orders/${o.id}/accept`, { confirm_mismatch: true, confirm_pdf_signer: true });
   assert.equal(r.status, 200);
   const a = s.inClinic('PKA', (sv, db) => db.get("SELECT * FROM img_ext_orders WHERE id = ?", o.id));
   assert.equal(a.mismatch_ack_by, s.inClinic('PKA', (sv, db) => db.get("SELECT id FROM users WHERE username='bacsi'").id));
@@ -300,7 +300,7 @@ test('HA: báo cáo, hẹn giờ, nộp kết quả -> cảnh báo bác sĩ ch�
   assert.equal(s.inClinic('PKA', (sv) => sv.imagingExt.fileForPatient({ patientIds: [ids.patient], fileId: ids.bigFile })), null);
   // KTV nhận kết quả
   assert.equal((await tt.post(`/api/imaging/orders/${id}/accept`, {})).status, 403);
-  r = await ktv.post(`/api/imaging/orders/${id}/accept`, {});
+  r = await ktv.post(`/api/imaging/orders/${id}/accept`, { confirm_pdf_signer: true });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const row = s.inClinic('PKA', (sv, db) => ({
     vs: db.get('SELECT status, result FROM visit_services WHERE id = ?', ids.vs),
@@ -370,4 +370,45 @@ test('HA: danh sách ca, ứng viên, phiếu hẹn chụp', async () => {
   assert.match(slip.html, new RegExp(ids.order.code)); assert.match(slip.html, /<svg/); assert.match(slip.html, /Trung tâm CĐHA A/);
   assert.equal((await bsPKB.get(`/api/imaging/orders/${ids.order.id}/slip`)).status, 404);
   assert.equal((await bs.get('/api/imaging/partners')).data.map(p => p.code).sort().join(), 'DT-IMG-A,DT-IMG-B');
+});
+
+// ---- Đợt 9 sửa lỗi rà soát (nhóm FX-I): B-7, B-12 ----
+test('FX-I B-7: máy chủ từ chối ảnh PNG/JPEG khai báo quá lớn và DICOM quá nhiều khung khi complete', async () => {
+  ids.vsB7 = newVs();
+  const o = await mkOrder({}, 'vsB7');
+  const png = (w, h) => { const b = Buffer.alloc(64); Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+  const jpeg = (w, h) => Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xFF, 0xD9]);
+  let r = await upload(ptA, o.id, 'bom.png', png(60000, 60000), 'image');
+  assert.equal(r.done.status, 400); assert.match(r.done.data.error, /Ảnh quá lớn/);
+  r = await upload(ptA, o.id, 'bom.jpg', jpeg(60000, 60000), 'image');
+  assert.equal(r.done.status, 400); assert.match(r.done.data.error, /Ảnh quá lớn/);
+  r = await upload(ptA, o.id, 'ok.png', png(4000, 3000), 'image');
+  assert.equal(r.done.status, 200, JSON.stringify(r.done.data));
+  r = await upload(ptA, o.id, 'ok.jpg', jpeg(4000, 3000), 'image');
+  assert.equal(r.done.status, 200, JSON.stringify(r.done.data));
+  r = await upload(ptA, o.id, 'nhieu-khung.dcm', makeDicom({ rows: 4, cols: 4, bits: 8, frames: 6000 }));
+  assert.equal(r.done.status, 400); assert.match(r.done.data.error, /khung/);
+  r = await upload(ptA, o.id, 'ok.dcm', makeDicom({ rows: 8, cols: 8, bits: 8, frames: 3 }));
+  assert.equal(r.done.status, 200, JSON.stringify(r.done.data));
+  assert.equal(dicomLib.sizeProblem('image', png(10000, 10000), null), null);
+  assert.match(dicomLib.sizeProblem('image', png(10001, 10000), null), /quá lớn/);
+});
+
+test('FX-I B-12: PDF do đối tác nộp thì phòng khám phải xác nhận đã kiểm người ký mới nhận được, có ghi audit', async () => {
+  ids.vsB12 = newVs();
+  const o = await mkOrder({}, 'vsB12');
+  assert.equal((await ptA.post(`/api/imaging/ptl/orders/${o.id}/report`, { description: 'Bình thường', conclusion: 'Không có gì', radiologist_name: 'BS. Giả Mạo', radiologist_license: '999999/GIA-CCHN' })).status, 200);
+  assert.equal((await upload(ptA, o.id, 'kq.pdf', PDF_BUF, 'report_pdf')).done.status, 200);
+  assert.equal((await ptA.post(`/api/imaging/ptl/orders/${o.id}/submit`, {})).status, 200);
+  const view = (await bs.get(`/api/imaging/orders/${o.id}`)).data;
+  assert.equal(view.report_source, 'pdf'); assert.equal(view.signed, false);
+  let r = await bs.post(`/api/imaging/orders/${o.id}/accept`, {});
+  assert.equal(r.status, 409); assert.equal(r.data.need_confirm_pdf, true); assert.match(r.data.error, /chữ ký chưa được xác thực/);
+  r = await bs.post(`/api/imaging/orders/${o.id}/accept`, { confirm_pdf_signer: 'true' });
+  assert.equal(r.status, 409, 'chỉ nhận cờ boolean true');
+  assert.equal(s.inClinic('PKA', (sv, db) => db.get('SELECT status FROM img_ext_orders WHERE id = ?', o.id).status), 'submitted');
+  r = await bs.post(`/api/imaging/orders/${o.id}/accept`, { confirm_pdf_signer: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const au = s.inClinic('PKA', (sv, db) => db.all("SELECT detail FROM audit_log WHERE action = 'accept' AND entity = 'img_ext_order' AND entity_id = ?", String(o.id)));
+  assert.ok(au.some((x) => /pdf_signer_confirmed/.test(x.detail) && /999999/.test(x.detail)), 'audit ghi cờ xác nhận và CCHN đã khai');
 });

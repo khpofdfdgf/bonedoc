@@ -14,7 +14,20 @@ bonedoc.example.vn {
 		header_up X-Forwarded-Proto {scheme}
 	}
 
+	# B-8: không ghi giá trị query nhạy cảm (password, token, code) vào nhật ký truy cập
 	log {
 		output file /var/log/caddy/bonedoc.log
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete password
+					delete pass
+					delete token
+					delete code
+					delete otp
+				}
+			}
+		}
 	}
 }
