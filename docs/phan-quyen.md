@@ -48,6 +48,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | `reception.import_patients` | Nhập hồ sơ bệnh nhân hàng loạt từ Excel/CSV | reception | manager |
 | `reception.merge_patients` | Gộp/hoàn tác hồ sơ trùng | reception | manager |
 | `reception.view_national_id` | Xem đầy đủ số giấy tờ định danh (ghi audit, cần lý do) | reception | manager |
+| `site.manage` | Soạn và xuất bản trang web công khai của phòng khám (giới thiệu, dịch vụ và giá, người hành nghề, ảnh, tin / ưu đãi) | site | admin, manager |
 
 ## Ma trận menu x vai trò
 
@@ -142,6 +143,7 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Phòng & thiết bị (`queue_rooms`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | Kiosk & màn hình TV (`queue_kiosks`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  |  |
 | Nhập/xuất hồ sơ (`patients_import`) | reception |  |  | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `reception.import_patients`, `reception.export_patients` |
+| Trang web phòng khám (`site_editor`) | site |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
 | Thuê bao & thanh toán (`sub_billing`) | subscription | [x] |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Zalo OA & chatbot (`zalo_bot`) | zalobot |  |  | [x] |  |  |  | [x] |  |  |  |  |  |  |  |
 
@@ -1241,6 +1243,8 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | POST | `/api/public/kiosk/report` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | POST | `/api/public/kiosk/ticket` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/reception/display` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
+| GET | `/api/public/site` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
+| GET | `/api/public/site/media/:id` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 | GET | `/api/public/track/:token` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | công khai (không cần đăng nhập) |
 
 ### /api/push/
@@ -1367,6 +1371,21 @@ Mỗi tài khoản có nhiều vai trò và nhiều quyền hạn. Quyền hạn
 | Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | GET | `/api/scope/me` | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | [x] | mọi người dùng đăng nhập |
+
+### /api/site/
+
+| Method | Đường dẫn | owner | admin | manager | doctor | nurse | technician | receptionist | pharmacist | cashier | accountant | hr | shipper | partner | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| PUT | `/api/site/draft` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| POST | `/api/site/media` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| DELETE | `/api/site/media/:id` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| GET | `/api/site/media/:id` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| PUT | `/api/site/media/:id` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| GET | `/api/site/preview` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| POST | `/api/site/publish` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| GET | `/api/site/state` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| POST | `/api/site/unpublish` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
+| GET | `/api/site/versions` |  | [x] | [x] |  |  |  |  |  |  |  |  |  |  | quyền hạn `site.manage` |
 
 ### /api/sub/
 

@@ -75,6 +75,18 @@ Thiết kế và hợp đồng giữa các phần: `docs/WAVE3_BRIEF.md`, báo c
 - Tài khoản mẫu: `doitac_cdha` (tiếp nhận), `bsdoc_cdha` (bác sĩ đọc phim), `doitac_nhathuoc`, `doitac_vanchuyen`, `giaohang_kv1`.
 - Thiết kế: `docs/WAVE5_BRIEF.md`, báo cáo `docs/wave5/*.md`.
 
+## Trang web công khai
+
+| Trang | Địa chỉ | Ghi chú |
+|---|---|---|
+| Trang web phòng khám | `/pk/<MÃ>` (vd. `/pk/PK001`), trang con `dich-vu`, `bac-si`, `lien-he` | Soạn và xuất bản ở menu "Trang web phòng khám" (quyền `site.manage`; phòng khám nhiều khu vực: chủ hoặc người quản lý mọi khu vực) |
+| Trang phần mềm | `/phan-mem`, `bang-gia`, `dung-thu`, `bao-mat`, `dieu-khoan` | Đăng ký dùng thử hiện ở cổng `/platform`, mục "Đăng ký dùng thử" |
+| Tải / cài app người bệnh | `/tai-app` (thêm `?pk=<MÃ>` để ghi tên phòng khám) | App cài từ trình duyệt (PWA). Bản trên Google Play / App Store chưa có |
+| App người bệnh trên máy tính | `/app` | Màn hình từ 1024 px có điều hướng bên trái |
+
+- Máy chủ trả sẵn tiêu đề, mô tả, canonical, JSON-LD cho máy tìm kiếm (`core/site-html.js`), có `/robots.txt` và `/sitemap.xml`.
+- Thiết kế: `docs/WAVE6_BRIEF.md`; mô-đun: `docs/modules/site.md`, `docs/modules/marketing.md`, `docs/modules/getapp.md`; rà soát bảo mật `docs/wave6/REVIEW.md`.
+
 ## Giao diện React (`web/`)
 
 PowerShell chặn `npm.ps1`, nên gõ `npm.cmd` thay cho `npm`.
@@ -172,6 +184,7 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `PUSH_SUBJECT` | Liên hệ trong khóa VAPID của thông báo đẩy, dạng `mailto:email-that@...` hoặc URL https. Chạy thật phải đặt (Apple/Mozilla có thể từ chối địa chỉ mẫu) |
 | `PUSH_VAPID_PRIVATE` | (Tùy chọn) khóa riêng VAPID, base64url 32 byte. Không đặt thì suy ra cố định từ khóa chủ (đổi khóa chủ thì máy phải bật lại thông báo) |
 | `PUSH_ALLOW_LOCAL=1` | CHỈ cho kiểm thử: nhận máy chủ đẩy giả `http://127.0.0.1`. Không bao giờ đặt khi chạy thật (luôn bị bỏ qua khi `NODE_ENV=production`) |
+| `PUBLIC_URL` | Địa chỉ gốc công khai, vd. `https://bonedoc.vn` (canonical, sitemap, mã QR tải app). Chạy thật phải đặt: không có thì trang công khai bỏ canonical và `/sitemap.xml` trả 404 |
 
 Bắt buộc đặt máy chủ sau HTTPS (nginx, Caddy, IIS...). Không mở cổng Node trực tiếp ra Internet.
 

@@ -239,6 +239,8 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
       if (obj && obj.__raw) {
         h['Content-Type'] = obj.type;
         if (obj.filename) h['Content-Disposition'] = `attachment; filename="${String(obj.filename).replace(/[^\w.\-]/g, '_')}"`;
+        // Tệp công khai (vd. ảnh trang web phòng khám) được phép cache; chỉ dạng "public, max-age=N" và khi không đặt cookie.
+        if (cookie === null && typeof obj.cache === 'string' && /^public, max-age=\d{1,7}$/.test(obj.cache)) h['Cache-Control'] = obj.cache;
         res.writeHead(code, h); return res.end(obj.body);
       }
       res.writeHead(code, h); res.end(JSON.stringify(obj));
@@ -266,8 +268,11 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
       else if (u) { user = loadUser(u); db.run('UPDATE sessions SET last_seen = ? WHERE token_hash = ?', now.toISOString(), tokenHash); }
     }
     const st = tenant?.status;
-    if ((st === 'suspended' || st === 'closed') && !['/api/auth/login', '/api/auth/logout'].includes(route.path))
+    if ((st === 'suspended' || st === 'closed') && !['/api/auth/login', '/api/auth/logout'].includes(route.path)) {
+      // API công khai: trả 404 giống mã phòng khám không có (core/platform.js), không lộ việc phòng khám bị khóa
+      if (route.path.startsWith('/api/public/')) return send(404, { error: 'Không tìm thấy phòng khám' });
       return send(403, { error: 'Phòng khám đang bị tạm khóa trên nền tảng. Liên hệ quản trị hệ thống.', tenant_status: st });
+    }
     if (route.roles !== PUBLIC) {
       if (!user) return send(401, { error: 'Chưa đăng nhập' });
       if (user.must_change_password && !['/api/auth/password', '/api/me', '/api/auth/logout'].includes(route.path)) return send(403, { error: 'Cần đổi mật khẩu trước', must_change_password: true });
@@ -306,7 +311,7 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
       headers: { host: req.headers.host, origin: req.headers.origin, 'user-agent': req.headers['user-agent'], 'x-forwarded-proto': req.headers['x-forwarded-proto'],
         'x-zevent-signature': req.headers['x-zevent-signature'] },   // chữ ký webhook Zalo OA (module zalobot kiểm tra trên q.rawBody)
       audit: audit(user, ip), fail, setCookie: (t) => { cookie = t; }, checkLicense: ctx.checkLicense,
-      file: (b, type, filename) => ({ __raw: true, body: b, type, filename }) };
+      file: (b, type, filename, o = {}) => ({ __raw: true, body: b, type, filename, cache: o.cache }) };
     let scope;
     Object.defineProperty(q, 'scope', { get: () => (scope ??= user ? makeScope(db, user) : null) });
     try { send(200, await route.fn(q)); }

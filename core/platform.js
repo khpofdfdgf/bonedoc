@@ -17,6 +17,7 @@ const C = require('./crypto');
 const T = require('./totp');
 const QR = require('./qr');
 const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUBLIC, WEB_DIST } = require('./app');
+const { createSite } = require('./site-html');
 
 const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 30);
 // Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
@@ -213,7 +214,8 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (typeof fn !== 'function') throw new Error(`route nền tảng ${method} ${p}: thiếu handler`);
     if (![PUBLIC, 'sysadmin', 'patient'].includes(roles)) throw new Error(`route nền tảng ${method} ${p}: roles phải là 'sysadmin', 'patient' hoặc PUBLIC`);
     if (roles === 'patient' && !p.startsWith('/api/patient/')) throw new Error(`route nền tảng ${method} ${p}: route của bệnh nhân phải bắt đầu bằng /api/patient/`);
-    routes.push({ method, re, keys, roles, fn, path: p, maxBody: Math.min(Number(ro.maxBody) || 1e6, 30e6) });
+    // ro.csrf: route PUBLIC vẫn bắt header chống CSRF (biểu mẫu công khai chỉ nhận từ trang của mình, vd. đăng ký dùng thử)
+    routes.push({ method, re, keys, roles, fn, path: p, maxBody: Math.min(Number(ro.maxBody) || 1e6, 30e6), csrf: !!ro.csrf });
   };
   const pr = { get: add('GET'), post: add('POST'), put: add('PUT'), del: add('DELETE'), PUBLIC };
   const rl = rateLimiter();
@@ -365,7 +367,9 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   // call(code, fn): chạy fn(services, db, e) trong ngữ cảnh khóa của phòng khám; services = ctx.services của phòng khám đó.
   const call = (code, fn) => withTenantDb(code, (db, e) => fn(e.app.ctx.services, db, e));
   const tenants = { open, refresh, rowOf, infoOf, usageOf, withTenantDb, call, createTenant, createOwner, list: () => pdb.all('SELECT * FROM tenants ORDER BY id') };
-  const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD };
+  // Trang web công khai /pk/<MÃ>, /phan-mem, /tai-app, robots.txt, sitemap.xml (core/site-html.js). Mô-đun nền tảng thêm nội dung SEO qua pctx.site.register.
+  const site = createSite({ dirs: staticDirs, tenants, SEC, log });
+  const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD, site: { register: site.register } };
   if (fs.existsSync(platformModulesDir)) for (const f of fs.readdirSync(platformModulesDir).filter(f => f.endsWith('.js')).sort()) {
     const m = require(path.join(platformModulesDir, f));
     try { m.migrate?.(pdb, pctx); m.routes?.(pr, pctx); } catch (e) { e.message = `[platform module ${f}] ${e.message}`; throw e; }
@@ -394,7 +398,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     const route = routes.find(x => x.method === req.method && x.re.test(url.pathname));
     if (!route) return send(404, { error: 'Không có API này' });
     // App bệnh nhân: mọi yêu cầu ghi (kể cả đăng nhập OTP) phải có header chống CSRF.
-    if (req.method !== 'GET' && (route.roles !== PUBLIC || realm === 'patient') && req.headers['x-requested-with'] !== 'clinic') return send(403, { error: 'Thiếu header bảo vệ CSRF' });
+    if (req.method !== 'GET' && (route.roles !== PUBLIC || realm === 'patient' || route.csrf) && req.headers['x-requested-with'] !== 'clinic') return send(403, { error: 'Thiếu header bảo vệ CSRF' });
     const sid = new RegExp(`(?:^|;\\s*)${cookieName}=([^;]+)`).exec(req.headers.cookie || '')?.[1], tokenHash = sid ? C.sha256(sid) : null;
     const ua = String(req.headers['user-agent'] || '').slice(0, 300);
     if (realm === 'patient') {
@@ -460,6 +464,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (url.pathname.startsWith('/api/platform/') || url.pathname.startsWith('/api/patient/')) return platformHandle(req, res, url);
     if (!url.pathname.startsWith('/api/')) {
       if (REDIRECT[url.pathname]) { res.writeHead(302, { Location: REDIRECT[url.pathname] + url.search, 'Cache-Control': 'no-store', ...SEC }); return res.end(); }
+      if (site.handle(req, res, url)) return;
       return serveStatic(STATIC_ALIAS[url.pathname] || url.pathname, res, staticDirs, req);
     }
     const ip = clientIp(req);
@@ -467,6 +472,8 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     const code = codeOf(req, url), e = code ? open(code) : null;
     if (!e) {
       unknownRl.note('u:' + ip);
+      // API công khai (trang web, đặt lịch...): mã lạ trả 404 như phòng khám bị khóa, không dò được mã nào có thật / bị khóa
+      if (url.pathname.startsWith('/api/public/')) return json(res, 404, { error: 'Không tìm thấy phòng khám' });
       const login = url.pathname === '/api/auth/login';
       return json(res, 401, { error: login ? 'Sai mã phòng khám, tên đăng nhập hoặc mật khẩu' : 'Chưa chọn phòng khám hoặc mã phòng khám không đúng', need_clinic: true });
     }

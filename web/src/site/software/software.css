@@ -1,0 +1,53 @@
+/* Trang web phần mềm (Đợt 6, nhóm PM): tiền tố sw-. Dùng biến màu của site.css (--sx-*). */
+.sw-hero { padding: 56px 0 44px; background: linear-gradient(180deg, var(--sx-brand-soft), #fff); }
+.sw-hero h1 { max-width: 760px; }
+.sw-hero .sx-lead { margin-bottom: 24px; }
+.sw-cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.sw-tag { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--sx-brand-soft); color: var(--sx-brand-dark); font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+.sw-feat h3 { display: flex; gap: 8px; align-items: baseline; }
+.sw-feat p { margin: 0; color: var(--sx-muted); }
+.sw-list { margin: 0; padding-left: 20px; }
+.sw-list li { margin: 4px 0; }
+.sw-steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.sw-steps li { counter-increment: s; background: #fff; border: 1px solid var(--sx-border-soft); border-radius: var(--sx-radius); padding: 16px 16px 16px 56px; position: relative; }
+.sw-steps li::before { content: counter(s); position: absolute; left: 16px; top: 14px; width: 28px; height: 28px; border-radius: 50%; background: var(--sx-brand); color: #fff; display: grid; place-items: center; font-weight: 700; }
+
+/* Bảng giá */
+.sw-plans { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); align-items: stretch; }
+.sw-plan { display: flex; flex-direction: column; }
+.sw-plan h3 { font-size: 20px; }
+.sw-price { font-size: 28px; font-weight: 700; line-height: 1.2; margin: 4px 0 0; }
+.sw-price small { font-size: 14px; font-weight: 400; color: var(--sx-muted); }
+.sw-price-year { color: var(--sx-muted); font-size: 14px; margin: 2px 0 12px; }
+.sw-lim { margin: 0 0 12px; padding: 0; list-style: none; font-size: 15px; }
+.sw-lim li { padding: 3px 0; border-bottom: 1px dashed var(--sx-border-soft); }
+.sw-ft { margin: 0 0 16px; padding: 0; list-style: none; flex: 1; }
+.sw-ft li { padding: 3px 0 3px 22px; position: relative; }
+.sw-ft li::before { content: "✓"; position: absolute; left: 0; color: var(--sx-ok); font-weight: 700; }
+.sw-plan .sx-btn { margin-top: auto; }
+
+/* Biểu mẫu dùng thử */
+.sw-trial { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .sw-trial { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); } }
+.sw-trial .sx-form { max-width: none; }
+.sw-two { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 560px) { .sw-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sw-req { color: var(--sx-bad); }
+.sw-field-err input, .sw-field-err select, .sw-field-err textarea { border-color: var(--sx-bad); }
+.sw-done h2 { margin-top: 0; }
+
+/* Văn bản pháp lý */
+.sw-draft { margin-bottom: 20px; font-weight: 600; }
+.sw-doc { max-width: 780px; }
+.sw-doc h2 { font-size: 20px; margin-top: 28px; }
+.sw-doc li { margin: 4px 0; }
+.sw-doc .sw-meta { color: var(--sx-muted); font-size: 14px; }
+
+/* Chân trang */
+.sw-foot-co { margin: 0 0 8px; }
+.sw-foot-co p { margin: 0 0 8px; }
+.sw-foot-co dl { margin: 0; display: grid; gap: 4px; }
+.sw-foot-co dl div { display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr); gap: 8px; }
+.sw-foot-co dt { color: #9fbdb0; }
+.sw-foot-co dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .sw-foot-co dl div { grid-template-columns: 1fr; gap: 0; } }

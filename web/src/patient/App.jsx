@@ -80,6 +80,7 @@ function Main({ me, reloadMe }) {
                 )}
         </main>
         <nav className="pa-tabs" aria-label="Điều hướng chính">
+          <span className="pa-brand" aria-hidden="true">Bonedoc</span>
           {TABS.map((t) => (
             <a key={t.key} href={'#' + t.key} className={cx('pa-tab', tab === t.key && 'on')} aria-current={tab === t.key ? 'page' : undefined}>
               <Icon name={t.icon} size={22} />

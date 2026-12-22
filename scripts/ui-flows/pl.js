@@ -1,4 +1,4 @@
-﻿// Kịch bản kiểm tra cổng /platform (React): đăng nhập sysadmin, phòng khám (danh sách, chi tiết, đổi gói/trạng thái, tạo mới + chủ),
+// Kịch bản kiểm tra cổng /platform (React): đăng nhập sysadmin, phòng khám (danh sách, chi tiết, đổi gói/trạng thái, tạo mới + chủ),
 // thuê bao & hóa đơn, gói cước, báo cáo + tải CSV, nhật ký, đổi mật khẩu, thoát.
 //   node scripts/ui-check.js --build --entries platform --users none --flow scripts/ui-flows/pl.js --out "$env:KIROCREW_SCRATCH\react-pl\flow"
 //   thêm --mobile để chạy lại trên màn hình 390 px
@@ -24,10 +24,10 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const t = await B.waitFor("(document.querySelector('#lf_err')||{}).textContent");
     return t ? 'báo: ' + t : false;
   });
-  await step('đăng nhập sysadmin: vào khung, 6 mục menu', async () => {
+  await step('đăng nhập sysadmin: vào khung, 7 mục menu (Đợt 6 thêm Đăng ký dùng thử)', async () => {
     await B.type('#lf_p', pw);
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 6 && document.querySelector('[data-page=\"tenants\"]')");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 7 && document.querySelector('[data-page=\"tenants\"]')");
     await shot('dang-nhap');
     return n ? 'tiêu đề: ' + await B.text('#pagehead h2') : false;
   });
@@ -164,7 +164,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const me = await B.ev("fetch('/api/platform/me', { headers: { 'X-Requested-With': 'clinic' } }).then(r => r.status)");
     await fill({ '#lf_u': 'sysadmin', '#lf_p': newPw });
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 6");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 7");
     await B.click('#lo');
     return n && me === 401 && (await B.waitFor("document.querySelector('#lf')")) ? 'thoát -> /me 401; đăng nhập lại bằng mật khẩu mới' : false;
   });

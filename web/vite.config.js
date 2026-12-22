@@ -3,7 +3,7 @@
 //   npm run dev              -> http://127.0.0.1:5173, chuyển /api sang máy chủ ở 127.0.0.1:3000 (đổi bằng API_TARGET)
 // Biến môi trường (dùng khi kiểm tra riêng một nhóm trang, xem scripts/ui-check.js):
 //   WEB_OUT=<thư mục>           thư mục ra (mặc định web/dist)
-//   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, patient, staff, kiosk, track, tv, booking)
+//   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, patient, staff, kiosk, track, tv, booking, site)
 //   WEB_PAGES=k1,k2              chỉ đưa các trang src/pages/<k>.jsx này vào gói (trang khác báo "chưa có giao diện")
 //   WEB_PLATFORM_PAGES=k1,k2     như trên cho src/platform/pages
 //   WEB_PATIENT_SCREENS / WEB_PATIENT_CARDS   như trên cho app bệnh nhân (src/patient/screens, src/patient/cards)
@@ -24,6 +24,8 @@ const ENTRIES = {
   track: 'modules/queue_track.html',
   tv: 'modules/queue_tv.html',
   booking: 'modules/reception_booking.html',
+  // Trang web công khai (Đợt 6): /pk/<MÃ>, /phan-mem, /tai-app (máy chủ: core/site-html.js; giao diện: src/site)
+  site: 'site.html',
 };
 const list = (v) => (v ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : null);
 
@@ -81,6 +83,8 @@ function devRoutes() {
         alias(req, '/platform', '/platform.html');
         alias(req, '/app', '/patient.html');
         alias(req, '/m', '/staff.html');
+        // trang web công khai: mọi trang con dùng site.html (giao diện đọc location.pathname)
+        if (/^\/(pk\/[^/?#]+|phan-mem|tai-app)(\/[^?#]*)?([?#].*)?$/.test(req.url)) req.url = '/site.html';
         next();
       });
     },

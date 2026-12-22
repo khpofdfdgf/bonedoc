@@ -1,0 +1,18 @@
+/* Trang tải app (/tai-app): tiền tố ga- */
+.ga-hero-in { display: grid; gap: 28px; grid-template-columns: 1fr; align-items: center; }
+.ga-hero-text h1 { margin: 0 0 12px; font-size: 32px; line-height: 1.2; }
+.ga-actions { margin: 20px 0 12px; }
+.ga-qr { margin: 0; justify-self: start; background: #fff; border: 1px solid var(--sx-border-soft); border-radius: var(--sx-radius); padding: 16px; box-shadow: var(--sx-shadow); text-align: center; max-width: 252px; }
+.ga-qr img { display: block; width: 220px; height: 220px; margin: 0 auto 8px; }
+.ga-qr figcaption { font-size: 14px; color: var(--sx-muted); }
+.ga-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.ga-tab { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--sx-border); background: #fff; font: inherit; font-weight: 600; color: var(--sx-text); cursor: pointer; }
+.ga-tab.on { background: var(--sx-brand); border-color: var(--sx-brand); color: #fff; }
+.ga-panel { max-width: 720px; }
+.ga-steps { margin: 0 0 16px; padding-left: 22px; display: grid; gap: 10px; }
+.ga-panel .sx-note { margin: 0; }
+@media (min-width: 800px) {
+  .ga-hero-in { grid-template-columns: 1fr auto; gap: 56px; }
+  .ga-hero-text h1 { font-size: 40px; }
+  .ga-qr { justify-self: end; }
+}

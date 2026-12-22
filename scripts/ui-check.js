@@ -13,7 +13,7 @@
 //   --pages a,b           chỉ đưa các trang React này vào bản dựng (WEB_PAGES); trang khác chạy giao diện cũ.
 //                         Không có --keys thì chỉ mở các trang này.
 //   --platform-pages a,b  như --pages cho cổng /platform (WEB_PLATFORM_PAGES)
-//   --entries a,b         chỉ dựng các trang HTML này: index, platform, patient, staff, kiosk, track, tv, booking (WEB_ENTRIES)
+//   --entries a,b         chỉ dựng các trang HTML này: index, platform, patient, staff, kiosk, track, tv, booking, site (WEB_ENTRIES)
 //   --users a,b | none    tài khoản PK001 (mặc định: bộ phủ mọi vai trò). Dạng PK002:chu_pk2 cho phòng khám khác.
 //   --keys a,b            chỉ mở các mục menu này (mục mà tài khoản không có thì bỏ qua)
 //   --platform            kiểm tra thêm cổng /platform bằng sysadmin;  --platform-keys a,b để giới hạn

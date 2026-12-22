@@ -55,4 +55,15 @@ module.exports = async ({ B, base, step, shot, login }) => {
     }
     return out.join(', ');
   });
+  // Đợt 6: bố cục máy tính của app người bệnh (patient.css, chỉ body.pa:not(.staff)) không áp vào app nhân viên
+  await step('máy tính 1280 px: app nhân viên giữ thanh tab ở đáy, không nhận bố cục máy tính của app người bệnh', async () => {
+    await B.viewport({ w: 1280, h: 860, mobile: false });
+    await ST.login(B, base, login, 'bacsi_kv1');
+    const r = await B.ev("(() => { const t = document.querySelector('.pa-tabs'); if (!t) return null; const b = t.getBoundingClientRect(); return { staff: document.body.classList.contains('staff'), dir: getComputedStyle(t).flexDirection, top: Math.round(b.top), bottom: Math.round(b.bottom), h: innerHeight }; })()");
+    if (!r || !r.staff) throw new Error('không thấy app nhân viên: ' + JSON.stringify(r));
+    if (r.dir === 'column' || r.bottom < r.h - 2 || r.top < r.h / 2) throw new Error('thanh tab bị đổi bố cục: ' + JSON.stringify(r));
+    await shot('nhan-vien-1280');
+    await ST.mobile(B);
+    return JSON.stringify(r);
+  });
 };

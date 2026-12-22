@@ -1,0 +1,19 @@
+{
+  "_note": "Khóa đề xuất thêm vào config/legal-params.json cho module site (Đợt 6, nhóm PK). Mã dùng giá trị mặc định này khi khóa chưa có. CHƯA xác minh pháp lý: cần luật sư xác nhận.",
+  "keys": [
+    { "path": "site.ad_cert_required", "default": true, "used_in": "modules/site/lib.js limitsOf, review", "meaning": "Khối tin / ưu đãi chỉ xuất bản khi có số và ngày giấy xác nhận nội dung quảng cáo", "basis": "Luật Quảng cáo 2012; Nghị định 181/2013/NĐ-CP; Thông tư 09/2015/TT-BYT (quảng cáo dịch vụ khám chữa bệnh cần xác nhận nội dung). Cần luật sư xác nhận, kiểm văn bản thay thế mới nhất." },
+    { "path": "site.banned_phrases", "default": ["tốt nhất", "số 1", "số một", "hàng đầu", "duy nhất", "cam kết khỏi", "khỏi bệnh 100%", "không tái phát", "hiệu quả tuyệt đối", "đảm bảo khỏi"], "used_in": "modules/site/lib.js review", "meaning": "Cụm từ nhắc tránh trong nội dung công khai (chỉ nhắc, không chặn)", "basis": "Hành vi bị cấm trong quảng cáo khám chữa bệnh (Luật KBCB 2023; NĐ 181/2013/NĐ-CP). Cần luật sư xác nhận danh sách." },
+    { "path": "site.max_image_bytes", "default": 1048576, "used_in": "modules/site/lib.js limitsOf", "meaning": "Kích thước ảnh tối đa (byte); mã không cho vượt 1 MB", "basis": "Giới hạn kỹ thuật, không phải quy định pháp luật" },
+    { "path": "site.max_media", "default": 30, "used_in": "modules/site/lib.js limitsOf", "meaning": "Tổng số ảnh trong thư viện của một phòng khám", "basis": "Giới hạn kỹ thuật" },
+    { "path": "site.max_gallery", "default": 8, "used_in": "modules/site/lib.js limitsOf", "meaning": "Số ảnh tối đa trong khối hình ảnh", "basis": "Giới hạn kỹ thuật" },
+    { "path": "site.max_people", "default": 60, "used_in": "modules/site/lib.js limitsOf", "meaning": "Số người hành nghề tối đa trên trang", "basis": "Giới hạn kỹ thuật" },
+    { "path": "site.max_news_items", "default": 6, "used_in": "modules/site/lib.js limitsOf", "meaning": "Số tin / ưu đãi tối đa", "basis": "Giới hạn kỹ thuật" },
+    { "path": "site.versions_kept", "default": 20, "used_in": "modules/site/lib.js limitsOf", "meaning": "Số bản đã xuất bản được giữ lại để xem lại", "basis": "Lưu vết nội dung công khai; thời hạn lưu cần luật sư xác nhận" }
+  ],
+  "notes": [
+    "Công khai bảng giá dịch vụ: lấy từ danh mục dịch vụ đang dùng (Luật KBCB 2023; Luật Giá 2023). Cần luật sư xác nhận phạm vi bắt buộc.",
+    "Công khai người hành nghề: họ tên, số giấy phép hành nghề, phạm vi, thời gian làm việc (Luật KBCB 2023; NĐ 96/2023/NĐ-CP). Trang nhắc khi thiếu số giấy phép.",
+    "Ảnh nhân viên chỉ hiện khi có ghi nhận đồng ý (NĐ 13/2023/NĐ-CP; Luật Bảo vệ dữ liệu cá nhân 2025). Bằng chứng đồng ý do phòng khám tự giữ, phần mềm mới lưu cờ.",
+    "Không đăng SĐT/email cá nhân của nhân viên và không có dữ liệu người bệnh trên trang."
+  ]
+}

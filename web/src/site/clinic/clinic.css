@@ -1,0 +1,37 @@
+/* Trang web phòng khám (nhóm PK): tiền tố sc-. Dùng biến màu --sx-* của site.css. */
+.sc-hero { padding: 72px 0 56px; }
+.sc-hero h1 { margin-bottom: 12px; overflow-wrap: anywhere; }
+.sc-hero .sx-lead { margin-bottom: 20px; }
+.sc-hero-img { background-size: cover; background-position: center; color: #fff; }
+.sc-hero-img .sx-lead { color: rgba(255, 255, 255, .92); }
+.sc-hero-img .sx-btn:not(.sx-btn-pri) { background: #fff; }
+.sc-about { max-width: 760px; }
+.sc-gallery { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.sc-gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--sx-radius); display: block; }
+.sc-price { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sc-filter { display: grid; gap: 12px; grid-template-columns: 1fr; max-width: 640px; margin-bottom: 16px; }
+@media (min-width: 640px) { .sc-filter { grid-template-columns: 2fr 1fr; } }
+.sc-group { margin-top: 24px; }
+.sc-group h3 { border-bottom: 2px solid var(--sx-brand-soft); padding-bottom: 6px; }
+.sc-people { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.sc-person { display: flex; gap: 14px; align-items: flex-start; }
+.sc-person-body { min-width: 0; }
+.sc-person-body h3 { margin-bottom: 2px; overflow-wrap: anywhere; }
+.sc-person-role { margin: 0 0 6px; color: var(--sx-brand-dark); font-weight: 600; }
+.sc-person-body p { margin: 0 0 6px; }
+.sc-avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; }
+.sc-avatar-ph { display: inline-flex; align-items: center; justify-content: center; background: var(--sx-brand-soft); color: var(--sx-brand-dark); font-weight: 700; font-size: 22px; }
+.sc-det summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.sc-det ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
+.sc-branch p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sc-maplink { margin-left: 4px; white-space: nowrap; }
+.sc-hours { margin-top: 8px; font-size: 15px; }
+.sc-hours th { font-weight: 600; color: var(--sx-text); font-size: 15px; width: 45%; }
+.sc-adcert { margin-top: 14px; }
+.sc-foot-name { font-weight: 700; margin: 0 0 6px; }
+.sc-foot-line { margin: 0 0 4px; font-size: 14px; }
+.sc-empty { max-width: 640px; }
+@media (max-width: 480px) {
+  .sc-hero { padding: 40px 0 32px; }
+  .sc-person { flex-direction: column; }
+}

@@ -106,6 +106,32 @@ seedClinic('PK001', (db, user) => {
   out.push(['PK001', 'doitac_nhathuoc', 'Đối tác mua thuốc'], ['PK001', 'doitac_vanchuyen', 'Đối tác vận chuyển'], ['PK001', 'doitac_cdha', 'Đối tác CĐHA: tiếp nhận, KTV chụp'], ['PK001', 'bsdoc_cdha', 'Đối tác CĐHA: bác sĩ đọc phim']);
 });
 
+// Trang web công khai mẫu của PK001 (/pk/PK001): đã xuất bản, để có nội dung thật khi thử. Chạy lại không ghi đè nội dung đã sửa.
+// Không có khối tin / ưu đãi (cần số giấy xác nhận quảng cáo thật). Không đăng ảnh nhân viên (cần họ đồng ý).
+p.tenants.withTenantDb('PK001', (db) => {
+  if (!db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'site_content'") || db.get('SELECT 1 FROM site_content WHERE id = 1 AND published IS NOT NULL')) return;
+  const SL = require('../modules/site/lib');
+  const demoBranch = { 1: ['12 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh', '02838000001'], 2: ['45 Lê Lợi, Quận Hải Châu, Đà Nẵng', '02363000002'], 3: ['8 Trần Phú, Quận Ba Đình, Hà Nội', '02437000003'] };
+  for (const b of db.all('SELECT id FROM branches WHERE active = 1')) {
+    const d = demoBranch[b.id]; if (d) db.run('UPDATE branches SET address = COALESCE(address, ?), phone = COALESCE(phone, ?) WHERE id = ?', d[0], d[1], b.id);
+  }
+  const doctors = db.all("SELECT id, username FROM users WHERE username IN ('bacsi_kv1','bacsi_kv2','bacsi_kv3') ORDER BY username");
+  const spec = { bacsi_kv1: 'Nội tổng quát', bacsi_kv2: 'Nhi khoa', bacsi_kv3: 'Tai mũi họng' };
+  const hours = [{ from_day: 1, to_day: 6, open: '07:30', close: '17:00' }, { from_day: 7, to_day: 7, open: '08:00', close: '11:30' }];
+  const content = SL.sanitize({
+    name: 'Phòng khám Đa khoa Mẫu', tagline: 'Khám bệnh, xét nghiệm, chẩn đoán hình ảnh và nhà thuốc trong cùng một nơi',
+    about: 'Phòng khám Đa khoa Mẫu có ba cơ sở, nhận khám ngoại trú các chuyên khoa nội, nhi, tai mũi họng; làm xét nghiệm, siêu âm, X-quang và có nhà thuốc tại chỗ.\n\nBạn có thể đặt lịch khám online hoặc cài app để xem kết quả và nhắc tái khám. Đây là trang mẫu để thử phần mềm.',
+    booking: true, contact_email: '', branches: db.all('SELECT id FROM branches WHERE active = 1').map((b) => ({ id: b.id, show: true, hours })),
+    services: { hide_categories: ['package'], hide_ids: [] },
+    people: doctors.map((u) => ({ user_id: u.id, show: true, title: 'Bác sĩ', specialty: spec[u.username] || '', bio: '', photo: null, photo_consent: false })),
+    news: { enabled: false, ad_cert_no: '', ad_cert_date: '', items: [] },
+  }, SL.limitsOf(null), () => true);
+  const json = JSON.stringify(content), at = SL.nowLocal();
+  db.run("INSERT OR REPLACE INTO site_content(id, draft, draft_version, draft_by_name, draft_at, published, published_version, published_by_name, published_at, status) VALUES (1,?,1,'Dữ liệu mẫu',?,?,1,'Dữ liệu mẫu',?,'published')", json, at, json, at);
+  db.run("INSERT INTO site_versions(version, content, by_name, at) VALUES (1,?,'Dữ liệu mẫu',?)", json, at);
+  out.push(['PK001', '/pk/PK001', 'Trang web công khai mẫu (đã xuất bản)']);
+});
+
 if (!p.tenants.rowOf('PK002')) p.createTenant({ code: 'PK002', name: 'Phòng khám Mẫu 2', plan_code: 'standard', owner_username: 'chu_pk2', owner_password: PW });
 seedClinic('PK002', (db, user) => {
   user('bacsi_pk2', 'BS. Phòng khám 2', 'doctor', 1, { license: 'CCHN-PK2-001' });

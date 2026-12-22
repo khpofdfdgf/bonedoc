@@ -178,3 +178,44 @@ textarea.pa-input { min-height: 90px; resize: vertical; }
   body.pa { background: #e7ecea; }
   .pa-app { box-shadow: 0 0 0 1px var(--border-soft), 0 10px 40px rgba(0,0,0,.06); }
 }
+
+/* ===== Máy tính (>= 1024 px), chỉ app người bệnh (app nhân viên /m cũng nạp tệp này và gắn body.pa.staff): thanh điều hướng cố định bên trái, nội dung rộng có giới hạn, thẻ trang chủ dạng lưới,
+   biểu mẫu không kéo hết bề ngang, hộp thoại ở giữa. Điện thoại giữ nguyên ở trên. ===== */
+.pa-brand { display: none; }
+@media (min-width: 1024px) {
+  :root { --side-w: 240px; --content-w: 1040px; }
+  body.pa:not(.staff) { background: var(--bg); }
+  body.pa:not(.staff) .pa-app { max-width: none; margin: 0; padding-left: var(--side-w); box-shadow: none; }
+  body.pa:not(.staff) .pa-main { max-width: var(--content-w); margin: 0 auto; padding-bottom: 40px; }
+  body.pa:not(.staff) .pa-profilebar { padding-left: 24px; padding-right: 24px; }
+  body.pa:not(.staff) .pa-head { padding: 10px 24px; min-height: 64px; background: transparent; border-bottom: 0; }
+  body.pa:not(.staff) .pa-head h1 { font-size: 24px; }
+  body.pa:not(.staff) .pa-body { padding: 8px 24px 24px; }
+
+  /* điều hướng bên trái */
+  body.pa:not(.staff) .pa-tabs { left: 0; top: 0; bottom: 0; transform: none; width: var(--side-w); max-width: none; height: auto; padding: 12px 12px 16px;
+    flex-direction: column; justify-content: flex-start; gap: 4px; border-top: 0; border-right: 1px solid var(--border); }
+  body.pa:not(.staff) .pa-brand { display: block; padding: 10px 14px 18px; font-size: 22px; font-weight: 800; color: var(--brand-dark); letter-spacing: .01em; }
+  body.pa:not(.staff) .pa-tab { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: 12px; font-size: 16px; }
+  body.pa:not(.staff) .pa-tab:hover { background: var(--surface-2); }
+  body.pa:not(.staff) .pa-tab.on { background: var(--brand-soft); }
+  body.pa:not(.staff) .pa-tab.on::before { display: none; }
+  body.pa:not(.staff) .pa-dot { top: 12px; left: 32px; }
+
+  /* trang chủ: nút nhanh một hàng, thẻ dạng lưới */
+  body.pa:not(.staff) .pa-quick { grid-template-columns: repeat(6, 1fr); }
+  body.pa:not(.staff) [data-screen="home"] .pa-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); align-items: start; gap: 16px; }
+  body.pa:not(.staff) [data-screen="home"] .pa-body > .pa-hello, body.pa:not(.staff) [data-screen="home"] .pa-body > .pa-quick, body.pa:not(.staff) [data-screen="home"] .pa-body > .pa-loading { grid-column: 1 / -1; }
+
+  /* biểu mẫu và nội dung dạng cột đơn không kéo hết bề ngang */
+  body.pa:not(.staff) .pa-form, body.pa:not(.staff) .pa-login-box { max-width: 560px; }
+  body.pa:not(.staff) .pa-body > * { max-width: 760px; }
+  body.pa:not(.staff) [data-screen="home"] .pa-body > * { max-width: none; }
+  body.pa:not(.staff) .pa-sticky-foot { bottom: 16px; max-width: 560px; }
+
+  /* hộp thoại ở giữa màn hình */
+  body.pa:not(.staff) .pa-sheet-bg { align-items: center; padding: 24px; }
+  body.pa:not(.staff) .pa-sheet { max-width: 560px; max-height: min(86vh, 760px); border-radius: 18px; padding-bottom: 0; box-shadow: 0 20px 60px rgba(0,0,0,.28); }
+  body.pa:not(.staff) #toast { left: calc(50% + var(--side-w) / 2); bottom: 24px; }
+}
+@media (min-width: 1440px) { :root { --content-w: 1160px; } }
