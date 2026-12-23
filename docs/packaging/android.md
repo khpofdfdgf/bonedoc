@@ -9,7 +9,7 @@ Chưa có thông báo đẩy khi app đóng (WebView của Android không có We
 | Bonedoc Nhân viên | `vn.bonedoc.staff` | `<máy chủ>/m/` | `release/Bonedoc-NhanVien-<ver>.apk` (+ `.aab`) |
 | Bonedoc (người bệnh) | `vn.bonedoc.patient` | `<máy chủ>/app` | `release/Bonedoc-BenhNhan-<ver>.apk` (+ `.aab`) |
 
-Cần Android 7.0 trở lên (minSdk 24) và Android System WebView (có sẵn). Địa chỉ máy chủ ghi vào app lúc dựng; khi không tới được máy chủ, trang báo lỗi có nút "Đổi địa chỉ máy chủ".
+Cần Android 7.0 trở lên (minSdk 24) và Android System WebView (có sẵn). Địa chỉ máy chủ ghi vào app lúc dựng; khi không tới được máy chủ, trang báo lỗi có nút "Đổi địa chỉ máy chủ". App chỉ mở máy chủ Bonedoc: địa chỉ mới phải trả lời đúng `GET /api/platform/public/build` mới được lưu; địa chỉ trả lời mà không phải Bonedoc (trang web khác, 404, chuyển hướng) thì app không mở, chỉ hiện "Đây không phải máy chủ Bonedoc".
 
 ## Dựng
 

@@ -67,6 +67,9 @@ test('mẫu app có sẵn giao diện: MainActivity (WebView + assets/web), khô
   assert.ok(!/\bimplementation\b/.test(gradle), 'không thư viện ngoài');
   const java = fs.readFileSync(path.join(base, 'app/src/main/java/vn/bonedoc/app/MainActivity.java'), 'utf8');
   for (const s of ['shouldInterceptRequest', '/api/platform/public/build', 'BonedocApp/', 'web/bundle.json', 'onShowFileChooser', 'onPermissionRequest', '@JavascriptInterface']) assert.ok(java.includes(s), s);
+  // Chỉ mở máy chủ Bonedoc (lỗi đã gặp ở app Windows: lưu nhầm youtube.com thì app mở YouTube).
+  for (const s of ['NOT_BONEDOC', 'không phải máy chủ Bonedoc', 'setInstanceFollowRedirects(false)']) assert.ok(java.includes(s), s);
+  assert.ok(!java.includes('sameBuild'), 'không còn đường mở thẳng trang của máy chủ khi chưa kiểm');
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   for (const f of walk(base)) {
     assert.ok(!/\.(jks|keystore|pfx|pem|key)$/i.test(f), 'khóa trong dự án: ' + f);

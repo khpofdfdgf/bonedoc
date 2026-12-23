@@ -26,6 +26,8 @@ node scripts/build-windows.js [--url https://phongkham.vn]
 
 **Lần đầu mở:** app hỏi địa chỉ máy chủ (ví dụ `https://phongkham.vn` hoặc `http://192.168.1.10:3000`). Địa chỉ phải có dạng `http(s)://tên-máy[:cổng]`, không có đường dẫn. App lưu vào `%APPDATA%\Bonedoc\settings.json`. Muốn đổi: chạy `Bonedoc.exe --cai-dat`.
 
+**Chỉ mở máy chủ Bonedoc:** trước khi lưu và mỗi lần mở, app hỏi `GET /api/platform/public/build`. Địa chỉ trả lời mà không phải máy chủ Bonedoc (trang web khác như `youtube.com`, lỗi 404, chuyển hướng) thì app không lưu, không mở trang đó, chỉ hiện "Đây không phải máy chủ Bonedoc" với nút **Đổi địa chỉ máy chủ**. Chưa tới được máy chủ (tắt máy, mất mạng, lỗi 5xx) thì app hỏi có lưu không, và khi mở thì dùng giao diện trong app. Kiểm nhanh một địa chỉ: `Bonedoc.exe --kiem-may-chu --url <địa chỉ>` (dòng cuối `MAY-CHU BONEDOC ...`, `MAY-CHU KHAC` hoặc `MAY-CHU KHONG-TOI`).
+
 **Giao diện ở đâu:** nằm sẵn trong thư mục cài (`web\`), hiển thị bằng WebView2 (bộ hiển thị Edge có sẵn trên Windows 10/11; thiếu thì app chỉ trang tải của Microsoft). App chỉ gọi máy chủ cho `/api/...`. Vẫn đúng địa chỉ máy chủ nên đăng nhập, cookie, CSP như bản web. Mở app, app hỏi `GET /api/platform/public/build`: khác bản giao diện trong app thì lấy giao diện từ máy chủ (để khớp API, nên cập nhật app); không tới được máy chủ thì vẫn mở giao diện trong app và báo mất mạng. Dữ liệu WebView2 (phiên đăng nhập) ở `%LOCALAPPDATA%\Bonedoc\WebView2`. Liên kết ngoài mở bằng trình duyệt mặc định.
 
 **Đổi địa chỉ máy chủ trong app:** Alt+Space > "Đổi địa chỉ máy chủ..." (hoặc `Bonedoc.exe --cai-dat`).

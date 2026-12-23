@@ -65,6 +65,9 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1, REQ_CAMERA = 2, REQ_LOCATION = 3;
     private static final long MAX_SAVE_BYTES = 50L * 1024 * 1024;
     private static final Pattern ORIGIN_RE = Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?$");
+    private static final Pattern BUILD_ID = Pattern.compile("^[0-9a-f]{16}$");
+    // checkServer: địa chỉ trả lời mà không phải máy chủ Bonedoc (vd. youtube.com). App không mở trang đó.
+    private static final String NOT_BONEDOC = "!";
 
     // Tải tệp blob:/data: (CSV, PDF tạo trong trang): chuyển sang app lưu vào Tải xuống. Gắn lại mỗi lần trang tải xong.
     private static final String DOWNLOAD_SHIM = "(function(){if(window.__bdDl)return;window.__bdDl=1;"
@@ -86,6 +89,7 @@ public class MainActivity extends Activity {
     private final Set<String> files = new HashSet<>();
     private volatile boolean useBundle = false;
     private volatile boolean pageOnServer = false;
+    private volatile boolean serverOk = false;   // đã kiểm: đúng máy chủ Bonedoc (hoặc không tới được)
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraOutput;
     private PermissionRequest pendingCamera;
@@ -139,10 +143,20 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new Chrome());
         web.setDownloadListener((url, ua, disposition, type, length) -> download(url, ua, disposition, type));
         final String first = linkFrom(getIntent());
-        // Hỏi bản giao diện của máy chủ ở luồng nền rồi mới mở trang (tối đa ~4 giây; mất mạng thì dùng bản trong app).
+        // Hỏi máy chủ ở luồng nền rồi mới mở trang (tối đa ~4 giây; mất mạng thì dùng bản trong app).
+        // Không phải máy chủ Bonedoc: không mở trang đó, chỉ hiện trang báo lỗi.
         new Thread(() -> {
-            final boolean same = sameBuild();
-            runOnUiThread(() -> { useBundle = same; web.loadUrl(first != null ? first : origin + startPath); });
+            final String id = checkServer(origin.toString());
+            runOnUiThread(() -> {
+                if (web == null || isFinishing() || isDestroyed()) return;
+                if (NOT_BONEDOC.equals(id)) {
+                    showPage("Đây không phải máy chủ Bonedoc", "App chỉ mở máy chủ Bonedoc của phòng khám. Hãy đổi địa chỉ máy chủ.");
+                    return;
+                }
+                serverOk = true;
+                useBundle = bundleId != null && (id == null || bundleId.equals(id));
+                web.loadUrl(first != null ? first : origin + startPath);
+            });
         }).start();
     }
 
@@ -150,7 +164,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String u = linkFrom(intent);
-        if (u != null && web != null) web.loadUrl(u);
+        if (u != null && web != null && serverOk) web.loadUrl(u);
     }
 
     // Liên kết mở từ ngoài (thông báo, tin nhắn) tới đúng máy chủ thì mở trong app.
@@ -185,22 +199,43 @@ public class MainActivity extends Activity {
         return saved != null && ORIGIN_RE.matcher(saved).matches() ? saved : getString(R.string.server_origin);
     }
 
-    private void askServer() {
+    private void askServer() { askServer(origin.toString()); }
+
+    // Chỉ lưu địa chỉ của máy chủ Bonedoc. Chưa tới được (máy chủ tắt, mạng chưa thông) thì hỏi có lưu không.
+    private void askServer(String current) {
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(origin.toString());
+        input.setText(current);
         new AlertDialog.Builder(this)
             .setTitle("Địa chỉ máy chủ")
             .setMessage("Ví dụ: https://phongkham.vn")
             .setView(input)
             .setPositiveButton("Lưu", (d, w) -> {
-                String v = input.getText().toString().trim().replaceAll("/+$", "");
+                final String v = input.getText().toString().trim().replaceAll("/+$", "");
                 if (!ORIGIN_RE.matcher(v).matches()) { toast("Địa chỉ chưa đúng (dạng https://ten-mien.vn)"); return; }
-                prefs().edit().putString("server", v).apply();
-                recreate();
+                toast("Đang kiểm tra máy chủ...");
+                new Thread(() -> {
+                    final String id = checkServer(v);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (NOT_BONEDOC.equals(id)) { toast(v + " không phải máy chủ Bonedoc"); askServer(v); return; }
+                        if (id != null) { saveServer(v); return; }
+                        new AlertDialog.Builder(this)
+                            .setTitle("Chưa kết nối được máy chủ")
+                            .setMessage(v + "\nMáy chủ có thể đang tắt hoặc mạng chưa thông. Vẫn lưu địa chỉ này?")
+                            .setPositiveButton("Vẫn lưu", (d2, w2) -> saveServer(v))
+                            .setNegativeButton("Nhập lại", (d2, w2) -> askServer(v))
+                            .show();
+                    });
+                }).start();
             })
             .setNegativeButton("Hủy", null)
             .show();
+    }
+
+    private void saveServer(String v) {
+        prefs().edit().putString("server", v).apply();
+        recreate();
     }
 
     private int portOf(Uri u) {
@@ -242,27 +277,55 @@ public class MainActivity extends Activity {
         return b.toByteArray();
     }
 
-    // Không tới được máy chủ: true (dùng giao diện trong app). Máy chủ trả lời mà khác bản (hoặc lỗi, máy chủ cũ): false.
-    private boolean sameBuild() {
-        if (bundleId == null) return false;
+    // Hỏi máy chủ GET /api/platform/public/build. Máy chủ Bonedoc trả 200 {"web":"<16 hex>"} hoặc {"web":null} (chưa dựng giao diện).
+    // Trả về: mã bản giao diện máy chủ ("" nếu null); NOT_BONEDOC nếu trả lời khác (trang web khác, 404, chuyển hướng);
+    // null nếu không tới được hoặc lỗi 5xx (máy chủ tắt sau proxy): dùng giao diện trong app.
+    private String checkServer(String o) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(origin + "/api/platform/public/build").openConnection();
+            c = (HttpURLConnection) new URL(o + "/api/platform/public/build").openConnection();
             c.setConnectTimeout(4000);
             c.setReadTimeout(4000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", "BonedocApp/" + getString(R.string.app_version));
-            if (c.getResponseCode() != 200) return false;
+            c.setRequestProperty("Accept", "application/json");
+            int st = c.getResponseCode();
+            if (st >= 500) return null;
+            if (st != 200) return NOT_BONEDOC;
             try (InputStream in = c.getInputStream()) {
-                return bundleId.equals(new JSONObject(new String(readAll(in), StandardCharsets.UTF_8)).optString("web", ""));
+                JSONObject j = new JSONObject(new String(readUpTo(in, 4096), StandardCharsets.UTF_8).trim());
+                if (!j.has("web")) return NOT_BONEDOC;
+                if (j.isNull("web")) return "";
+                String id = j.optString("web", "");
+                return BUILD_ID.matcher(id).matches() ? id : NOT_BONEDOC;
             }
         } catch (IOException e) {
-            return true;
+            return null;
         } catch (Exception e) {
-            return false;
+            return NOT_BONEDOC;   // trả lời nhưng không phải JSON của Bonedoc
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    private static byte[] readUpTo(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[1024];
+        int n;
+        while (b.size() < max && (n = in.read(buf, 0, Math.min(buf.length, max - b.size()))) > 0) b.write(buf, 0, n);
+        return b.toByteArray();
+    }
+
+    // Trang báo lỗi của app (không phải trang của máy chủ): Thử lại (kiểm lại máy chủ) / Đổi địa chỉ máy chủ.
+    private void showPage(String title, String text) {
+        if (web == null) return;
+        String html = "<!doctype html><html lang=\"vi\" style=\"background:#fff;color-scheme:light\"><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<body style=\"font:16px system-ui,sans-serif;margin:48px 20px;background:#fff;color:#1c2429\"><h2>" + android.text.TextUtils.htmlEncode(title) + "</h2>"
+            + "<p>" + android.text.TextUtils.htmlEncode(origin.toString()) + "</p><p>" + android.text.TextUtils.htmlEncode(text) + "</p>"
+            + "<p><button onclick=\"BonedocNative.retry()\" style=\"padding:10px 18px\">Thử lại</button> "
+            + "<button onclick=\"BonedocNative.server()\" style=\"padding:10px 18px\">Đổi địa chỉ máy chủ</button></p></body></html>";
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
     // Đường dẫn -> tệp trong assets/web/, hoặc null (đi lên máy chủ).
@@ -321,12 +384,7 @@ public class MainActivity extends Activity {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
             if (!req.isForMainFrame()) return;
-            String html = "<!doctype html><html lang=\"vi\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<body style=\"font:16px system-ui,sans-serif;margin:48px 20px;color:#1c2429\"><h2>Không kết nối được máy chủ</h2>"
-                + "<p>" + android.text.TextUtils.htmlEncode(origin.toString()) + "</p><p>Kiểm tra mạng rồi thử lại.</p>"
-                + "<p><button onclick=\"BonedocNative.retry()\" style=\"padding:10px 18px\">Thử lại</button> "
-                + "<button onclick=\"BonedocNative.server()\" style=\"padding:10px 18px\">Đổi địa chỉ máy chủ</button></p></body></html>";
-            view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+            showPage("Không kết nối được máy chủ", "Kiểm tra mạng rồi thử lại.");
         }
     }
 
@@ -465,7 +523,7 @@ public class MainActivity extends Activity {
         public void toast(String m) { MainActivity.this.toast(String.valueOf(m)); }
 
         @JavascriptInterface
-        public void retry() { runOnUiThread(() -> web.loadUrl(origin + startPath)); }
+        public void retry() { runOnUiThread(MainActivity.this::recreate); }   // mở lại app: kiểm lại máy chủ rồi mới mở trang
 
         @JavascriptInterface
         public void server() { runOnUiThread(MainActivity.this::askServer); }

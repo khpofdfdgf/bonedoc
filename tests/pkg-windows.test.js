@@ -47,6 +47,8 @@ test('mã nguồn đóng gói: BOM cho tệp có chữ Việt, .cmd là CRLF + A
   }
   const cs = fs.readFileSync(path.join(SRC, 'Bonedoc.cs'), 'utf8');
   assert.match(cs, /--in-lenh/); assert.match(cs, /--cai-dat/); assert.match(cs, /WebView2/); assert.match(cs, /bundle\.json/); assert.match(cs, /BonedocApp\//);
+  assert.match(cs, /--kiem-may-chu/); assert.match(cs, /không phải máy chủ Bonedoc/);
+  assert.ok(!cs.includes('SameBuild'), 'không còn đường mở thẳng trang của máy chủ khi chưa kiểm');
 });
 
 test('biểu tượng .ico: 4 kích thước, ảnh PNG hợp lệ', () => {
@@ -95,6 +97,48 @@ test('Bonedoc.exe (bản mang đi): có WebView2 + giao diện đóng sẵn; --i
   // thiếu giao diện đóng sẵn: báo THIEU
   fs.renameSync(path.join(dir, 'web', 'bundle.json'), path.join(dir, 'web', 'bundle.bak'));
   assert.equal(run(['--in-lenh']).stdout.split(/\r?\n/)[1], 'GIAO-DIEN THIEU');
+});
+
+// Lỗi đã gặp: lưu nhầm địa chỉ https://youtube.com thì app mở YouTube. App phải chỉ nhận máy chủ Bonedoc.
+test('Bonedoc.exe --kiem-may-chu: chỉ nhận máy chủ Bonedoc; trang web khác, 404, chuyển hướng là KHAC; 5xx, không tới được là KHONG-TOI', async (t) => {
+  if (!WIN) return t.skip('chỉ chạy trên Windows');
+  if (!fs.existsSync(PORTABLE)) return t.skip('chưa dựng bản mang đi (node scripts/build-windows.js)');
+  const dir = path.join(tmp, 'portable-kiem'); fs.mkdirSync(dir, { recursive: true });
+  assert.equal(spawnSync('tar.exe', ['-xf', PORTABLE, '-C', dir]).status, 0);
+  const exe = path.join(dir, 'Bonedoc.exe');
+  const json = (body) => (req, res) => { if (req.url !== '/api/platform/public/build') { res.statusCode = 404; return res.end(); } res.setHeader('Content-Type', 'application/json'); res.end(body); };
+  const handlers = {
+    bonedoc: json('{"web":"0123456789abcdef"}'),
+    nobuild: json('{"web":null}'),
+    html: (req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>YouTube</title><script>var x={"web":"0123456789abcdef"}</script>'); },
+    moved: (req, res) => { res.statusCode = 301; res.setHeader('Location', 'https://www.youtube.com' + req.url); res.end(); },
+    notfound: (req, res) => { res.statusCode = 404; res.setHeader('Content-Type', 'application/json'); res.end('{"error":"not found"}'); },
+    down: (req, res) => { res.statusCode = 502; res.end('Bad Gateway'); },
+  };
+  const base = {}, servers = [];
+  for (const [k, h] of Object.entries(handlers)) {
+    const s = http.createServer(h); servers.push(s);
+    await new Promise((r) => s.listen(0, '127.0.0.1', r));
+    base[k] = `http://127.0.0.1:${s.address().port}`;
+  }
+  t.after(() => { for (const s of servers) s.close(); });
+  base.closed = `http://127.0.0.1:${await free()}`;
+  const cfg = path.join(tmp, 'cfg-kiem');
+  // spawn (không dùng spawnSync): máy chủ thử chạy trong chính tiến trình này phải trả lời được trong lúc chờ app.
+  const run = (url) => new Promise((resolve) => {
+    const p = spawn(exe, ['--kiem-may-chu', '--url', url], { env: { ...process.env, BONEDOC_CAU_HINH: cfg, BONEDOC_HO_SO: path.join(tmp, 'prof-kiem') } });
+    let out = ''; p.stdout.on('data', (d) => { out += d; });
+    const timer = setTimeout(() => p.kill(), 30000);
+    p.on('close', (code) => { clearTimeout(timer); resolve({ code, last: out.trim().split(/\r?\n/).pop() }); });
+  });
+  const want = { bonedoc: 'MAY-CHU BONEDOC 0123456789abcdef', nobuild: 'MAY-CHU BONEDOC KHONG-CO', html: 'MAY-CHU KHAC', moved: 'MAY-CHU KHAC https://www.youtube.com',
+    notfound: 'MAY-CHU KHAC', down: 'MAY-CHU KHONG-TOI', closed: 'MAY-CHU KHONG-TOI' };
+  for (const [k, line] of Object.entries(want)) {
+    const r = await run(base[k]);
+    assert.equal(r.code, 0, k);
+    assert.equal(r.last, line, k);
+  }
+  assert.ok(!fs.existsSync(cfg), '--kiem-may-chu không được ghi cấu hình');
 });
 
 test('bộ cài app khách: payload.zip có app + giao diện; cài vào thư mục thử; cài lại thay hẳn bản cũ', (t) => {

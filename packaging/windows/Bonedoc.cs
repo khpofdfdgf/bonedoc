@@ -3,11 +3,13 @@
 // Mọi yêu cầu tới địa chỉ máy chủ: tệp có trong web\ (trang /quan-ly, /assets/...) thì trả ngay từ máy, còn lại đi lên máy chủ.
 // Vẫn đúng gốc của máy chủ nên cookie đăng nhập, CSP và chống CSRF giống hệt bản web.
 // Bản giao diện trong app khác bản máy chủ đang chạy (GET /api/platform/public/build) thì lấy giao diện từ máy chủ, để khớp API.
+// App chỉ mở máy chủ Bonedoc: địa chỉ trả lời mà không phải Bonedoc (vd. youtube.com) thì không lưu, không mở, chỉ hiện trang báo lỗi.
 // Biên dịch: csc.exe .NET Framework 4 (C# 5) + Microsoft.Web.WebView2 (NuGet, tải và kiểm mã băm lúc dựng): node scripts/build-windows.js
 //   Bonedoc.exe                  mở app (lần đầu hỏi địa chỉ máy chủ)
 //   Bonedoc.exe --cai-dat        hỏi lại địa chỉ máy chủ rồi mở
 //   Bonedoc.exe --url <địa chỉ>  dùng địa chỉ này (và lưu lại)
 //   Bonedoc.exe --in-lenh        in địa chỉ sẽ mở, bản giao diện, bản WebView2; không mở cửa sổ (để kiểm tự động)
+//   Bonedoc.exe --kiem-may-chu   như --in-lenh, thêm dòng MAY-CHU BONEDOC <mã bản|KHONG-CO> | KHAC [gốc chuyển tới] | KHONG-TOI
 // Trong app: Alt+Space > "Đổi địa chỉ máy chủ...". F5 tải lại, Ctrl + / Ctrl - phóng to, thu nhỏ.
 // Biến môi trường khi kiểm: BONEDOC_CAU_HINH = thư mục chứa settings.json, BONEDOC_HO_SO = thư mục dữ liệu WebView2.
 using System;
@@ -118,10 +120,17 @@ namespace Bonedoc
             return a.Length > 0 ? ((AssemblyInformationalVersionAttribute)a[0]).InformationalVersion : "0";
         }
 
-        // Giao diện trong app cùng bản với máy chủ? Không tới được máy chủ thì dùng bản trong app (vẫn mở được, từng việc báo mất mạng);
-        // máy chủ trả lỗi (vd. 404 ở máy chủ cũ) hoặc khác bản thì lấy giao diện từ máy chủ.
-        internal static bool SameBuild(string origin, string id)
+        // Thân trả lời của máy chủ Bonedoc: {"web":"<16 hex>"} hoặc {"web":null} (máy chủ chưa dựng giao diện).
+        private static readonly Regex BuildRe = new Regex("^\\s*\\{.*\"web\"\\s*:\\s*(?:\"([0-9a-f]{16})\"|null).*\\}\\s*$", RegexOptions.CultureInvariant | RegexOptions.Singleline);
+
+        // Hỏi máy chủ GET /api/platform/public/build.
+        //   Bonedoc:     200 + thân như trên. WebId = bản giao diện máy chủ đang phục vụ (khác bản trong app thì lấy giao diện từ máy chủ).
+        //   NotBonedoc:  trả lời khác (trang web khác, 404, chuyển hướng): app không mở trang đó.
+        //   Unreachable: không tới được, hoặc lỗi 5xx (máy chủ tắt sau proxy): dùng giao diện trong app, từng việc báo mất mạng.
+        internal static ServerCheck Check(string origin)
         {
+            ServerCheck c = new ServerCheck();
+            c.Kind = ServerKind.Unreachable;
             try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072 | (SecurityProtocolType)12288; }
             catch (Exception) { try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch (Exception) { } }
             try
@@ -129,21 +138,61 @@ namespace Bonedoc
                 HttpWebRequest r = (HttpWebRequest)WebRequest.Create(origin + "/api/platform/public/build");
                 r.Timeout = 4000; r.ReadWriteTimeout = 4000; r.AllowAutoRedirect = false;
                 r.UserAgent = "BonedocApp/" + AppVersion();
+                r.Accept = "application/json";
                 using (HttpWebResponse res = (HttpWebResponse)r.GetResponse())
-                using (StreamReader sr = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
                 {
-                    if ((int)res.StatusCode != 200) return false;
-                    Match m = Regex.Match(sr.ReadToEnd(), "\"web\"\\s*:\\s*\"([0-9a-f]{16})\"");
-                    return m.Success && m.Groups[1].Value == id;
+                    int st = (int)res.StatusCode;
+                    if (st >= 500) return c;
+                    if (st != 200)
+                    {
+                        c.Kind = ServerKind.NotBonedoc;
+                        if (st >= 300 && st < 400) c.MovedTo = OriginOf(res.Headers["Location"], origin);
+                        return c;
+                    }
+                    string body;
+                    using (StreamReader sr = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) body = ReadUpTo(sr, 4096);
+                    Match m = BuildRe.Match(body);
+                    c.Kind = m.Success ? ServerKind.Bonedoc : ServerKind.NotBonedoc;
+                    if (m.Success && m.Groups[1].Success) c.WebId = m.Groups[1].Value;
+                    return c;
                 }
             }
             catch (WebException ex)
             {
-                bool answered = ex.Response != null;
-                if (answered) ex.Response.Close();
-                return !answered;
+                HttpWebResponse res = ex.Response as HttpWebResponse;
+                if (res != null)
+                {
+                    int st = (int)res.StatusCode;
+                    if (st < 500) c.Kind = ServerKind.NotBonedoc;
+                    if (st >= 300 && st < 400) c.MovedTo = OriginOf(res.Headers["Location"], origin);
+                }
+                if (ex.Response != null) ex.Response.Close();
+                return c;
             }
-            catch (Exception) { return true; }
+            catch (Exception) { return c; }
+        }
+
+        private static string ReadUpTo(TextReader r, int max)
+        {
+            char[] buf = new char[max];
+            int n = 0, k;
+            while (n < max && (k = r.Read(buf, n, max - n)) > 0) n += k;
+            return new string(buf, 0, n);
+        }
+
+        // Gốc http(s)://máy[:cổng] của địa chỉ chuyển hướng; null nếu không có hoặc trùng gốc đang hỏi.
+        private static string OriginOf(string location, string from)
+        {
+            Uri u;
+            if (string.IsNullOrEmpty(location) || !Uri.TryCreate(new Uri(from), location, out u)) return null;
+            if (u.Scheme != "http" && u.Scheme != "https") return null;
+            string o = u.Scheme + "://" + u.Host + (u.IsDefaultPort ? "" : ":" + u.Port);
+            return string.Equals(o, from, StringComparison.OrdinalIgnoreCase) ? null : o;
+        }
+
+        internal static string NotBonedocText(string movedTo)
+        {
+            return (movedTo != null ? "Địa chỉ này chuyển sang " + movedTo + ". " : "") + "App chỉ mở máy chủ Bonedoc của phòng khám. Hãy kiểm tra lại địa chỉ.";
         }
 
         // Hộp nhập địa chỉ. Trả null nếu người dùng bấm Hủy.
@@ -186,6 +235,22 @@ namespace Bonedoc
                         tb.Focus();
                         return;
                     }
+                    // Chỉ lưu địa chỉ của máy chủ Bonedoc. Chưa tới được (máy chủ tắt, mạng chưa thông) thì hỏi có lưu không.
+                    Cursor.Current = Cursors.WaitCursor;
+                    ServerCheck c = Check(u);
+                    Cursor.Current = Cursors.Default;
+                    if (c.Kind == ServerKind.NotBonedoc)
+                    {
+                        MessageBox.Show(f, u + " không phải máy chủ Bonedoc.\r\n" + NotBonedocText(c.MovedTo), "Bonedoc", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        tb.Focus();
+                        return;
+                    }
+                    if (c.Kind == ServerKind.Unreachable && MessageBox.Show(f, "Chưa kết nối được " + u + ".\r\nMáy chủ có thể đang tắt hoặc mạng chưa thông. Vẫn lưu địa chỉ này?",
+                        "Bonedoc", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    {
+                        tb.Focus();
+                        return;
+                    }
                     result = u;
                     f.DialogResult = DialogResult.OK;
                 };
@@ -209,12 +274,13 @@ namespace Bonedoc
         [STAThread]
         private static int Main(string[] args)
         {
-            bool dry = false, setup = false;
+            bool dry = false, setup = false, check = false;
             string urlArg = null;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].ToLowerInvariant();
                 if (a == "--in-lenh") dry = true;
+                else if (a == "--kiem-may-chu") { dry = true; check = true; }
                 else if (a == "--cai-dat") setup = true;
                 else if (a == "--url" && i + 1 < args.Length) urlArg = Normalize(args[++i]);
             }
@@ -261,6 +327,12 @@ namespace Bonedoc
                 Out("DIA-CHI " + url + StaffPath);
                 Out("GIAO-DIEN " + (bundle != null ? bundle.Id : "THIEU"));
                 Out("WEBVIEW2 " + (wv ?? "THIEU"));
+                if (check)
+                {
+                    ServerCheck c = Check(url);
+                    Out("MAY-CHU " + (c.Kind == ServerKind.Bonedoc ? "BONEDOC " + (c.WebId ?? "KHONG-CO")
+                        : c.Kind == ServerKind.NotBonedoc ? "KHAC" + (c.MovedTo != null ? " " + c.MovedTo : "") : "KHONG-TOI"));
+                }
                 return 0;
             }
             if (bundle == null)
@@ -279,6 +351,16 @@ namespace Bonedoc
             Application.Run(new MainForm(url, bundle, url + StaffPath, null, null));
             return 0;
         }
+    }
+
+    internal enum ServerKind { Unreachable, NotBonedoc, Bonedoc }
+
+    // Kết quả Program.Check: loại máy chủ, bản giao diện máy chủ đang phục vụ, gốc mà địa chỉ chuyển hướng tới (nếu có).
+    internal sealed class ServerCheck
+    {
+        internal ServerKind Kind;
+        internal string WebId;
+        internal string MovedTo;
     }
 
     // web\bundle.json do scripts/pkg/common.js (buildAppBundle) ghi: mã bản, đường dẫn vào trang, header bảo mật, kiểu tệp.
@@ -402,11 +484,9 @@ namespace Bonedoc
         {
             try
             {
-                if (!useBundle.HasValue)
-                {
-                    string o = origin, id = bundle.Id;
-                    useBundle = await Task.Run(() => Program.SameBuild(o, id));
-                }
+                // Cửa sổ chính hỏi máy chủ song song lúc dựng WebView2; cửa sổ mới (máy chủ đã kiểm ở cửa sổ chính) mở luôn.
+                string o = origin;
+                Task<ServerCheck> check = useBundle.HasValue ? null : Task.Run(() => Program.Check(o));
                 if (env == null) env = await CoreWebView2Environment.CreateAsync(null, Program.ProfileDir(), null);
                 await view.EnsureCoreWebView2Async(env);
                 CoreWebView2 w = view.CoreWebView2;
@@ -422,13 +502,50 @@ namespace Bonedoc
                 w.NavigationCompleted += OnCompleted;
                 w.WebMessageReceived += OnMessage;
                 w.DocumentTitleChanged += delegate { Text = string.IsNullOrEmpty(w.DocumentTitle) ? "Bonedoc" : "Bonedoc - " + w.DocumentTitle; };
-                w.Navigate(startUrl);
+                if (check == null) w.Navigate(startUrl);
+                else Open(await check);
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, "Không mở được giao diện: " + ex.Message, "Bonedoc", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
+        }
+
+        // Máy chủ Bonedoc: mở (giao diện trong app nếu cùng bản). Không tới được: giao diện trong app.
+        // Không phải máy chủ Bonedoc (vd. địa chỉ lưu nhầm youtube.com): không mở trang đó, chỉ hiện trang báo lỗi.
+        private void Open(ServerCheck c)
+        {
+            if (view.CoreWebView2 == null) return;
+            if (c.Kind == ServerKind.NotBonedoc)
+            {
+                ShowPage("Đây không phải máy chủ Bonedoc", Program.NotBonedocText(c.MovedTo));
+                return;
+            }
+            useBundle = c.Kind == ServerKind.Unreachable || c.WebId == bundle.Id;
+            view.CoreWebView2.Navigate(startUrl);
+        }
+
+        // Nút Thử lại: hỏi lại máy chủ rồi mới mở.
+        private async void Recheck()
+        {
+            try
+            {
+                string o = origin;
+                Open(await Task.Run(() => Program.Check(o)));
+            }
+            catch (Exception) { }
+        }
+
+        private void ShowPage(string title, string text)
+        {
+            // Nền trắng cố định: Windows để chế độ tối thì trang không có nền tự thành đen, chữ tối không đọc được.
+            string html = "<!doctype html><html lang=\"vi\" style=\"background:#fff;color-scheme:light\"><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light\"><title>Bonedoc</title>"
+                + "<body style=\"font:16px Segoe UI,system-ui,sans-serif;margin:64px auto;max-width:520px;padding:0 16px;background:#fff;color:#1c2429\">"
+                + "<h2>" + WebUtility.HtmlEncode(title) + "</h2><p>" + WebUtility.HtmlEncode(origin) + "</p><p>" + WebUtility.HtmlEncode(text) + "</p>"
+                + "<p><button onclick=\"chrome.webview.postMessage('retry')\" style=\"padding:8px 16px\">Thử lại</button> "
+                + "<button onclick=\"chrome.webview.postMessage('server')\" style=\"padding:8px 16px\">Đổi địa chỉ máy chủ</button></p></body></html>";
+            view.CoreWebView2.NavigateToString(html);
         }
 
         private bool SameOrigin(Uri u)
@@ -493,19 +610,14 @@ namespace Bonedoc
         {
             // Máy chủ đã trả lời (kể cả 404, 500) thì giữ trang của máy chủ; chỉ thay khi không tới được máy chủ.
             if (e.IsSuccess || e.HttpStatusCode > 0 || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
-            string html = "<!doctype html><html lang=\"vi\"><meta charset=\"utf-8\"><title>Bonedoc</title>"
-                + "<body style=\"font:16px Segoe UI,system-ui,sans-serif;margin:64px auto;max-width:520px;padding:0 16px;color:#1c2429\">"
-                + "<h2>Không kết nối được máy chủ</h2><p>" + WebUtility.HtmlEncode(origin) + "</p><p>Kiểm tra mạng hoặc địa chỉ máy chủ.</p>"
-                + "<p><button onclick=\"chrome.webview.postMessage('retry')\" style=\"padding:8px 16px\">Thử lại</button> "
-                + "<button onclick=\"chrome.webview.postMessage('server')\" style=\"padding:8px 16px\">Đổi địa chỉ máy chủ</button></p></body></html>";
-            view.CoreWebView2.NavigateToString(html);
+            ShowPage("Không kết nối được máy chủ", "Kiểm tra mạng hoặc địa chỉ máy chủ.");
         }
 
         private void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             string m;
             try { m = e.TryGetWebMessageAsString(); } catch (Exception) { return; }
-            if (m == "retry") view.CoreWebView2.Navigate(startUrl);
+            if (m == "retry") Recheck();
             else if (m == "server") ChangeServer();
         }
     }
