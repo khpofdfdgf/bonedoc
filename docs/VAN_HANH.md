@@ -62,7 +62,7 @@ Không dùng dữ liệu mẫu khi chạy thật: không chạy `scripts/seed-pl
 - Cổng chạy: `curl -I https://ten-mien-cua-ban.vn/` trả 200; `curl http://127.0.0.1:3000/` trên máy trả trang.
 - Nhật ký: Linux `journalctl -u bonedoc -n 100`; Windows `C:\bonedoc\logs\bonedoc.log` (bản cài cũ: `C:\bonedoc\bonedoc.log`, script cài mới chuyển nó vào `logs\bonedoc.old.log`).
 - Dung lượng ổ chứa `DATA_DIR` và ổ sao lưu còn trống; bản sao lưu mới nhất không quá một ngày.
-- SMS và email: mục "SMS & email" ở `/platform` có nút gửi thử.
+- SMS và email: mục "Gửi SMS" và "Gửi email" ở `/platform` có khung Cấu hình và nút gửi thử.
 
 ## 6. Xử lý sự cố
 
@@ -74,7 +74,7 @@ Không dùng dữ liệu mẫu khi chạy thật: không chạy `scripts/seed-pl
 | Nhiều người bị "thử quá nhiều lần" cùng lúc | Sau proxy mà chưa đặt `TRUST_PROXY=1`: mọi người dùng chung IP của proxy | Đặt `TRUST_PROXY=1`, proxy chỉ gửi một `X-Forwarded-For`. |
 | Không đăng nhập được, cookie không giữ | Truy cập bằng http khi đang `NODE_ENV=production` (cookie Secure) | Truy cập bằng https. |
 | Chủ phòng khám quên mật khẩu hoặc mất 2FA | | Quản trị hệ thống dùng chức năng đặt lại chủ ở chi tiết phòng khám (có xác minh, ghi nhật ký). |
-| Không nhận được SMS hoặc email | Cổng đang mô phỏng hoặc thiếu biến | Xem dòng SMS / Email ở Cấu hình hệ thống, xem nhật ký ở "SMS & email". |
+| Không nhận được SMS hoặc email | Cổng đang mô phỏng hoặc thiếu biến | Xem dòng SMS / Email ở Cấu hình hệ thống, điền ở khung Cấu hình của mục "Gửi SMS" / "Gửi email", xem nhật ký ở đó. |
 | Trang công khai không có canonical, `/sitemap.xml` 404 | Chưa đặt `PUBLIC_URL` | Đặt `PUBLIC_URL`. |
 | Thông báo đẩy bị từ chối | `PUSH_SUBJECT` là địa chỉ mẫu | Đặt email thật. |
 

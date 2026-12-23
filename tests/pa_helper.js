@@ -63,6 +63,15 @@ async function startPA({ clinics = ['PKA', 'PKB'], plan = 'pro' } = {}) {
     const r = await c.post(`/api/auth/login?clinic=${code}`, { username, password: PW });
     assert.equal(r.status, 200, `${code}/${username}: ${JSON.stringify(r.data)}`);
     c.code = code; c.username = username;
+    // Quản trị sửa tài khoản thì phiên bị hủy (core/accounts.js): tự đăng nhập lại MỘT lần khi gặp 401.
+    const raw = c.call;
+    c.call = async (method, url, body, headers) => {
+      const x = await raw(method, url, body, headers);
+      if (x.status !== 401 || c.noRelogin || url.startsWith('/api/auth/')) return x;
+      const l = await raw('POST', `/api/auth/login?clinic=${code}`, { username, password: PW });
+      return l.status === 200 && !l.data?.need_otp ? raw(method, url, body, headers) : x;
+    };
+    Object.assign(c, { get: (u, h) => c.call('GET', u, undefined, h), post: (u, b = {}, h) => c.call('POST', u, b, h), put: (u, b = {}, h) => c.call('PUT', u, b, h), del: (u, h) => c.call('DELETE', u, undefined, h) });
     c.me = (await c.get('/api/me')).data.user;
     return c;
   }

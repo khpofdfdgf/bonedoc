@@ -29,8 +29,8 @@ function PermsEditor({ d, id, onClose }) {
     for (const [perm, r] of Object.entries(rows)) {
       if (r.effect) body[r.effect].push({ perm, expires_at: endOfDay(r.exp), note: r.note.trim() || null });
     }
-    await api(`/api/users/${id}/permissions`, 'PUT', body);
-    toast('Đã lưu quyền hạn');
+    const r = await api(`/api/users/${id}/permissions`, 'PUT', body);
+    toast(r?.logged_out ? 'Đã lưu quyền hạn. Người này đã bị đăng xuất, cần đăng nhập lại.' : 'Đã lưu quyền hạn');
     onClose();
   });
   return (
@@ -74,8 +74,8 @@ function RegionsEditor({ d, regions, u, owner, onClose, onSaved }) {
   const [save] = useAction(async (e) => {
     e.preventDefault();
     const regs = list.filter((r) => sel[r.id].on).map((r) => ({ region_id: r.id, is_admin: canAdm && sel[r.id].adm }));
-    await api(`/api/users/${u.id}/regions`, 'PUT', { regions: regs });
-    toast('Đã lưu khu vực');
+    const r = await api(`/api/users/${u.id}/regions`, 'PUT', { regions: regs });
+    toast(r?.logged_out ? 'Đã lưu khu vực. Người này đã bị đăng xuất, cần đăng nhập lại.' : 'Đã lưu khu vực');
     onSaved();
     onClose();
   });

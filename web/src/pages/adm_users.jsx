@@ -178,9 +178,10 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
   const [run, busy] = useAction(async (fn) => { const msg = await fn(); if (msg) toast(msg); return !!msg; }, { after: (ok) => { if (ok) reload(); } });
 
   const saveRoles = () => run(async () => {
-    let msg = 'Đã cập nhật';
+    let msg = 'Đã cập nhật', out = false;
     if (!isPartner) {
       const r = await api(`/api/adm/users/${u.id}/roles`, 'PUT', { roles });
+      out = !!r.logged_out;
       if (r.warnings?.length) msg = 'Đã lưu vai trò. ' + r.warnings.map((x) => x.message).join(' ');
     }
     const body = { expires_at: endOfDay(exp) };
@@ -188,7 +189,8 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
     if (!isPartner || partnerLicense || u.practice_license_no) body.practice_license_no = lic.trim() || null;
     if (isPartner && positions.length) body.partner_role = prole;   // vị trí trong đối tác (máy chủ kiểm tra CCHN với vị trí hành nghề)
     if (partnerLicense) body.license_expires_at = licExp || null;   // hạn CCHN của đối tác (quá hạn thì không ký báo cáo được)
-    await api('/api/users/' + u.id, 'PUT', body);
+    const r2 = await api('/api/users/' + u.id, 'PUT', body);
+    if (out || r2?.logged_out) msg += ' Người này đã bị đăng xuất, cần đăng nhập lại.';
     return msg;
   });
   const reset2fa = () => run(async () => {

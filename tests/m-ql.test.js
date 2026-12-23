@@ -18,7 +18,7 @@ async function mk(t, name, roles, branch_id = 1, extra = {}) {
   await c.post('/api/auth/login', { username: name, password });
   await c.post('/api/auth/password', { old_password: password, new_password: password + 'x' });
   c.userId = r.data.id;
-  return c;
+  return t.relogging(c, name, password + 'x');
 }
 // Khu vực 2 + chi nhánh 2 bằng route của chủ.
 async function region2(t) {

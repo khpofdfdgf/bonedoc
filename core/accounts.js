@@ -399,10 +399,12 @@ function registerAccountRoutes(r, env) {
     // Khóa, đặt lại mật khẩu, đặt lại 2FA: đăng xuất mọi phiên đang mở của người đó.
     // (Vai trò, chi nhánh, hạn dùng được đọc lại ở mỗi yêu cầu nên có hiệu lực ngay, không cần đăng xuất.)
     // Đổi định danh đối tác (đối tác, vị trí, CCHN, hạn CCHN) cũng hủy phiên: quyền cũ không được giữ lại.
-    const identityChanged = cur.kind === 'partner' && ['partner_id', 'partner_role', 'practice_license_no', 'license_expires_at'].some(k => k in sets && String(sets[k] ?? '') !== String(cur[k] ?? ''));
-    if (id !== q.user.id && (b.password || b.reset_2fa || identityChanged || (b.active !== undefined && !b.active))) killSessions(id);
-    q.audit('update', 'user', id, { ...b, password: b.password ? '***' : undefined, email: b.email ? '***' : b.email, phone: b.phone ? '***' : b.phone });   // không ghi email / SĐT rõ
-    return { ok: true };
+    // Người khác sửa tài khoản (bất kỳ trường nào thật sự đổi): đăng xuất mọi phiên của người đó, đăng nhập lại mới dùng tiếp.
+    const changed = keys.filter(k => k === 'password_hash' || String(sets[k] ?? '') !== String(cur[k] ?? ''));
+    const loggedOut = id !== q.user.id && (changed.length > 0 || !!b.reset_2fa);
+    if (loggedOut) killSessions(id);
+    q.audit('update', 'user', id, { ...b, password: b.password ? '***' : undefined, email: b.email ? '***' : b.email, phone: b.phone ? '***' : b.phone, logged_out: loggedOut || undefined });   // không ghi email / SĐT rõ
+    return { ok: true, logged_out: loggedOut };
   });
 
   // ---------- Quyền hạn riêng của từng tài khoản ----------
@@ -438,8 +440,12 @@ function registerAccountRoutes(r, env) {
       for (const it of items) db.run('INSERT INTO user_permissions(user_id, perm, effect, expires_at, note, granted_by) VALUES (?,?,?,?,?,?)',
         id, it.perm, it.effect, it.expires_at ? new Date(it.expires_at).toISOString() : null, it.note ? String(it.note).slice(0, 300) : null, q.user.id);
     });
-    q.audit('set_permissions', 'user', id, { before: before.map(o => `${o.effect}:${o.perm}`), after: items.map(o => `${o.effect}:${o.perm}`) });
-    return { ok: true, effective: effectivePerms(id, splitRoles(target.roles), target.kind) };
+    // Quyền hạn đổi: đăng xuất người đó để phiên mới nhận đúng quyền.
+    const key = (o) => `${o.effect}:${o.perm}:${o.expires_at ? new Date(o.expires_at).toISOString() : ''}`;
+    const loggedOut = before.map(key).sort().join('|') !== items.map(key).sort().join('|');
+    if (loggedOut) killSessions(id);
+    q.audit('set_permissions', 'user', id, { before: before.map(o => `${o.effect}:${o.perm}`), after: items.map(o => `${o.effect}:${o.perm}`), logged_out: loggedOut || undefined });
+    return { ok: true, logged_out: loggedOut, effective: effectivePerms(id, splitRoles(target.roles), target.kind) };
   });
 
   // ---------- Khu vực ----------
@@ -534,12 +540,16 @@ function registerAccountRoutes(r, env) {
       if (!q.scope.canAdminRegion(it.region_id)) fail(403, 'Chỉ gán được khu vực bạn quản trị');
       if (it.is_admin && (!q.user.isOwner || !splitRoles(target.roles).includes('admin'))) fail(403, 'Chỉ chủ phòng khám giao quyền quản trị khu vực, cho người có vai trò Quản trị khu vực');
     }
+    const beforeRegions = db.all('SELECT region_id, is_admin FROM user_regions WHERE user_id = ? ORDER BY region_id', id);
     db.tx(() => {
       if (q.user.isOwner) db.run('DELETE FROM user_regions WHERE user_id = ?', id);
       else for (const rid of q.scope.adminRegions()) db.run('DELETE FROM user_regions WHERE user_id = ? AND region_id = ?', id, rid);
       for (const it of items) db.run('INSERT OR REPLACE INTO user_regions(user_id, region_id, is_admin) VALUES (?,?,?)', id, it.region_id, it.is_admin);
     });
-    q.audit('set_regions', 'user', id, { regions: items }); return { ok: true };
+    const after = db.all('SELECT region_id, is_admin FROM user_regions WHERE user_id = ? ORDER BY region_id', id);
+    const loggedOut = id !== q.user.id && JSON.stringify(beforeRegions) !== JSON.stringify(after);
+    if (loggedOut) killSessions(id);   // khu vực đổi: đăng xuất người đó
+    q.audit('set_regions', 'user', id, { regions: items, logged_out: loggedOut || undefined }); return { ok: true, logged_out: loggedOut };
   });
 
   r.get('/api/audit', ['admin', 'manager'], (q) => {

@@ -6,7 +6,7 @@
 //   send({ to, template, vars }, { tenant, ref }) -> { ok, id, mock }     CHỈ theo mẫu (email/lib.js TEMPLATES). Ghi nhật ký rồi gửi ngầm.
 //   otp.send({ email, purpose, ip, template }) / otp.verify({ email, purpose, code })   mã 6 số, 5 phút, gửi lại sau 60 giây, 5 lần thử
 //   mockOutbox() (chỉ khi không chạy thật), drain() (kiểm thử)
-// Cấu hình bằng biến môi trường: EMAIL_PROVIDER = mock | smtp | http, EMAIL_FROM, SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS,
+// Cấu hình: trang /platform > Gửi email (lưu mã hóa trong platform.db) đè biến môi trường cùng tên: EMAIL_PROVIDER = mock | smtp | http, EMAIL_FROM, SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS,
 // EMAIL_HTTP_URL / EMAIL_HTTP_SECRET. Chạy thật mà chưa cấu hình: send() trả 503 (trừ EMAIL_MOCK_OK=1).
 // Nhật ký email_log không lưu địa chỉ rõ và nội dung: chỉ mã băm, địa chỉ che, trạng thái. Nội dung mã hóa chỉ giữ lúc chờ gửi.
 const crypto = require('node:crypto');
@@ -14,11 +14,32 @@ const L = require('./email/lib');
 const { smtpSend } = require('./email/smtp');
 const { rateLimiter, PROD } = require('../../core/app');
 const { ipBucket } = require('../../core/ipbucket');
+const G = require('./gateway/store');
+
+// Ô cấu hình trên trang /platform > Gửi email (đè biến môi trường cùng tên).
+const FIELDS = [
+  G.field('EMAIL_PROVIDER', 'Cách gửi', G.pick(Object.keys(L.PROVIDERS)), { kind: 'select', options: Object.entries(L.PROVIDERS).map(([k, p]) => ({ value: k, label: p.label })) }),
+  G.field('EMAIL_FROM', 'Địa chỉ gửi', G.text(120), { hint: 'vd. khongtraloi@ten-mien.vn (tên miền có SPF, DKIM, DMARC)' }),
+  G.field('EMAIL_FROM_NAME', 'Tên người gửi', G.text(60), { hint: 'vd. Bonedoc' }),
+  G.field('SMTP_HOST', 'SMTP: máy chủ', G.text(200), { show: 'smtp', hint: 'vd. smtp.gmail.com' }),
+  G.field('SMTP_PORT', 'SMTP: cổng', G.int(1, 65535), { show: 'smtp', kind: 'number', hint: '465 (TLS) hoặc 587 (STARTTLS)' }),
+  G.field('SMTP_SECURE', 'SMTP: mã hóa', G.pick(['tls', 'starttls', 'none']), { show: 'smtp', kind: 'select', options: [{ value: 'tls', label: 'TLS (cổng 465)' }, { value: 'starttls', label: 'STARTTLS (cổng 587)' }, { value: 'none', label: 'Không (chỉ máy thử)' }] }),
+  G.field('SMTP_USER', 'SMTP: tài khoản', G.text(200), { show: 'smtp' }),
+  G.field('SMTP_PASS', 'SMTP: mật khẩu', G.text(200), { secret: true, show: 'smtp' }),
+  G.field('EMAIL_HTTP_URL', 'Cổng riêng: địa chỉ https', G.https, { show: 'http' }),
+  G.field('EMAIL_HTTP_SECRET', 'Cổng riêng: khóa ký', G.text(200), { secret: true, show: 'http' }),
+  G.field('EMAIL_DAILY_MAX', 'Tối đa thư thường mỗi ngày (cả hệ thống)', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
+  G.field('EMAIL_OTP_DAILY_MAX', 'Tối đa mã OTP mỗi ngày', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
+  G.field('EMAIL_TENANT_DAILY_MAX', 'Tối đa mỗi phòng khám mỗi ngày', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
+  G.field('EMAIL_ADDR_10MIN_MAX', 'Tối đa tới một địa chỉ trong 10 phút', G.int(1, 100), { group: 'limits', kind: 'number' }),
+  G.field('EMAIL_ADDR_DAY_MAX', 'Tối đa tới một địa chỉ mỗi ngày', G.int(1, 500), { group: 'limits', kind: 'number' }),
+];
 
 const OTP_TTL = 300, OTP_RESEND = 60, OTP_MAX_TRIES = 5;
 const QUEUE_MAX_AGE = 15 * 60e3, LOG_KEEP_DAYS = 400;
 
 function migrate(pdb) {
+  G.migrate(pdb);
   pdb.exec(`
   CREATE TABLE IF NOT EXISTS email_log(
     id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, tenant_code TEXT, kind TEXT NOT NULL, template TEXT, ref TEXT,
@@ -41,6 +62,8 @@ function migrate(pdb) {
 
 function routes(pr, pctx) {
   const { pdb, fail, audit, PC, log } = pctx;
+  const S = G.store(pdb, PC);
+  const getCfg = () => L.config(S.env('email'));
   const iso = (ms = Date.now()) => new Date(ms).toISOString();
   const ago = (ms) => iso(Date.now() - ms);
   const count = (where, ...a) => pdb.get(`SELECT COUNT(*) n FROM email_log WHERE ${where}`, ...a).n;
@@ -83,7 +106,7 @@ function routes(pr, pctx) {
     const row = pdb.get('SELECT * FROM email_log WHERE id = ?', id);
     if (!row || row.status !== 'queued' || !row.payload_enc) return;
     if (Date.now() - Date.parse(row.created_at) > QUEUE_MAX_AGE) { finish(id, 'expired', 'Quá hạn chờ gửi'); return; }
-    const cfg = L.config();
+    const cfg = getCfg();
     if (!cfg.live || cfg.provider !== row.provider) { finish(id, 'failed', 'Nhà cung cấp email đã đổi hoặc chưa cấu hình'); return; }
     let msg;
     try { msg = JSON.parse(PC.decrypt(row.payload_enc)); } catch { finish(id, 'failed', 'Không đọc được thư chờ gửi'); return; }
@@ -117,7 +140,7 @@ function routes(pr, pctx) {
 
   // Gửi một thư theo mẫu. opts: { tenant, ref }
   function send(m = {}, opts = {}) {
-    const cfg = L.config();
+    const cfg = getCfg();
     if (!cfg.live && PROD && !cfg.mock_ok) fail(503, 'Chưa cấu hình gửi email. Liên hệ quản trị hệ thống.');
     const to = L.normEmail(m.to);
     if (!L.isEmail(to)) fail(400, 'Địa chỉ email không hợp lệ', { field: 'email' });
@@ -195,7 +218,7 @@ function routes(pr, pctx) {
     return true;
   }
   function status() {
-    const cfg = L.config();
+    const cfg = getCfg();
     return {
       provider: cfg.provider, label: L.PROVIDERS[cfg.provider].label, live: cfg.live, missing: cfg.missing, unknown_provider: cfg.unknown,
       from: cfg.from || null, from_name: cfg.from_name, prod: PROD, mock_ok: cfg.mock_ok, blocked: !cfg.live && PROD && !cfg.mock_ok,
@@ -207,17 +230,18 @@ function routes(pr, pctx) {
       templates: Object.entries(L.TEMPLATES).map(([key, t]) => ({ key, kind: t.kind, label: t.label, subject: t.subject, text: t.text })),
     };
   }
-  if (L.config().live && !PROD) log('[email] CẢNH BÁO: đang gửi email thật nhưng máy chủ chưa chạy chế độ thật (đặt NODE_ENV=production và chạy sau HTTPS).');
+  if (getCfg().live && !PROD) log('[email] CẢNH BÁO: đang gửi email thật nhưng máy chủ chưa chạy chế độ thật (đặt NODE_ENV=production và chạy sau HTTPS).');
 
   // AU14: hai cấu hình dễ nhầm khi triển khai thật (chỉ cảnh báo, không đổi hành vi)
-  if (process.env.DEV_OTP === '1' && L.config().live) log('[email] CẢNH BÁO: DEV_OTP=1 đang bật cùng cổng email thật. Mã thử chỉ trả khi gửi mô phỏng, nhưng hãy bỏ DEV_OTP khi chạy thật.');
-  if (PROD && L.config().mock_ok && !L.config().live) log('[email] CẢNH BÁO: EMAIL_MOCK_OK=1 trong khi chạy thật: thư KHÔNG được gửi (mô phỏng), người dùng sẽ không nhận được mã. Chỉ dùng khi thử.');
-  pctx.services.email = { status, live: () => L.config().live, send, drain, otp: { send: otpSend, verify: otpVerify }, mockOutbox: () => (PROD ? [] : outbox.slice()), templates: L.TEMPLATES };
+  if (process.env.DEV_OTP === '1' && getCfg().live) log('[email] CẢNH BÁO: DEV_OTP=1 đang bật cùng cổng email thật. Mã thử chỉ trả khi gửi mô phỏng, nhưng hãy bỏ DEV_OTP khi chạy thật.');
+  if (PROD && getCfg().mock_ok && !getCfg().live) log('[email] CẢNH BÁO: EMAIL_MOCK_OK=1 trong khi chạy thật: thư KHÔNG được gửi (mô phỏng), người dùng sẽ không nhận được mã. Chỉ dùng khi thử.');
+  pctx.services.email = { status, live: () => getCfg().live, send, drain, otp: { send: otpSend, verify: otpVerify }, mockOutbox: () => (PROD ? [] : outbox.slice()), templates: L.TEMPLATES };
 
   // ---------- Admin hệ thống ----------
   const outRow = (r) => ({ id: r.id, created_at: r.created_at, tenant_code: r.tenant_code, kind: r.kind, template: r.template, ref: r.ref, email: r.addr_mask,
     provider: r.provider, provider_id: r.provider_id, status: r.status, error: r.error, attempts: r.attempts, sent_at: r.sent_at });
   pr.get('/api/platform/email/status', 'sysadmin', () => status());
+  G.mountConfig(pr, pctx, { channel: 'email', fields: FIELDS, S, status, rateLimiter });
   pr.get('/api/platform/email/log', 'sysadmin', (q) => {
     const w = [], a = [];
     if (q.query.status) { w.push('status = ?'); a.push(String(q.query.status)); }

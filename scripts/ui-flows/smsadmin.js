@@ -54,10 +54,10 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     await shot('sms-nhat-ky');
     return 'ok';
   });
-  await step('Đợt 8: thẻ Email: trạng thái (mô phỏng), địa chỉ gửi, giới hạn, mẫu thư; menu ghi "SMS & email"', async () => {
-    const nav = await B.text('#nav button[data-k="sms"]');
-    if (!/SMS & email/.test(nav)) throw new Error('nhãn menu: ' + nav);
-    await B.ev("[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'Email').click()");
+  await step('mục Gửi email riêng: trạng thái (mô phỏng), địa chỉ gửi, giới hạn, mẫu thư', async () => {
+    const nav = await B.text('#nav button[data-k="sms"]') + ' | ' + await B.text('#nav button[data-k="email"]');
+    if (!/Gửi SMS/.test(nav) || !/Gửi email/.test(nav)) throw new Error('nhãn menu: ' + nav);
+    await B.click('#nav button[data-k="email"]');
     if (!(await B.waitFor("document.querySelector('#em-status [data-em=mode]')"))) throw new Error('không thấy thẻ trạng thái email');
     const mode = await B.text('#em-status [data-em=mode]');
     if (!/Mô phỏng/.test(mode)) throw new Error('chế độ: ' + mode);
@@ -81,8 +81,30 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     if (log.includes(addr)) throw new Error('nhật ký lộ địa chỉ rõ');
     if (!/\*\*\*@example\.com/.test(log) || !/Mô phỏng/.test(log)) throw new Error('dòng nhật ký thiếu địa chỉ đã che / trạng thái: ' + log.slice(0, 300));
     await shot('email-gui-thu');
-    await B.ev("[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'SMS').click()");
     return out;
+  });
+  await step('cấu hình email trên giao diện: sai mật khẩu báo ở ô; đúng mật khẩu lưu SMTP, trạng thái chạy thật; mật khẩu SMTP không hiện lại; trả về mô phỏng', async () => {
+    if (!(await B.waitFor("document.querySelector('[data-form=email-config] select[name=EMAIL_PROVIDER]')"))) throw new Error('không thấy khung cấu hình email');
+    await B.select('[data-form=email-config] select[name=EMAIL_PROVIDER]', 'smtp');
+    if (!(await B.waitFor("document.querySelector('[data-form=email-config] [name=SMTP_HOST]')"))) throw new Error('chọn SMTP không hiện ô máy chủ');
+    await B.type('[data-form=email-config] [name=EMAIL_FROM]', 'khongtraloi@bonedoc.vn');
+    await B.type('[data-form=email-config] [name=SMTP_HOST]', 'smtp.bonedoc.vn');
+    await B.type('[data-form=email-config] [name=SMTP_PASS]', 'MatKhauSmtp#1');
+    await B.type('[data-form=email-config] [name=password]', 'SaiMatKhau123');
+    await B.click('[data-form=email-config] button[type=submit]');
+    const err = await B.waitFor("(() => { const i = document.querySelector('[data-form=email-config] [name=password]'); const e = i && i.closest('label').querySelector('.field-err'); return e ? e.textContent : null; })()");
+    if (!err) throw new Error('sai mật khẩu không báo lỗi');
+    await B.type('[data-form=email-config] [name=password]', pw);
+    await B.click('[data-form=email-config] button[type=submit]');
+    if (!(await B.waitFor("/Đang chạy thật/.test((document.querySelector('#em-status [data-em=mode]') || {}).textContent || '')", 10000))) throw new Error('trạng thái không đổi sang chạy thật: ' + (await B.text('#em-status')).slice(0, 200));
+    const html = await B.ev("document.querySelector('[data-form=email-config]').outerHTML + JSON.stringify([...document.querySelectorAll('[data-form=email-config] input')].map((i) => i.value))");
+    if (html.includes('MatKhauSmtp#1')) throw new Error('mật khẩu SMTP hiện lại trên trang');
+    await shot('email-cau-hinh');
+    await B.select('[data-form=email-config] select[name=EMAIL_PROVIDER]', 'mock');
+    await B.type('[data-form=email-config] [name=password]', pw);
+    await B.click('[data-form=email-config] button[type=submit]');
+    if (!(await B.waitFor("/Mô phỏng/.test((document.querySelector('#em-status [data-em=mode]') || {}).textContent || '')", 10000))) throw new Error('không trả về mô phỏng');
+    return 'sai mật khẩu: ' + err;
   });
   await step('không tràn ngang ở 1280 px; trang 390 px vẫn dùng được', async () => {
     const o1 = await B.ev('document.documentElement.scrollWidth - document.documentElement.clientWidth');

@@ -8,7 +8,7 @@ export const usePlatform = () => useContext(PlatformContext);
 export const NAV = [
   ['tenants', 'Phòng khám', 'building'], ['billing', 'Thuê bao & hóa đơn', 'receipt'], ['plans', 'Gói cước', 'package'],
   ['trials', 'Đăng ký dùng thử', 'inbox'],
-  ['sms', 'SMS & email', 'message'],
+  ['sms', 'Gửi SMS', 'message'], ['email', 'Gửi email', 'message'],
   ['posts', 'Bài viết', 'edit'], ['readiness', 'Cấu hình hệ thống', 'settings'],
   ['report', 'Báo cáo doanh thu', 'chart'], ['audit', 'Nhật ký nền tảng', 'log'], ['account', 'Tài khoản & 2FA', 'key'],
   ['guide', 'Hướng dẫn', 'info'],   // bài nội bộ cho admin hệ thống (rà soát Đợt 9, A-4); địa chỉ #guide/<nhóm>/<bài>

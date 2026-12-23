@@ -246,9 +246,12 @@ module.exports = {
       if (before.includes('admin') && !roles.includes('admin') && u.active && adminCount() <= 1)
         fail(409, id === q.user.id ? 'Bạn là quản trị viên cuối cùng, không thể tự gỡ vai trò quản trị' : 'Đây là quản trị viên cuối cùng, không thể gỡ vai trò quản trị');
       db.run('UPDATE users SET roles = ? WHERE id = ?', roles.join(','), id);
+      // Người khác đổi vai trò: đăng xuất người đó để đăng nhập lại với vai trò mới.
+      const loggedOut = id !== q.user.id && [...before].sort().join(',') !== [...roles].sort().join(',');
+      if (loggedOut) db.run('DELETE FROM sessions WHERE user_id = ?', id);
       const warnings = roleWarnings(roles, u.practice_license_no);
-      q.audit('update_roles', 'user', id, { before, after: roles, warnings: warnings.map(x => x.code) });
-      return { ok: true, roles, warnings };
+      q.audit('update_roles', 'user', id, { before, after: roles, warnings: warnings.map(x => x.code), logged_out: loggedOut || undefined });
+      return { ok: true, roles, warnings, logged_out: loggedOut };
     });
     r.post('/api/adm/users/:id/status', ['admin'], (q) => {
       const id = Number(q.params.id), active = q.body.active ? 1 : 0;

@@ -10,7 +10,7 @@
 //   otp.send({ phone, purpose, ip, tenant, template }) / otp.verify({ phone, purpose, code })   mã 6 số dùng chung (vd. đăng ký dùng thử)
 //   mockOutbox()                     -> tin mô phỏng gần nhất (chỉ khi không chạy thật; để thử và kiểm thử)
 //   drain()                          -> Promise chờ mọi tin đang gửi xong (kiểm thử)
-// Cấu hình bằng biến môi trường (khóa bí mật không lưu trong CSDL): SMS_PROVIDER = mock | esms | speedsms | http, xem lib.config().
+// Cấu hình: trang /platform > Gửi SMS (lưu mã hóa trong platform.db, gateway_settings) đè biến môi trường cùng tên: SMS_PROVIDER = mock | esms | speedsms | http, xem lib.config().
 // Chạy thật mà chưa cấu hình nhà cung cấp: send() trả 503 (trừ SMS_MOCK_OK=1 chỉ để thử).
 // Nhật ký sms_log không lưu số điện thoại rõ và nội dung tin: chỉ mã băm, số che, số đoạn, trạng thái. Nội dung mã hóa (payload_enc)
 // chỉ giữ trong lúc chờ gửi, gửi xong / lỗi / quá hạn thì xóa.
@@ -19,12 +19,33 @@ const L = require('./sms/lib');
 const { rateLimiter, PROD } = require('../../core/app');
 const { ipBucket } = require('../../core/ipbucket');
 const C = require('../../core/crypto');
+const G = require('./gateway/store');
+
+// Ô cấu hình trên trang /platform > Gửi SMS (đè biến môi trường cùng tên).
+const FIELDS = [
+  G.field('SMS_PROVIDER', 'Nhà cung cấp', G.pick(Object.keys(L.PROVIDERS)), { kind: 'select', options: Object.entries(L.PROVIDERS).map(([k, p]) => ({ value: k, label: p.label })) }),
+  G.field('SMS_BRANDNAME', 'Tên thương hiệu (brandname)', G.text(20), { hint: 'Tên đã đăng ký với nhà mạng, vd. BONEDOC' }),
+  G.field('SMS_ESMS_API_KEY', 'eSMS: ApiKey', G.text(200), { secret: true, show: 'esms' }),
+  G.field('SMS_ESMS_SECRET_KEY', 'eSMS: SecretKey', G.text(200), { secret: true, show: 'esms' }),
+  G.field('SMS_ESMS_SANDBOX', 'eSMS: chế độ thử', G.pick(['0', '1']), { kind: 'bool', show: 'esms' }),
+  G.field('SMS_SPEEDSMS_TOKEN', 'SpeedSMS: access token', G.text(200), { secret: true, show: 'speedsms' }),
+  G.field('SMS_HTTP_URL', 'Cổng riêng: địa chỉ https', G.https, { show: 'http' }),
+  G.field('SMS_HTTP_SECRET', 'Cổng riêng: khóa ký', G.text(200), { secret: true, show: 'http' }),
+  G.field('SMS_ADS_OPTOUT', 'Dòng từ chối quảng cáo', G.text(80), { hint: 'Do nhà cung cấp cấp, vd. Tu choi QC: soan TC gui 8079' }),
+  G.field('SMS_DAILY_MAX', 'Tối đa tin thường mỗi ngày (cả hệ thống)', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
+  G.field('SMS_OTP_DAILY_MAX', 'Tối đa mã OTP mỗi ngày', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
+  G.field('SMS_TENANT_DAILY_MAX', 'Tối đa mỗi phòng khám mỗi ngày', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
+  G.field('SMS_PHONE_10MIN_MAX', 'Tối đa tới một số trong 10 phút', G.int(1, 100), { group: 'limits', kind: 'number' }),
+  G.field('SMS_PHONE_DAY_MAX', 'Tối đa tới một số mỗi ngày', G.int(1, 500), { group: 'limits', kind: 'number' }),
+  G.field('SMS_ADS_PHONE_DAY_MAX', 'Quảng cáo tối đa mỗi người mỗi ngày', G.int(1, 3), { group: 'limits', kind: 'number', hint: 'Luật cho tối đa 3' }),
+];
 
 const OTP_TTL = 300, OTP_RESEND = 60, OTP_MAX_TRIES = 5;
 const QUEUE_MAX_AGE = 10 * 60e3;          // tin chờ gửi quá 10 phút (máy khởi động lại...) thì bỏ: mã OTP đã hết hạn
 const LOG_KEEP_DAYS = 400;                // nhật ký giữ ~13 tháng để đối soát cước
 
 function migrate(pdb) {
+  G.migrate(pdb);
   pdb.exec(`
   CREATE TABLE IF NOT EXISTS sms_log(
     id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, tenant_code TEXT, kind TEXT NOT NULL, template TEXT, ref TEXT,
@@ -44,6 +65,8 @@ function migrate(pdb) {
 
 function routes(pr, pctx) {
   const { pdb, fail, audit, PC, log } = pctx;
+  const S = G.store(pdb, PC);
+  const getCfg = () => L.config(S.env('sms'));
   const iso = (ms = Date.now()) => new Date(ms).toISOString();
   const ago = (ms) => iso(Date.now() - ms);
   const count = (where, ...args) => pdb.get(`SELECT COUNT(*) n FROM sms_log WHERE ${where}`, ...args).n;
@@ -104,7 +127,7 @@ function routes(pr, pctx) {
     const row = pdb.get('SELECT * FROM sms_log WHERE id = ?', id);
     if (!row || row.status !== 'queued' || !row.payload_enc) return;
     if (Date.now() - Date.parse(row.created_at) > QUEUE_MAX_AGE) { finish(id, 'expired', 'Quá 10 phút chưa gửi được'); return; }
-    const cfg = L.config(), prov = L.PROVIDERS[row.provider];
+    const cfg = getCfg(), prov = L.PROVIDERS[row.provider];
     if (!cfg.live || cfg.provider !== row.provider || !prov?.request) { finish(id, 'failed', 'Nhà cung cấp SMS đã đổi hoặc chưa cấu hình'); return; }
     if (row.provider === 'http' && !L.httpUrlOk(cfg.http_url, { allowLocal: cfg.allow_local, prod: PROD })) { finish(id, 'failed', 'SMS_HTTP_URL không hợp lệ (cần https)'); return; }
     let msg;
@@ -131,7 +154,7 @@ function routes(pr, pctx) {
 
   // Gửi một tin. Mẫu (template + vars), hoặc quảng cáo tự soạn (text + kind 'ads' + consent). opts: { tenant, ref }
   function send(m = {}, opts = {}) {
-    const cfg = L.config();
+    const cfg = getCfg();
     if (!cfg.live && PROD && !cfg.mock_ok) fail(503, 'Chưa cấu hình nhà cung cấp SMS. Liên hệ quản trị hệ thống.');
     const phone = L.normPhone(m.to);
     if (!L.PHONE_RE.test(phone)) fail(400, 'Số điện thoại di động không hợp lệ (10 số, bắt đầu bằng 03, 05, 07, 08, 09)', { field: 'phone' });
@@ -215,7 +238,7 @@ function routes(pr, pctx) {
   }
 
   function status() {
-    const cfg = L.config();
+    const cfg = getCfg();
     return {
       provider: cfg.provider, label: L.PROVIDERS[cfg.provider].label, live: cfg.live, missing: cfg.missing, unknown_provider: cfg.unknown,
       brandname: cfg.brandname, sandbox: cfg.sandbox, prod: PROD, blocked: !cfg.live && PROD && !cfg.mock_ok,
@@ -245,10 +268,10 @@ function routes(pr, pctx) {
   }
 
   // Có nhà cung cấp thật mà máy chủ không chạy chế độ thật (thiếu NODE_ENV=production / HTTPS): cookie không Secure, không bắt 2FA...
-  if (L.config().live && !PROD) log('[sms] CẢNH BÁO: đang gửi SMS thật nhưng máy chủ chưa chạy chế độ thật (đặt NODE_ENV=production và chạy sau HTTPS).');
+  if (getCfg().live && !PROD) log('[sms] CẢNH BÁO: đang gửi SMS thật nhưng máy chủ chưa chạy chế độ thật (đặt NODE_ENV=production và chạy sau HTTPS).');
 
   pctx.services.sms = {
-    status, live: () => L.config().live, send, drain, usage,
+    status, live: () => getCfg().live, send, drain, usage,
     otp: { send: otpSend, verify: otpVerify },
     mockOutbox: () => (PROD ? [] : outbox.slice()),
     templates: L.TEMPLATES,
@@ -282,6 +305,7 @@ function routes(pr, pctx) {
     segments: r.segments, unicode: !!r.unicode, provider: r.provider, provider_id: r.provider_id, status: r.status, error: r.error, attempts: r.attempts,
     sent_at: r.sent_at, dlr_at: r.dlr_at, cost: r.cost });
   pr.get('/api/platform/sms/status', 'sysadmin', () => status());
+  G.mountConfig(pr, pctx, { channel: 'sms', fields: FIELDS, S, status, rateLimiter });
   pr.get('/api/platform/sms/log', 'sysadmin', (q) => {
     const w = [], a = [];
     if (q.query.tenant) { w.push('tenant_code = ?'); a.push(String(q.query.tenant).toUpperCase()); }

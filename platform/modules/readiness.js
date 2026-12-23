@@ -116,16 +116,16 @@ function evaluate(env, deps) {
 
   for (const [key, label, svc, vars, hint] of [
     ['sms', 'Gửi SMS', deps.sms, ['SMS_PROVIDER', 'SMS_BRANDNAME', 'SMS_ESMS_API_KEY', 'SMS_ESMS_SECRET_KEY', 'SMS_SPEEDSMS_TOKEN', 'SMS_HTTP_URL', 'SMS_HTTP_SECRET', 'SMS_ADS_OPTOUT'],
-      'Chọn nhà cung cấp SMS, đăng ký brandname và mẫu tin, đặt các biến SMS_* (xem docs/modules/sms.md).'],
+      'Chọn nhà cung cấp SMS, đăng ký brandname và mẫu tin, rồi điền ở mục Gửi SMS > Cấu hình (hoặc biến SMS_*).'],
     ['email', 'Gửi email', deps.email, ['EMAIL_PROVIDER', 'EMAIL_FROM', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'EMAIL_HTTP_URL', 'EMAIL_HTTP_SECRET'],
-      'Có tài khoản SMTP hoặc dịch vụ gửi thư, tên miền có SPF, DKIM, DMARC, rồi đặt các biến EMAIL_* / SMTP_* (xem docs/modules/email.md).'],
+      'Có tài khoản SMTP hoặc dịch vụ gửi thư, tên miền có SPF, DKIM, DMARC, rồi điền ở mục Gửi email > Cấu hình (hoặc biến EMAIL_* / SMTP_*).'],
   ]) {
     let st = null; try { st = svc?.status?.() || null; } catch { st = null; }
     if (!st) rows.push(row(key, label, 'missing', 'Cổng chưa được nạp.', hint, vars));
     else if (st.live) rows.push(row(key, label, key === 'sms' && st.ads_blocked ? 'warn' : 'ok',
       key === 'sms' && st.ads_blocked ? 'Đang gửi thật nhưng chưa có dòng từ chối quảng cáo (SMS_ADS_OPTOUT): tin quảng cáo bị chặn.' : 'Đang gửi thật.',
       key === 'sms' ? 'Đặt SMS_ADS_OPTOUT theo nhà cung cấp cấp.' : '', vars));
-    else rows.push(row(key, label, 'missing', st.missing?.length ? `Đang mô phỏng (không gửi thật). Còn thiếu ${st.missing.length} biến môi trường.` : 'Đang mô phỏng (không gửi thật).', hint, vars));
+    else rows.push(row(key, label, 'missing', st.missing?.length ? `Đang mô phỏng (không gửi thật). Còn thiếu ${st.missing.length} ô cấu hình.` : 'Đang mô phỏng (không gửi thật).', hint, vars));
   }
 
   const paySecret = !!env.FINANCE_PAYGATE_SECRET, payLive = env.FINANCE_PAYGATE_MODE === 'live', bank = !!env.FINANCE_BANK_WEBHOOK_SECRET;

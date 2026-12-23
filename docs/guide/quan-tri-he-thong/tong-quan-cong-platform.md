@@ -22,7 +22,7 @@ Mật khẩu tạm của lần cài đầu nằm trong tệp `sysadmin-initial-p
 | **Thuê bao & hóa đơn** | Hóa đơn, yêu cầu của chủ, hóa đơn SMS, nhắc thanh toán, cấu hình | [Thuê bao và hóa đơn](/huong-dan/quan-tri-he-thong/thue-bao-va-hoa-don) |
 | **Gói cước** | Giá và tính năng từng gói | [Gói cước](/huong-dan/quan-tri-he-thong/goi-cuoc) |
 | **Đăng ký dùng thử** | Xử lý đăng ký dùng thử từ trang web | [Đăng ký dùng thử](/huong-dan/quan-tri-he-thong/dang-ky-dung-thu) |
-| **SMS & email** | Cổng gửi, mẫu tin, gửi thử, nhật ký | [SMS và email](/huong-dan/quan-tri-he-thong/sms-va-email) |
+| **Gửi SMS**, **Gửi email** | Cấu hình nhà cung cấp, mẫu tin, gửi thử, nhật ký | [SMS và email](/huong-dan/quan-tri-he-thong/sms-va-email) |
 | **Bài viết** | Soạn bài cho trang phần mềm | [Soạn và xuất bản bài viết](/huong-dan/quan-tri-he-thong/bai-viet) |
 | **Cấu hình hệ thống** | Kiểm máy chủ đã sẵn sàng chạy thật | [Cấu hình hệ thống](/huong-dan/van-hanh/cau-hinh-he-thong) |
 | **Báo cáo doanh thu** | MRR, ARR, hóa đơn quá hạn | [Báo cáo doanh thu](/huong-dan/quan-tri-he-thong/bao-cao-doanh-thu) |

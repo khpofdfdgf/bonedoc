@@ -41,10 +41,22 @@ async function start() {
     await c.post('/api/auth/login', { username, password });
     await c.post('/api/auth/password', { old_password: password, new_password: password + 'x' });
     c.userId = r.data.id;
-    return c;
+    return relogging(c, username, password + 'x');
+  }
+  // Quản trị sửa tài khoản thì phiên của người đó bị hủy (core/accounts.js). Kiểm thử dựng người dùng rồi sửa (CCHN, vai trò...)
+  // nên client tự đăng nhập lại MỘT lần khi gặp 401 "Chưa đăng nhập" (mật khẩu đã đổi / tài khoản bị khóa thì vẫn 401).
+  function relogging(c, username, password) {
+    const raw = c.call;
+    const call = async (method, url, body) => {
+      const r = await raw(method, url, body);
+      if (r.status !== 401 || c.noRelogin || url.startsWith('/api/auth/')) return r;
+      const l = await raw('POST', '/api/auth/login', { username, password });
+      return l.status === 200 && !l.data?.need_otp ? raw(method, url, body) : r;
+    };
+    return Object.assign(c, { call, get: (u) => call('GET', u), post: (u, b = {}) => call('POST', u, b), put: (u, b = {}) => call('PUT', u, b), del: (u) => call('DELETE', u) });
   }
   const stop = () => new Promise(r => { app.server.close(r); app.server.closeAllConnections?.(); });
-  return { base, app, db: app.db, client, login, admin, stop };
+  return { base, app, db: app.db, client, login, admin, stop, relogging };
 }
 
 module.exports = { start };

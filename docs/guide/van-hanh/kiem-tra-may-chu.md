@@ -13,7 +13,7 @@ Kiểm tra nhanh mỗi ngày hoặc sau mỗi lần cập nhật.
 3. Đọc nhật ký: Linux `journalctl -u bonedoc -n 100`; Windows `C:\bonedoc\bonedoc.log`.
 4. Kiểm tra ổ chứa `DATA_DIR` và ổ sao lưu còn trống.
 5. Kiểm tra bản sao lưu mới nhất **không quá một ngày**.
-6. SMS và email: mục **SMS & email** có nút gửi thử. Xem [SMS và email](/huong-dan/quan-tri-he-thong/sms-va-email).
+6. SMS và email: mục **Gửi SMS** và **Gửi email** có nút gửi thử. Xem [SMS và email](/huong-dan/quan-tri-he-thong/sms-va-email).
 
 ## Lưu ý
 - Trang Cấu hình hệ thống chỉ cho biết có hay không, không hiện giá trị bí mật.
