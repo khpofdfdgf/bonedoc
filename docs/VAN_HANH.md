@@ -1,5 +1,7 @@
 # Vận hành Bonedoc (dành cho người cài và giữ máy chủ)
 
+Sự cố dữ liệu (mất khóa, hỏng tệp, khôi phục, lỡ xóa nhầm): xem `docs/XU_LY_DU_LIEU.md`.
+
 Tài liệu này dành cho chủ phần mềm hoặc người phụ trách máy chủ. Các tệp mẫu nằm ở thư mục `deploy/`.
 
 ## 1. Cài đặt lần đầu
