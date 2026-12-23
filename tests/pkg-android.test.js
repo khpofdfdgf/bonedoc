@@ -154,7 +154,9 @@ for (const dev of [false, true]) {
       const b = run(aapt2, ['dump', 'badging', file]).stdout;
       const id = a.applicationId + (dev ? '.dev' : '');
       assert.ok(b.includes(`package: name='${id}'`), b.split('\n')[0]);
-      assert.ok(b.includes(`versionCode='${ver.code}'`), 'versionCode');
+      // versionCode = số commit lúc dựng: APK dựng ở commit trước vẫn hợp lệ (số nhỏ hơn hoặc bằng số commit hiện tại).
+      const vc = Number(/versionCode='(\d+)'/.exec(b)?.[1]);
+      assert.ok(Number.isInteger(vc) && vc >= 1 && vc <= ver.code, `versionCode ${vc} (commit hiện tại ${ver.code})`);
       assert.ok(b.includes(`versionName='${ver.semver}'`));
       assert.match(b, /minSdkVersion:'24'/);
       assert.ok(b.includes("uses-permission: name='android.permission.POST_NOTIFICATIONS'"));

@@ -40,7 +40,8 @@ const isHex64 = (s) => /^[0-9a-fA-F]{64}$/.test(String(s || ''));
 const httpsOrigin = (u) => /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(String(u || '').trim());
 const httpOrigin = (u) => /^http:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(String(u || '').trim());
 
-// Tính mọi dòng. env: biến môi trường (truyền giả khi kiểm thử); deps: { keySource, sms, email, company, dataDir, legalDir, demoUsers() -> số tài khoản mẫu }.
+// Tính mọi dòng. env: biến môi trường (truyền giả khi kiểm thử); deps: { keySource, sms, email, company, dataDir, legalDir, demoUsers() -> số tài khoản mẫu,
+//   keyRecovery: { status() -> { has, matches, created_at } } (không có thì bỏ dòng mã khôi phục) }.
 function evaluate(env, deps) {
   const rows = [];
   const prod = env.NODE_ENV === 'production';
@@ -74,6 +75,17 @@ function evaluate(env, deps) {
           'Chép tệp khóa sang nơi riêng (USB, két mật khẩu, máy khác), hoặc đặt CLINIC_KEY / CLINIC_KEY_FILE tới nơi cố định. Không để trong thư mục có thể bị xóa.', ['CLINIC_KEY', 'CLINIC_KEY_FILE'])
         : row('key_source', 'Khóa chủ', 'ok', 'Khóa lấy từ tệp do CLINIC_KEY_FILE chỉ định. Nhớ lưu một bản ở nơi riêng.', '', ['CLINIC_KEY_FILE']));
   } else rows.push(row('key_source', 'Khóa chủ', 'missing', 'Không đọc được nguồn khóa chủ.', 'Đặt CLINIC_KEY (64 ký tự hex) hoặc CLINIC_KEY_FILE.', ['CLINIC_KEY', 'CLINIC_KEY_FILE']));
+
+  // Mã khôi phục khóa chủ (Đợt 10, platform/modules/keyrecovery.js): có bản cất giữ khớp khóa đang dùng thì mất tệp khóa vẫn cấp lại được.
+  let kr = null; try { kr = deps.keyRecovery?.status?.() || null; } catch { kr = null; }
+  if (kr) {
+    rows.push(!kr.has
+      ? row('key_recovery', 'Mã khôi phục khóa chủ', 'missing', 'Chưa có mã khôi phục: mất tệp khóa chủ là mất dữ liệu đã mã hóa, không cấp lại được.',
+        'Bấm "Tạo mã khôi phục" ở khung bên dưới, chép hoặc in mã ra giấy, cất ở nơi riêng (két, tủ khóa).')
+      : kr.matches
+        ? row('key_recovery', 'Mã khôi phục khóa chủ', 'ok', `Có mã khôi phục (tạo ${String(kr.created_at).slice(0, 10)}). Mất tệp khóa: chạy node scripts/recover-key.js rồi nhập mã.`)
+        : row('key_recovery', 'Mã khôi phục khóa chủ', 'warn', 'Mã khôi phục hiện có được tạo cho khóa chủ khác, không cấp lại được khóa đang dùng.', 'Tạo mã khôi phục mới ở khung bên dưới.'));
+  }
 
   const bk = env.CLINIC_BACKUP_KEY;
   rows.push(!bk
@@ -236,7 +248,7 @@ function routes(pr, pctx) {
   // Gọi lúc xử lý yêu cầu: mô-đun sms / email có thể nạp sau mô-đun này.
   pr.get('/api/platform/readiness', 'sysadmin', () => {
     const C = require('../../core/crypto');
-    return evaluate(process.env, { keySource: () => C.keySource(), sms: services.sms, email: services.email, company, dataDir: dataDir(), legalDir, demo });
+    return evaluate(process.env, { keySource: () => C.keySource(), sms: services.sms, email: services.email, company, dataDir: dataDir(), legalDir, demo, keyRecovery: services.keyRecovery });
   });
 }
 

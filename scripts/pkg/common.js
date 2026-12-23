@@ -49,7 +49,7 @@ function copyTree(src, dst, filter = () => true) {
 // + công cụ vận hành (khôi phục sao lưu, đặt lại mật khẩu). KHÔNG chép data/, khóa, tệp môi trường, test, mã nguồn giao diện.
 const SERVER_FILES = ['server.js', 'package.json', 'LICENSE', 'README.md'];
 const SERVER_DIRS = ['core', 'modules', 'platform', 'config', 'assets', 'deploy', 'docs/guide', 'docs/legal-keys', 'docs/spec'];
-const SERVER_SCRIPTS = ['scripts/restore-backup.js', 'scripts/reset-password.js'];
+const SERVER_SCRIPTS = ['scripts/restore-backup.js', 'scripts/reset-password.js', 'scripts/recover-key.js'];
 const SKIP = /(^|[\\/])(\.git|node_modules|data|tests)([\\/]|$)|\.(db|db-wal|db-shm|sqlite|key|pem|pfx|log)$|(^|[\\/])\.env(\.(?!example$)[^\\/]*)?$|-initial-password\.txt$/i;
 
 function buildWeb(outDir) {

@@ -277,6 +277,7 @@ Trước khi dùng thật: xóa tài khoản mẫu, xóa `data/*-initial-passwor
 - **Tìm theo SĐT** dùng mã băm có khóa (`phone_hash = ph_hash(?)`), chỉ khớp SĐT đầy đủ.
 - **App bệnh nhân**: SĐT, họ tên, ngày sinh, thông báo, thuốc tự khai trên `platform.db` mã hóa bằng khóa chủ; mã OTP và mã liên kết chỉ lưu băm. Bệnh án không chép lên nền tảng.
 - **Ảnh CĐHA của đối tác** lưu theo phần dạng BLOB mã hóa AES-256-GCM bằng khóa của phòng khám.
+- **Mã khôi phục khóa chủ** (Đợt 10): tạo ở `/platform` > Cấu hình hệ thống, in ra giấy. Mất tệp khóa chủ: dừng máy chủ, chạy `node scripts/recover-key.js`, nhập mã: máy cấp lại đúng khóa cũ, dữ liệu cũ mở được. Xem `docs/VAN_HANH.md` mục 4.
 - **Tài khoản**: mỗi phòng khám có đúng một chủ. Quản trị khu vực chỉ quản lý khu vực mình. Đối tác do quản trị tạo, chỉ thấy cổng đối tác.
 - **Quyền hạn**: mỗi tài khoản có nhiều vai trò và nhiều quyền hạn, cấp thêm hoặc thu hồi riêng, có hạn dùng. Danh sách quyền: `docs/phan-quyen.md`.
 - **Liên khu vực**: chủ lập nhóm khu vực dùng chung từng phần (bệnh nhân, bệnh án, kho thuốc, nhân sự, báo cáo). Không bắc cầu.

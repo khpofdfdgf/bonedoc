@@ -23,9 +23,18 @@ Trang **Cấu hình hệ thống** cho biết nguồn nào đang dùng (không h
 ## Sự cố: máy dừng vì khóa không khớp
 Trường hợp từng xảy ra: thư mục `~/.clinic` bị chuyển vào Thùng rác, máy sau đó tự tạo khóa mới và không mở được dữ liệu cũ. Khi đó máy **dừng ngay lúc khởi động** và báo "Khóa chủ không khớp dữ liệu". Đây là cách máy tự bảo vệ dữ liệu.
 1. **Không xóa gì.** Dữ liệu chưa bị đổi.
-2. Tìm lại khóa cũ: xem cả Thùng rác và bản chép ở nơi riêng.
-3. Đặt đúng `CLINIC_KEY` hoặc `CLINIC_KEY_FILE`, khởi động lại.
-4. Không có khóa cũ thì dữ liệu mã hóa không mở lại được. Khôi phục từ bản sao lưu cùng khóa. Xem [Sao lưu và khôi phục](/huong-dan/van-hanh/sao-luu-va-khoi-phuc).
+2. Có mã khôi phục: dừng máy chủ, chạy `node scripts/recover-key.js` trên máy chủ, nhập mã. Máy ghi lại đúng khóa cũ (tệp khóa sai được đổi tên, không xóa). Khởi động lại máy chủ. Lệnh cho bản cài sẵn: `docs/VAN_HANH.md` mục 4.
+3. Không có mã: tìm lại tệp khóa cũ (Thùng rác, bản chép ở nơi riêng), đặt đúng `CLINIC_KEY` hoặc `CLINIC_KEY_FILE`, khởi động lại.
+4. Không có cả hai thì dữ liệu đã mã hóa không mở lại được. Bản sao lưu cũng cần đúng khóa chủ này. Xem [Sao lưu và khôi phục](/huong-dan/van-hanh/sao-luu-va-khoi-phuc).
+
+## Mã khôi phục khóa chủ
+Tạo một lần ngay sau khi cài, để mất tệp khóa vẫn cấp lại được khóa:
+1. Vào **Cấu hình hệ thống**, khung **Mã khôi phục khóa chủ**.
+2. Nhập mật khẩu của bạn, bấm **Tạo mã khôi phục**.
+3. Bấm **In mã** hoặc **Chép mã**, viết ra giấy. Mã chỉ hiện một lần.
+4. Cất giấy ở nơi riêng (két, tủ khóa), không để cạnh máy chủ. Bấm **Tôi đã cất mã**.
+
+Máy chủ chỉ giữ bản khóa đã mã hóa bằng mã này, không giữ mã. Ai có mã và thư mục dữ liệu thì mở được dữ liệu: giữ mã như giữ khóa. Bấm **Tạo mã mới** thì mã cũ hết dùng.
 
 ## Đổi khóa
 - **Khóa chủ:** hiện **không có công cụ đổi khóa bằng một lệnh**. Nếu nghi khóa bị lộ: dừng dịch vụ, sao lưu thư mục dữ liệu, rồi liên hệ nhà phát triển để chạy quy trình bọc lại khóa. **Không tự sửa `platform.db`.**

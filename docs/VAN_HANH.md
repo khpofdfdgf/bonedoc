@@ -41,6 +41,15 @@ Không dùng dữ liệu mẫu khi chạy thật: không chạy `scripts/seed-pl
 
 - Khóa chủ lấy theo thứ tự: biến `CLINIC_KEY`, rồi tệp `CLINIC_KEY_FILE`, rồi tệp `~/.clinic/secret.key` của tài khoản chạy máy chủ (tự tạo lần đầu, chỉ khi chưa chạy thật). Trang Cấu hình hệ thống cho biết nguồn nào đang dùng (không hiện giá trị) và cảnh báo khi khóa nằm ở thư mục nhà.
 - **Bài học sự cố Đợt 8:** thư mục `~/.clinic` bị chuyển vào Thùng rác, máy sau đó tự tạo khóa mới và không mở được dữ liệu cũ. Vì vậy: đặt khóa ở biến môi trường hoặc tệp ở nơi cố định, và luôn có một bản ở nơi riêng.
+- **Mã khôi phục (Đợt 10):** ngay sau khi cài, vào `/platform` > Cấu hình hệ thống > "Mã khôi phục khóa chủ", nhập mật khẩu, bấm **Tạo mã khôi phục**, chép hoặc in mã (32 ký tự) ra giấy, cất ở nơi riêng.
+  Máy chủ cất một bản khóa chủ đã mã hóa bằng mã này trong `platform.db`; máy chủ không giữ mã. Tạo mã mới thì mã cũ hết dùng.
+- **Mất tệp khóa chủ** (máy chủ dừng, báo "Khóa chủ không khớp dữ liệu"): dừng dịch vụ, chạy trên máy chủ
+  `node scripts/recover-key.js` (thêm `--data <thư mục dữ liệu>` nếu không phải `./data`), rồi nhập mã khôi phục. Bản cài sẵn (chạy bằng quyền quản trị):
+  Windows `C:\Bonedoc\node\node.exe C:\Bonedoc\app\scripts\recover-key.js --data C:\Bonedoc\data --ra C:\Bonedoc\secrets\clinic.key`;
+  Linux `sudo /opt/bonedoc/node/bin/node /opt/bonedoc/scripts/recover-key.js --data /var/lib/bonedoc/data --ra /etc/bonedoc/clinic.key`
+  rồi `sudo chown bonedoc:bonedoc /etc/bonedoc/clinic.key`.
+  Công cụ kiểm khóa mở được dữ liệu rồi ghi lại ĐÚNG khóa cũ vào tệp khóa (`CLINIC_KEY_FILE` hoặc `~/.clinic/secret.key`, hoặc `--ra <tệp>`); tệp khóa sai đang có
+  được đổi tên `<tệp>.sai-<giờ>`, không xóa. Khởi động lại máy chủ: mọi dữ liệu cũ mở được như trước. Mất cả tệp khóa lẫn mã khôi phục thì dữ liệu đã mã hóa không mở lại được.
 - Đổi khóa chủ: hiện KHÔNG có công cụ đổi khóa một lệnh; khóa dữ liệu của từng phòng khám được bọc bởi khóa chủ. Nếu nghi lộ khóa: dừng dịch vụ, sao lưu thư mục dữ liệu, rồi liên hệ nhà phát triển để chạy quy trình bọc lại khóa. Không tự sửa `platform.db`.
 - Đổi `CLINIC_BACKUP_KEY`: các bản sao lưu cũ vẫn cần khóa cũ để giải mã. Giữ khóa cũ cùng nhãn ngày cho tới khi hết bản sao lưu cũ.
 - Đổi `SMS_DLR_VER` để xoay địa chỉ nhận trạng thái tin SMS, rồi cập nhật địa chỉ mới ở nhà cung cấp SMS.

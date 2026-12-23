@@ -101,12 +101,21 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const pdb = openPlatformDb(path.join(dataDir, 'platform.db'));
   // Khóa chủ phải khớp dữ liệu đã có. Tệp khóa bị xóa (hoặc thư mục nhà đổi) thì máy tự tạo khóa MỚI và không mở được dữ liệu cũ:
   // DỪNG ngay, trước khi mô-đun nào ghi gì bằng khóa sai. Không xóa hay sửa dữ liệu.
-  const probe = pdb.get('SELECT code, dek_wrapped FROM tenants WHERE dek_wrapped IS NOT NULL ORDER BY rowid LIMIT 1');
+  // Chỉ lấy khóa bọc thật ('w1.'): phòng khám đã đóng có dek_wrapped = 'destroyed:...' (khóa đã hủy), không dùng để kiểm.
+  const probe = pdb.get("SELECT code, dek_wrapped FROM tenants WHERE dek_wrapped LIKE 'w1.%' ORDER BY rowid LIMIT 1");
   if (probe) {
     try { C.unwrapKey(probe.dek_wrapped); }
-    catch { throw new Error(`Khóa chủ không khớp dữ liệu ở ${dataDir}: không mở được khóa dữ liệu của phòng khám ${probe.code}. `
-      + `Khóa đang dùng: ${C.keySource()}. Tệp khóa cũ có thể đã bị xóa hoặc thay (xem cả Thùng rác). Khôi phục tệp khóa cũ, `
-      + 'hoặc đặt CLINIC_KEY / CLINIC_KEY_FILE đúng, rồi chạy lại. Dữ liệu chưa bị đổi.'); }
+    catch {
+      // Có mã khôi phục (platform/modules/keyrecovery.js) thì chỉ cách cấp lại đúng khóa cũ.
+      let hint = '';
+      try {
+        if (pdb.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'key_escrow'") && pdb.get('SELECT 1 FROM key_escrow WHERE id = 1'))
+          hint = ' Máy này CÓ mã khôi phục: dừng máy chủ, chạy "node scripts/recover-key.js" rồi nhập mã khôi phục để cấp lại đúng khóa cũ.';
+      } catch { /* bỏ qua */ }
+      throw new Error(`Khóa chủ không khớp dữ liệu ở ${dataDir}: không mở được khóa dữ liệu của phòng khám ${probe.code}. `
+        + `Khóa đang dùng: ${C.keySource()}. Tệp khóa cũ có thể đã bị xóa hoặc thay (xem cả Thùng rác). Khôi phục tệp khóa cũ, `
+        + 'hoặc đặt CLINIC_KEY / CLINIC_KEY_FILE đúng, rồi chạy lại. Dữ liệu chưa bị đổi.' + hint);
+    }
   }
   const fail = (s, m, extra) => { throw new HttpError(s, m, extra); };
   const paudit = (admin, ip, action, tenantCode, detail) => pdb.run('INSERT INTO platform_audit(admin_id, username, ip, action, tenant_code, detail) VALUES (?,?,?,?,?,?)',
