@@ -6,7 +6,7 @@ Có hai bộ cài, chọn theo việc bạn làm:
 |---|---|---|---|
 | `Bonedoc-<ver>-Windows-Setup.exe` | Máy của nhân viên: mở Bonedoc trong cửa sổ riêng, có biểu tượng | Người dùng thường (không cần quản trị) | `%LOCALAPPDATA%\Programs\Bonedoc` |
 | `Bonedoc-Server-<ver>-Windows-Setup.exe` | Máy chủ của phòng khám (đã gồm Node, không cần cài thêm gì) | **Quản trị** (tự hiện hộp thoại UAC) | `C:\Bonedoc` |
-| `Bonedoc.exe` | Bản rời của app khách (không cài, chép đâu chạy đó) | Người dùng thường | tùy bạn |
+| `Bonedoc-<ver>-Windows-Portable.zip` | Bản mang đi của app khách (giải nén là chạy, không cài) | Người dùng thường | tùy bạn |
 
 ## Dựng
 
@@ -14,7 +14,8 @@ Có hai bộ cài, chọn theo việc bạn làm:
 node scripts/build-windows.js [--url https://phongkham.vn]
 ```
 
-- Cần Windows có sẵn `csc.exe` (.NET Framework 4), `iexpress.exe`, `tar.exe`. Không cần cài thêm gì. Lần đầu tải Node chính thức (kiểm SHA-256) vào `release\.cache`.
+- Cần Windows có sẵn `csc.exe` (.NET Framework 4), `iexpress.exe`, `tar.exe`. Không cần cài thêm gì. Lần đầu tải Node chính thức và gói NuGet `Microsoft.Web.WebView2` (bản và SHA-256 ghi cố định trong `scripts\build-windows.js`) vào `release\.cache`.
+- Giao diện được dựng lại và đóng vào app (`web\` + `web\bundle.json`, xem `scripts\pkg\common.js` `buildAppBundle`).
 - `--url` (hoặc biến `PUBLIC_URL`) là địa chỉ máy chủ điền sẵn trong hộp hỏi ở lần mở đầu của app khách. Không có thì hộp để trống.
 - Tệp ra nằm thẳng trong `release\`. Kiểm: `node --test --no-warnings tests/pkg-windows.test.js`.
 - Mã nguồn: `packaging\windows\` (`Bonedoc.cs`, `cai-may-khach.ps1`, `cai-may-chu.ps1`, hai tệp `.cmd`).
@@ -25,13 +26,15 @@ node scripts/build-windows.js [--url https://phongkham.vn]
 
 **Lần đầu mở:** app hỏi địa chỉ máy chủ (ví dụ `https://phongkham.vn` hoặc `http://192.168.1.10:3000`). Địa chỉ phải có dạng `http(s)://tên-máy[:cổng]`, không có đường dẫn. App lưu vào `%APPDATA%\Bonedoc\settings.json`. Muốn đổi: chạy `Bonedoc.exe --cai-dat`.
 
-**Mở bằng gì:** Microsoft Edge ở chế độ app (cửa sổ riêng, không có thanh địa chỉ), hồ sơ riêng ở `%LOCALAPPDATA%\Bonedoc\Edge`. Không có Edge thì dùng Chrome. Không có cả hai thì mở bằng trình duyệt mặc định.
+**Giao diện ở đâu:** nằm sẵn trong thư mục cài (`web\`), hiển thị bằng WebView2 (bộ hiển thị Edge có sẵn trên Windows 10/11; thiếu thì app chỉ trang tải của Microsoft). App chỉ gọi máy chủ cho `/api/...`. Vẫn đúng địa chỉ máy chủ nên đăng nhập, cookie, CSP như bản web. Mở app, app hỏi `GET /api/platform/public/build`: khác bản giao diện trong app thì lấy giao diện từ máy chủ (để khớp API, nên cập nhật app); không tới được máy chủ thì vẫn mở giao diện trong app và báo mất mạng. Dữ liệu WebView2 (phiên đăng nhập) ở `%LOCALAPPDATA%\Bonedoc\WebView2`. Liên kết ngoài mở bằng trình duyệt mặc định.
 
-**Xem lệnh mà không mở cửa sổ:** `Bonedoc.exe --in-lenh` (dùng để kiểm tự động).
+**Đổi địa chỉ máy chủ trong app:** Alt+Space > "Đổi địa chỉ máy chủ..." (hoặc `Bonedoc.exe --cai-dat`).
 
-**Nâng cấp:** chạy bộ cài mới, nó ghi đè mã. Địa chỉ máy chủ đã lưu được giữ.
+**Kiểm mà không mở cửa sổ:** `Bonedoc.exe --in-lenh` in 3 dòng: `DIA-CHI <máy chủ>/quan-ly`, `GIAO-DIEN <mã bản>`, `WEBVIEW2 <bản>` (hoặc `THIEU`).
 
-**Gỡ:** *Settings > Apps > Bonedoc > Uninstall*. Gỡ xóa app và lối tắt, KHÔNG xóa `%APPDATA%\Bonedoc` (địa chỉ đã lưu) và `%LOCALAPPDATA%\Bonedoc` (hồ sơ trình duyệt). Xóa tay hai thư mục này nếu muốn sạch hẳn.
+**Nâng cấp:** chạy bộ cài mới. Bộ cài đóng app đang mở, xóa hẳn tệp cũ của app (kể cả giao diện cũ) rồi chép bản mới. Địa chỉ máy chủ đã lưu được giữ.
+
+**Gỡ:** *Settings > Apps > Bonedoc > Uninstall*. Gỡ xóa app và lối tắt, KHÔNG xóa `%APPDATA%\Bonedoc` (địa chỉ đã lưu) và `%LOCALAPPDATA%\Bonedoc` (dữ liệu WebView2). Xóa tay hai thư mục này nếu muốn sạch hẳn.
 
 ## Bộ cài máy chủ
 

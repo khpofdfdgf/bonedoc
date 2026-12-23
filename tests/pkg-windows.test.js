@@ -1,5 +1,5 @@
 // Kiểm bản đóng gói Windows (packaging/windows, scripts/build-windows.js). Không tải mạng, không mở cửa sổ, không đăng ký dịch vụ.
-// Phần cần tệp đã dựng (release/*.exe) tự bỏ qua nếu chưa chạy: node scripts/build-windows.js
+// Phần cần tệp đã dựng (release/*.exe, *-Portable.zip) tự bỏ qua nếu chưa chạy: node scripts/build-windows.js
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,7 +14,7 @@ const SRC = path.join(ROOT, 'packaging', 'windows');
 const REL = path.join(ROOT, 'release');
 const WIN = process.platform === 'win32';
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const BARE = path.join(REL, 'Bonedoc.exe');
+const PORTABLE = path.join(REL, `Bonedoc-${VER}-Windows-Portable.zip`);
 const CLIENT = path.join(REL, `Bonedoc-${VER}-Windows-Setup.exe`);
 const SERVER = path.join(REL, `Bonedoc-Server-${VER}-Windows-Setup.exe`);
 const PS = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'];
@@ -46,7 +46,7 @@ test('mã nguồn đóng gói: BOM cho tệp có chữ Việt, .cmd là CRLF + A
     assert.equal(r.status, 0, f + ': ' + r.stdout);
   }
   const cs = fs.readFileSync(path.join(SRC, 'Bonedoc.cs'), 'utf8');
-  assert.match(cs, /--in-lenh/); assert.match(cs, /--cai-dat/); assert.match(cs, /msedge\.exe/); assert.match(cs, /chrome\.exe/);
+  assert.match(cs, /--in-lenh/); assert.match(cs, /--cai-dat/); assert.match(cs, /WebView2/); assert.match(cs, /bundle\.json/); assert.match(cs, /BonedocApp\//);
 });
 
 test('biểu tượng .ico: 4 kích thước, ảnh PNG hợp lệ', () => {
@@ -63,42 +63,55 @@ test('biểu tượng .ico: 4 kích thước, ảnh PNG hợp lệ', () => {
   assert.deepEqual(sizes, [16, 32, 48, 256]);
 });
 
-test('Bonedoc.exe: thông tin phiên bản và --in-lenh in đúng lệnh trình duyệt, không mở cửa sổ', (t) => {
+test('Bonedoc.exe (bản mang đi): có WebView2 + giao diện đóng sẵn; --in-lenh in địa chỉ, mã bản giao diện, WebView2; không mở cửa sổ', (t) => {
   if (!WIN) return t.skip('chỉ chạy trên Windows');
-  if (!fs.existsSync(BARE)) return t.skip('chưa dựng release/Bonedoc.exe (node scripts/build-windows.js)');
+  if (!fs.existsSync(PORTABLE)) return t.skip('chưa dựng bản mang đi (node scripts/build-windows.js)');
+  const dir = path.join(tmp, 'portable'); fs.mkdirSync(dir, { recursive: true });
+  assert.equal(spawnSync('tar.exe', ['-xf', PORTABLE, '-C', dir]).status, 0);
+  for (const f of ['Bonedoc.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'VERSION.txt', 'web\\index.html', 'web\\staff.html', 'web\\patient.html', 'web\\bundle.json',
+    'runtimes\\win-x64\\native\\WebView2Loader.dll', 'runtimes\\win-x86\\native\\WebView2Loader.dll', 'runtimes\\win-arm64\\native\\WebView2Loader.dll']) assert.ok(fs.existsSync(path.join(dir, f)), f);
+  const bundle = JSON.parse(fs.readFileSync(path.join(dir, 'web', 'bundle.json'), 'utf8'));
+  assert.match(bundle.id, /^[0-9a-f]{16}$/);
+  assert.equal(bundle.id, require('../core/webbuild').buildId(path.join(dir, 'web'), { maxAgeMs: 0 }), 'mã bản = mã máy chủ tính trên cùng thư mục');
+  assert.equal(bundle.entries['/quan-ly'], 'index.html'); assert.equal(bundle.entries['/m/'], 'staff.html'); assert.equal(bundle.entries['/app'], 'patient.html');
+  assert.match(bundle.headers['Content-Security-Policy'], /default-src 'self'/);
+  assert.ok(!('Strict-Transport-Security' in bundle.headers));
+  const exe = path.join(dir, 'Bonedoc.exe');
   const cfg = path.join(tmp, 'cfg'), prof = path.join(tmp, 'prof');
-  const run = (args) => spawnSync(BARE, args, { encoding: 'utf8', timeout: 30000, env: { ...process.env, BONEDOC_CAU_HINH: cfg, BONEDOC_HO_SO: prof } });
-  const vi = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$v=(Get-Item '${BARE}').VersionInfo; "$($v.ProductName)|$($v.FileVersion)|$($v.ProductVersion)"`], { encoding: 'utf8' }).stdout.trim();
+  const run = (args) => spawnSync(exe, args, { encoding: 'utf8', timeout: 30000, env: { ...process.env, BONEDOC_CAU_HINH: cfg, BONEDOC_HO_SO: prof } });
+  const vi = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$v=(Get-Item '${exe}').VersionInfo; "$($v.ProductName)|$($v.FileVersion)|$($v.ProductVersion)"`], { encoding: 'utf8' }).stdout.trim();
   assert.match(vi, new RegExp(`^Bonedoc\\|${VER.replace(/\./g, '\\.')}\\.\\d+\\|`));
   const r = run(['--in-lenh', '--url', 'http://192.168.1.10:3000/']);
-  assert.equal(r.status, 0);
-  const line = r.stdout.trim();
-  const browser = /^"([^"]+(msedge|chrome)\.exe)" /.exec(line);
-  if (!browser) { assert.match(line, /^MO-MAC-DINH http:\/\/192\.168\.1\.10:3000\/quan-ly$/); return; }   // máy không có Edge / Chrome
-  assert.ok(fs.existsSync(browser[1]));
-  assert.ok(line.includes(`--app="http://192.168.1.10:3000/quan-ly"`));
-  assert.ok(line.includes(`--user-data-dir="${prof}"`));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const lines = r.stdout.trim().split(/\r?\n/);
+  assert.equal(lines[0], 'DIA-CHI http://192.168.1.10:3000/quan-ly');
+  assert.equal(lines[1], 'GIAO-DIEN ' + bundle.id);
+  assert.match(lines[2], /^WEBVIEW2 (THIEU|\d+\.\d+\.\d+\.\d+)$/);
   assert.ok(!fs.existsSync(cfg), '--in-lenh không được ghi cấu hình');
-  // địa chỉ sai
-  for (const bad of ['ftp://x', 'http://', 'https://a b', 'http://host:99999', 'host.vn', 'https://host/duong-dan']) {
-    const x = run(['--in-lenh', '--url', bad]);
-    assert.equal(x.status, 2, bad);
-  }
+  for (const bad of ['ftp://x', 'http://', 'https://a b', 'http://host:99999', 'host.vn', 'https://host/duong-dan']) assert.equal(run(['--in-lenh', '--url', bad]).status, 2, bad);
   // đọc địa chỉ từ settings.json
   fs.mkdirSync(cfg, { recursive: true }); fs.writeFileSync(path.join(cfg, 'settings.json'), '{"url":"https://pk.example.vn"}');
-  assert.ok(run(['--in-lenh']).stdout.includes('--app="https://pk.example.vn/quan-ly"'));
+  assert.equal(run(['--in-lenh']).stdout.split(/\r?\n/)[0], 'DIA-CHI https://pk.example.vn/quan-ly');
+  // thiếu giao diện đóng sẵn: báo THIEU
+  fs.renameSync(path.join(dir, 'web', 'bundle.json'), path.join(dir, 'web', 'bundle.bak'));
+  assert.equal(run(['--in-lenh']).stdout.split(/\r?\n/)[1], 'GIAO-DIEN THIEU');
 });
 
-test('bộ cài app khách: tệp trong gói, cài vào thư mục thử', (t) => {
+test('bộ cài app khách: payload.zip có app + giao diện; cài vào thư mục thử; cài lại thay hẳn bản cũ', (t) => {
   if (!WIN) return t.skip('chỉ chạy trên Windows');
   if (!fs.existsSync(CLIENT)) return t.skip('chưa dựng bộ cài app khách');
   const d = extract(CLIENT, 'client');
-  assert.deepEqual(fs.readdirSync(d).sort(), ['Bonedoc.exe', 'VERSION.txt', 'bonedoc.ico', 'cai-may-khach.cmd', 'cai-may-khach.ps1'].sort());
+  assert.deepEqual(fs.readdirSync(d).sort(), ['cai-may-khach.cmd', 'cai-may-khach.ps1', 'payload.zip']);
   const dest = path.join(tmp, 'client-inst');
-  const r = ps(path.join(d, 'cai-may-khach.ps1'), ['-ThuMuc', dest, '-KhongDangKy']);
+  let r = ps(path.join(d, 'cai-may-khach.ps1'), ['-ThuMuc', dest, '-KhongDangKy']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const f of ['Bonedoc.exe', 'bonedoc.ico', 'VERSION.txt', 'cai-may-khach.ps1']) assert.ok(fs.existsSync(path.join(dest, f)), f);
+  for (const f of ['Bonedoc.exe', 'bonedoc.ico', 'VERSION.txt', 'cai-may-khach.ps1', 'Microsoft.Web.WebView2.Core.dll', 'web\\index.html', 'web\\bundle.json', 'runtimes\\win-x64\\native\\WebView2Loader.dll']) assert.ok(fs.existsSync(path.join(dest, f)), f);
   assert.ok(fs.readFileSync(path.join(dest, 'VERSION.txt'), 'utf8').startsWith(VER));
+  fs.writeFileSync(path.join(dest, 'web', 'assets-cu.js'), 'cu()');
+  r = ps(path.join(d, 'cai-may-khach.ps1'), ['-ThuMuc', dest, '-KhongDangKy']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!fs.existsSync(path.join(dest, 'web', 'assets-cu.js')), 'giao diện cũ phải được thay hẳn');
+  assert.ok(fs.existsSync(path.join(dest, 'web', 'index.html')) && !fs.existsSync(dest + '.moi'));
 });
 
 test('bộ cài máy chủ: giải nén, tạo khóa, chạy máy chủ, GET /platform 200, nâng cấp giữ khóa và dữ liệu', async (t) => {

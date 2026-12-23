@@ -1,26 +1,27 @@
-// Mọi giá trị riêng của từng app (tên gói, địa chỉ, màu, phiên bản) đọc từ twa.properties do scripts/build-android.js ghi.
+// App Android có sẵn giao diện (assets/web/ do scripts/build-android.js chép vào), chỉ Android SDK, không thư viện ngoài.
+// Giá trị riêng của từng app (tên gói, địa chỉ, phiên bản) đọc từ app.properties do scripts/build-android.js ghi.
 // Khóa ký lấy từ biến môi trường (không nằm trong dự án): BONEDOC_KS_FILE, BONEDOC_KS_PASS, BONEDOC_KEY_ALIAS.
 plugins {
     id 'com.android.application'
 }
 
-def twa = new Properties()
-rootProject.file('twa.properties').withReader('UTF-8') { twa.load(it) }
+def app = new Properties()
+rootProject.file('app.properties').withReader('UTF-8') { app.load(it) }
 
 android {
-    namespace 'vn.bonedoc.twa'
+    namespace 'vn.bonedoc.app'
     compileSdk 36
 
     defaultConfig {
-        applicationId twa.getProperty('applicationId')
+        applicationId app.getProperty('applicationId')
         minSdk 24
         targetSdk 35
-        versionCode twa.getProperty('versionCode').toInteger()
-        versionName twa.getProperty('versionName')
+        versionCode app.getProperty('versionCode').toInteger()
+        versionName app.getProperty('versionName')
         manifestPlaceholders = [
-            hostName    : twa.getProperty('host'),
-            hostScheme  : twa.getProperty('scheme'),
-            pathPrefix  : twa.getProperty('pathPrefix'),
+            hostName    : app.getProperty('host'),
+            hostScheme  : app.getProperty('scheme'),
+            pathPrefix  : app.getProperty('pathPrefix'),
         ]
     }
 
@@ -45,13 +46,13 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // Giao diện đã nén sẵn tên băm; để nguyên tệp .js/.css/.html trong APK (đọc nhanh, không giải nén).
+    androidResources {
+        noCompress += ['js', 'css', 'html', 'json', 'svg', 'webmanifest']
+    }
+
     lint {
         abortOnError false
         checkReleaseBuilds false
     }
-}
-
-dependencies {
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
-    implementation 'com.google.androidbrowserhelper:locationdelegation:1.1.2'
 }

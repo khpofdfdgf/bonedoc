@@ -1,13 +1,15 @@
 # App Android (Nhân viên + Bệnh nhân)
 
-Hai app Android mở giao diện web của máy chủ phòng khám trong Chrome, không có thanh địa chỉ (Trusted Web Activity, viết tắt TWA). Giữ được thông báo đẩy, vị trí, camera, tải tệp như bản PWA.
+Hai app Android có sẵn giao diện bên trong (bản React đã dựng, ở `assets/web/`). App chỉ gọi máy chủ phòng khám để lấy dữ liệu (`/api/...`). Có camera (quét mã, chụp ảnh giao hàng), vị trí, chọn tệp, tải tệp. Mọi yêu cầu vẫn đúng địa chỉ máy chủ nên đăng nhập, cookie, CSP như bản web. Mở app, app hỏi `GET /api/platform/public/build`: khác bản giao diện trong app thì lấy giao diện từ máy chủ (nên cập nhật app); không tới được máy chủ thì vẫn mở giao diện trong app.
+
+Chưa có thông báo đẩy khi app đóng (WebView của Android không có Web Push). Cần thông báo đẩy thì dựng bằng `--twa`: cách cũ, mở web trong Chrome (Trusted Web Activity), giao diện tải từ máy chủ.
 
 | App | Tên gói | Mở | Tệp ra |
 |---|---|---|---|
 | Bonedoc Nhân viên | `vn.bonedoc.staff` | `<máy chủ>/m/` | `release/Bonedoc-NhanVien-<ver>.apk` (+ `.aab`) |
 | Bonedoc (người bệnh) | `vn.bonedoc.patient` | `<máy chủ>/app` | `release/Bonedoc-BenhNhan-<ver>.apk` (+ `.aab`) |
 
-Cần Android 7.0 trở lên (minSdk 24) và Chrome. Địa chỉ máy chủ được ghi cứng vào app lúc dựng: đổi địa chỉ thì dựng lại.
+Cần Android 7.0 trở lên (minSdk 24) và Android System WebView (có sẵn). Địa chỉ máy chủ ghi vào app lúc dựng; khi không tới được máy chủ, trang báo lỗi có nút "Đổi địa chỉ máy chủ".
 
 ## Dựng
 
@@ -16,6 +18,7 @@ Cần Android 7.0 trở lên (minSdk 24) và Chrome. Địa chỉ máy chủ đ�
 node scripts/build-android.js --url https://phongkham.vn
 # Bản thử cho máy ảo Android: mở http://10.0.2.2:3000 (10.0.2.2 là máy này nhìn từ máy ảo). KHÔNG dùng phát hành.
 node scripts/build-android.js --dev
+# Thêm --twa để dựng cách cũ (Chrome, có thông báo đẩy)
 ```
 
 Hoặc qua lệnh chung: `node scripts/build-packages.js --url https://phongkham.vn --only android`.
@@ -26,7 +29,7 @@ Lưu ý: tệp `Bonedoc-*-0.1.0.apk` hiện có trong `release/` được dựng
 
 Công cụ đã chọn (thử thật trên máy này): Gradle 9.6.0 + Android Gradle Plugin 9.5.3 chạy thẳng trên JDK 25 (Oracle Java 25 hoặc JBR của Android Studio). Lý do: không phải tải JDK 21, và chạy đúng ngay lần đầu. Gradle 8.x không chạy trên Java 25 nên không dùng. Script tìm Gradle 9.6.0 trong `%USERPROFILE%\.gradle\wrapper\dists`; không có thì tải bản chính thức từ services.gradle.org vào `release/.cache`, kiểm SHA-256 do Gradle công bố. Dự án không chứa Gradle wrapper jar. Thư viện (`androidbrowserhelper` 2.8.0, `locationdelegation` 1.1.2, AGP) tải từ Google Maven lần đầu, sau đó nằm trong `%USERPROFILE%\.gradle`. Lần đầu AGP có thể tự cài thêm "Android SDK Platform 36" vào SDK (giấy phép đã chấp nhận sẵn trên máy này).
 
-Mã nguồn: `packaging/android/` (dự án Gradle, không dùng Kotlin; một lớp Java nhỏ `DelegationService` để thêm vị trí). Script sao dự án vào `release/.work/`, ghi tên gói / địa chỉ / màu / biểu tượng, dựng, ký, rồi tự kiểm dấu vân tay bằng `apksigner`.
+Mã nguồn: `packaging/android/` (mặc định: một lớp Java `MainActivity`, chỉ Android SDK, không thư viện ngoài) và `packaging/android-twa/` (`--twa`: thư viện `androidbrowserhelper`, lớp `DelegationService` để thêm vị trí). Script sao dự án vào `release/.work/`, ghi tên gói / địa chỉ / màu / biểu tượng, dựng, ký, rồi tự kiểm dấu vân tay bằng `apksigner`.
 
 ## Khóa ký (QUAN TRỌNG)
 

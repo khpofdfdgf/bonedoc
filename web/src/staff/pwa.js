@@ -13,14 +13,18 @@ if (typeof window !== 'undefined') {
 
 // Chỉ đăng ký khi trang chạy ở /m/ của máy chủ thật (bản dựng). Không đăng ký khi vite dev hay mở bằng đường dẫn khác.
 // Phạm vi '/m/' (có dấu gạch cuối): phạm vi '/m' sẽ chứa cả /modules/*.
+// App Bonedoc cho Windows / Android tự thêm "BonedocApp/<phiên bản>" vào User-Agent (packaging/windows, packaging/android).
+export const inNativeApp = () => typeof navigator !== 'undefined' && /\bBonedocApp\//.test(navigator.userAgent || '');
+
 export function registerPwa() {
   if (import.meta.env.DEV || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (inNativeApp()) return;   // giao diện đã nằm trong app: không cần service worker (tránh giữ bản cũ sau khi cập nhật app)
   if (!/^\/m(\/|$)/.test(location.pathname)) return;
   const reg = () => navigator.serviceWorker.register('/m-sw.js', { scope: '/m/' }).catch(() => { /* không có mạng/không hỗ trợ: app vẫn chạy bình thường */ });
   if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg, { once: true });
 }
 
-export const isStandalone = () => (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) || (typeof navigator !== 'undefined' && navigator.standalone === true);
+export const isStandalone = () => inNativeApp() || (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) || (typeof navigator !== 'undefined' && navigator.standalone === true);
 export const canInstall = () => !!deferred && !isStandalone();
 export async function promptInstall() {
   if (!deferred) return false;

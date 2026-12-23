@@ -14,8 +14,8 @@ node scripts/build-packages.js --url https://ten-mien-cua-phong-kham.vn
 
 | Thiết bị | Tệp | App | Chi tiết |
 |---|---|---|---|
-| Android | `Bonedoc-NhanVien-<ver>.apk`, `Bonedoc-BenhNhan-<ver>.apk`, `.aab` cho Google Play | Mở `<máy chủ>/m/` và `<máy chủ>/app` bằng Chrome (TWA): có thông báo đẩy, camera, vị trí | `docs/packaging/android.md` |
-| Windows | `Bonedoc-<ver>-Windows-Setup.exe`, `Bonedoc.exe` | App nhân viên, mở `<máy chủ>/` bằng Edge chế độ app (không có Edge thì Chrome) | `docs/packaging/windows.md` |
+| Android | `Bonedoc-NhanVien-<ver>.apk`, `Bonedoc-BenhNhan-<ver>.apk`, `.aab` cho Google Play | Giao diện nằm sẵn trong app, chỉ gọi máy chủ để lấy dữ liệu: camera, vị trí, tải tệp. Chưa có thông báo đẩy khi app đóng (cần thì dựng `--twa`) | `docs/packaging/android.md` |
+| Windows | `Bonedoc-<ver>-Windows-Setup.exe`, `Bonedoc-<ver>-Windows-Portable.zip` | App nhân viên: giao diện nằm sẵn trong app (WebView2), chỉ gọi máy chủ để lấy dữ liệu | `docs/packaging/windows.md` |
 | Windows | `Bonedoc-Server-<ver>-Windows-Setup.exe` | Máy chủ có sẵn Node, cài vào `C:\Bonedoc`, chạy nền bằng Task Scheduler | `docs/packaging/windows.md` |
 | macOS | `Bonedoc-<ver>-macOS.dmg`, `.zip` | `Bonedoc.app` mở `<máy chủ>/` bằng Chrome / Edge chế độ app, không có thì trình duyệt mặc định | `docs/packaging/macos.md` |
 | Linux | `bonedoc-server_<ver>_amd64.deb`, `bonedoc-server-<ver>-linux-x64.tar.gz` | Máy chủ chạy bằng systemd, ở `/opt/bonedoc` | `docs/packaging/linux.md` |

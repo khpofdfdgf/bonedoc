@@ -2,6 +2,7 @@
 //   version()                 -> { semver: '0.1.0', build: 'ee0b6a9', full: '0.1.0+ee0b6a9', code: 31 }  (code = số commit: versionCode của Android)
 //   releaseDir(), workDir(n)  -> thư mục ra (release/, không đưa lên git) và thư mục tạm của một bản (release/.work/<n>, xóa sạch mỗi lần)
 //   sh(cmd, args, opts)       -> chạy lệnh, ném lỗi khi mã thoát khác 0 (opts.capture: trả stdout)
+//   buildAppBundle(dir)       -> giao diện đóng sẵn trong app Windows / Android (dir + bundle.json, mã bản giống máy chủ)
 //   stageServer(dst)          -> chép bộ chạy máy chủ (không gồm data/, tests/, mã nguồn giao diện) + dựng giao diện vào dst/web/dist
 //   appUrl(argv)              -> địa chỉ máy chủ cho app (--url hoặc PUBLIC_URL), dạng https://host[:port] hoặc null
 //   nodeDist({ platform, arch }) -> tải bản Node chính thức cùng phiên bản đang chạy (nodejs.org), kiểm SHA-256 theo SHASUMS256.txt, giữ ở release/.cache
@@ -59,6 +60,24 @@ function buildWeb(outDir) {
   if (!fs.existsSync(path.join(outDir, 'index.html'))) throw new Error('Dựng giao diện không ra index.html: ' + outDir);
 }
 
+// Giao diện đóng sẵn trong app Windows / Android: dựng web vào dir rồi ghi dir/bundle.json:
+//   { id, version, entries: { '/quan-ly': 'index.html', '/m/': 'staff.html', ... }, headers: {...}, mime: {...} }
+// id = mã bản giao diện (core/webbuild.js), cùng cách tính với máy chủ (/api/platform/public/build).
+// App chỉ trả tệp trong dir cho địa chỉ cùng gốc máy chủ (đường dẫn trong entries hoặc tệp có thật); /api/... luôn gửi lên máy chủ.
+function buildAppBundle(dir) {
+  rmrf(dir);
+  buildWeb(dir);
+  const { buildId } = require('../../core/webbuild');
+  const { SEC, MIME, STAFF_PATH } = require('../../core/app');
+  const headers = { ...SEC };
+  delete headers['Strict-Transport-Security'];   // chỉ có nghĩa khi đi qua mạng
+  const id = buildId(dir, { maxAgeMs: 0 });
+  const entries = { [STAFF_PATH]: 'index.html', '/m/': 'staff.html', '/app': 'patient.html', '/app/': 'patient.html', '/platform': 'platform.html' };
+  const files = require('../../core/webbuild').list(dir);
+  fs.writeFileSync(path.join(dir, 'bundle.json'), JSON.stringify({ id, version: version().full, entries, headers, mime: MIME, files }, null, 1) + '\n');
+  return { dir, id };
+}
+
 function stageServer(dst) {
   mkdirp(dst);
   for (const f of SERVER_FILES) fs.copyFileSync(path.join(ROOT, f), path.join(dst, f));
@@ -103,4 +122,4 @@ async function nodeDist({ platform, arch }) {
   return file;
 }
 
-module.exports = { ROOT, RELEASE, CACHE, rmrf, mkdirp, releaseDir, workDir, sha256, arg, sh, version, copyTree, buildWeb, stageServer, appUrl, download, nodeDist, SKIP };
+module.exports = { ROOT, RELEASE, CACHE, rmrf, mkdirp, releaseDir, workDir, sha256, arg, sh, version, copyTree, buildWeb, buildAppBundle, stageServer, appUrl, download, nodeDist, SKIP };

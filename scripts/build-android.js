@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// Dựng hai app Android (Trusted Web Activity) cho Bonedoc: Nhân viên (mở <url>/m/) và Bệnh nhân (mở <url>/app).
+// Dựng hai app Android cho Bonedoc: Nhân viên (trang /m/) và Bệnh nhân (trang /app).
+// Mặc định: giao diện (bản React đã dựng) nằm sẵn trong app (packaging/android, assets/web/), app chỉ gọi máy chủ để lấy dữ liệu.
 //   node scripts/build-android.js --url https://phongkham.vn     bản phát hành (APK + AAB ký bằng khóa phát hành)
-//   node scripts/build-android.js --dev                           bản thử: mở http://10.0.2.2:3000 (máy ảo Android -> máy này), KHÔNG dùng phát hành
+//   node scripts/build-android.js --dev                           bản thử: máy chủ http://10.0.2.2:3000 (máy ảo Android -> máy này), KHÔNG dùng phát hành
+//   thêm --twa                                                    cách cũ: mở trang web bằng Chrome (Trusted Web Activity, packaging/android-twa),
+//                                                                 có thông báo đẩy khi app đóng; giao diện tải từ máy chủ
 // Ra: release/Bonedoc-NhanVien-<ver>[-dev].apk, release/Bonedoc-BenhNhan-<ver>[-dev].apk, (+ .aab khi có --url).
 // Khóa ký: %USERPROFILE%\.bonedoc-signing\android-release.jks (+ .pass cạnh nó), tạo lần đầu. Dấu vân tay công khai ghi vào config/android-assetlinks.json.
 const fs = require('node:fs');
@@ -12,14 +15,15 @@ const { spawnSync } = require('node:child_process');
 const C = require('./pkg/common');
 
 const GRADLE_VERSION = '9.6.0';
-const SRC = path.join(C.ROOT, 'packaging', 'android');
+const SRC = path.join(C.ROOT, 'packaging', 'android');          // app có sẵn giao diện (mặc định)
+const SRC_TWA = path.join(C.ROOT, 'packaging', 'android-twa');  // --twa
 const ASSETLINKS = path.join(C.ROOT, 'config', 'android-assetlinks.json');
 const DEV_URL = 'http://10.0.2.2:3000';
 const KEY_ALIAS = 'bonedoc';
 
 const APPS = [
   { id: 'staff', file: 'NhanVien', applicationId: 'vn.bonedoc.staff', name: 'Bonedoc Nhân viên', devName: 'Bonedoc Nhân viên (thử)', pathPrefix: '/m/', startPath: '/m/',
-    icon: 'm-icon', primary: '#1f4e8c', background: '#eef2f8' },
+    icon: 'm-icon', primary: '#0b6e4f', background: '#eef2f8' },
   { id: 'patient', file: 'BenhNhan', applicationId: 'vn.bonedoc.patient', name: 'Bonedoc', devName: 'Bonedoc (thử)', pathPrefix: '/app', startPath: '/app',
     icon: 'app-icon', primary: '#0b6e4f', background: '#f2f5f4' },
 ];
@@ -61,6 +65,33 @@ function valuesXml(app, t) {
     <color name="navigationColor">${app.primary}</color>
     <color name="backgroundColor">${app.background}</color>
 </resources>
+`;
+}
+
+// app có sẵn giao diện: tên, địa chỉ máy chủ, trang mở đầu, phiên bản (gửi trong User-Agent "BonedocApp/<bản>"), màu
+function appValuesXml(app, t, ver) {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!-- Do scripts/build-android.js sinh ra, không sửa tay. -->
+<resources>
+    <string name="app_name">${resString(t.appName)}</string>
+    <string name="server_origin">${resString(t.origin)}</string>
+    <string name="start_path">${resString(app.startPath)}</string>
+    <string name="app_version">${resString(ver.full || ver.semver)}</string>
+    <color name="colorPrimary">${app.primary}</color>
+    <color name="navigationColor">${app.primary}</color>
+    <color name="backgroundColor">${app.background}</color>
+</resources>
+`;
+}
+
+// Chỉ https. Bản thử (--dev) cho phép http tới máy chủ thử trên máy này (10.0.2.2 = máy chạy máy ảo).
+function networkConfigXml(t, dev) {
+  const local = dev ? `\n    <domain-config cleartextTrafficPermitted="true">\n        <domain includeSubdomains="false">${t.host}</domain>\n        <domain includeSubdomains="false">localhost</domain>\n    </domain-config>` : '';
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!-- Do scripts/build-android.js sinh ra, không sửa tay. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />${local}
+</network-security-config>
 `;
 }
 
@@ -169,11 +200,17 @@ function writeAssetlinks(fp) {
 }
 
 // ---------- dựng ----------
-function prepareProject(app, t, ver, work) {
-  C.copyTree(SRC, work, (p) => !/[\\/](build|\.gradle)([\\/]|$)/.test(p));
+function prepareProject(app, t, ver, work, { twa = false, dev = false, bundleDir = null } = {}) {
+  C.copyTree(twa ? SRC_TWA : SRC, work, (p) => !/[\\/](build|\.gradle)([\\/]|$)/.test(p));
   const res = path.join(work, 'app', 'src', 'main', 'res'), pub = path.join(C.ROOT, 'web', 'public');
-  fs.writeFileSync(path.join(work, 'twa.properties'), twaProperties(t, ver));
-  fs.writeFileSync(path.join(res, 'values', 'generated.xml'), valuesXml(app, t));
+  fs.writeFileSync(path.join(work, twa ? 'twa.properties' : 'app.properties'), twaProperties(t, ver));
+  fs.writeFileSync(path.join(res, 'values', 'generated.xml'), twa ? valuesXml(app, t) : appValuesXml(app, t, ver));
+  if (!twa) {
+    C.mkdirp(path.join(res, 'xml'));
+    fs.writeFileSync(path.join(res, 'xml', 'network_security_config.xml'), networkConfigXml(t, dev));
+    if (!bundleDir) throw new Error('Thiếu giao diện đóng sẵn');
+    C.copyTree(bundleDir, path.join(work, 'app', 'src', 'main', 'assets', 'web'));
+  }
   const put = (src, dstDir, name) => { C.mkdirp(path.join(res, dstDir)); fs.copyFileSync(path.join(pub, src), path.join(res, dstDir, name)); };
   put(`${app.icon}-512.png`, 'drawable-nodpi', 'splash.png');
   put(`${app.icon}-maskable-512.png`, 'drawable-nodpi', 'ic_launcher_foreground.png');
@@ -185,22 +222,25 @@ function prepareProject(app, t, ver, work) {
 }
 
 async function build({ url, version, release, argv = [] } = {}) {
-  const dev = argv.includes('--dev');
+  const dev = argv.includes('--dev'), twa = argv.includes('--twa');
   const ver = version || C.version();
   release = release || C.releaseDir();
   if (!dev && !url) throw new Error('Cần --url https://ten-mien.vn (bản phát hành) hoặc --dev (bản thử, mở http://10.0.2.2:3000).');
-  if (!dev && !/^https:\/\//.test(url)) throw new Error('Bản phát hành cần địa chỉ https:// (Chrome chỉ xác minh Digital Asset Links trên https). Dùng --dev cho http.');
+  if (!dev && !/^https:\/\//.test(url)) throw new Error('Bản phát hành cần địa chỉ https:// (mật khẩu, dữ liệu sức khỏe đi qua mạng; Chrome chỉ xác minh Digital Asset Links trên https). Dùng --dev cho http.');
   const jdk = findJdk(), sdk = findSdk(), gradle = await findGradle();
   const key = ensureKeystore(jdk);
   writeAssetlinks(key.fingerprint);
   if (key.created) console.log(`ĐÃ TẠO khóa ký mới: ${key.jks}. SAO LƯU thư mục ${signingDir()} ngay (mất khóa là không cập nhật app được).`);
   const env = { ...process.env, JAVA_HOME: jdk, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk, BONEDOC_KS_FILE: key.jks, BONEDOC_KS_PASS: key.pass, BONEDOC_KEY_ALIAS: KEY_ALIAS };
   const out = [];
+  // Giao diện đóng sẵn: dựng một lần, chép vào cả hai app (mã bản trong bundle.json trùng mã máy chủ khi cùng mã nguồn).
+  const bundle = twa ? null : C.buildAppBundle(path.join(C.workDir('android-web'), 'web'));
+  if (bundle) console.log('Giao diện đóng sẵn: bản ' + bundle.id);
   for (const app of APPS) {
     const t = targetFor(app, url, dev), work = C.workDir('android-' + app.id);
-    prepareProject(app, t, ver, work);
+    prepareProject(app, t, ver, work, { twa, dev, bundleDir: bundle?.dir });
     const tasks = dev ? [':app:assembleRelease'] : [':app:assembleRelease', ':app:bundleRelease'];
-    console.log(`\n== ${t.appName} (${t.applicationId}) -> ${t.defaultUrl}`);
+    console.log(`\n== ${t.appName} (${t.applicationId}) -> ${t.defaultUrl}${twa ? ' (TWA)' : ' (giao diện trong app)'}`);
     runBat(gradle, ['--console=plain', '--no-daemon', '-q', ...tasks], { cwd: work, env });
     const sfx = dev ? '-dev' : '', base = `Bonedoc-${app.file}-${ver.semver}${sfx}`;
     const apk = path.join(work, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
@@ -218,13 +258,14 @@ async function build({ url, version, release, argv = [] } = {}) {
     if (got !== key.fingerprint) throw new Error(`Dấu vân tay APK (${got}) khác khóa phát hành (${key.fingerprint})`);
     C.rmrf(work);
   }
+  if (bundle) C.rmrf(path.dirname(bundle.dir));
   for (const f of out) console.log(`${path.basename(f)}  ${fs.statSync(f).size} byte  sha256 ${C.sha256(f)}`);
   console.log(`Dấu vân tay khóa ký (SHA-256): ${key.fingerprint}`);
   if (dev) console.log('Đây là bản THỬ (mở http://10.0.2.2:3000), không dùng phát hành.');
   return out;
 }
 
-module.exports = { build, APPS, targetFor, twaProperties, valuesXml, assetlinksJson, parseFingerprint, resString, ASSETLINKS, DEV_URL, KEY_ALIAS, GRADLE_VERSION };
+module.exports = { build, APPS, targetFor, twaProperties, valuesXml, appValuesXml, networkConfigXml, assetlinksJson, parseFingerprint, resString, ASSETLINKS, DEV_URL, KEY_ALIAS, GRADLE_VERSION, SRC, SRC_TWA };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

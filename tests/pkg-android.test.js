@@ -41,18 +41,46 @@ test('valuesXml thoát ký tự đặc biệt; twaProperties đủ khóa', () =>
   assert.match(x, /<string name="app_name">Tên \\"lạ\\" &amp; &lt;x&gt; \\'y\\'<\/string>/);
   assert.match(x, /<string name="default_url">https:\/\/a\.vn\/m\/<\/string>/);
   assert.match(x, /asset_statements">\[\{\\"relation\\":\[\\"delegate_permission\/common\.handle_all_urls\\"\]/);
-  assert.match(x, /colorPrimary">#1f4e8c</);
+  assert.match(x, /colorPrimary">#0b6e4f</);
   const props = A.twaProperties(A.targetFor(A.APPS[1], 'https://a.vn', false), { code: 31, semver: '0.1.0' });
   for (const k of ['applicationId=vn.bonedoc.patient', 'versionCode=31', 'versionName=0.1.0', 'scheme=https', 'host=a.vn', 'pathPrefix=/app']) assert.ok(props.includes(k), k);
 });
 
-test('mẫu dự án Gradle: có TWA, DelegationService, quyền thông báo; không có khóa / mật khẩu', () => {
-  const man = fs.readFileSync(path.join(ROOT, 'packaging/android/app/src/main/AndroidManifest.xml'), 'utf8');
+test('appValuesXml: địa chỉ máy chủ, trang mở đầu, phiên bản; networkConfigXml: chỉ https, bản thử cho phép http tới máy thử', () => {
+  const t = A.targetFor(A.APPS[0], 'https://pk.vn', false);
+  const x = A.appValuesXml(A.APPS[0], t, { semver: '0.1.0', full: '0.1.0+abc' });
+  assert.match(x, /<string name="server_origin">https:\/\/pk\.vn<\/string>/);
+  assert.match(x, /<string name="start_path">\/m\/<\/string>/);
+  assert.match(x, /<string name="app_version">0\.1\.0\+abc<\/string>/);
+  const rel = A.networkConfigXml(t, false);
+  assert.match(rel, /<base-config cleartextTrafficPermitted="false" \/>/); assert.ok(!rel.includes('cleartextTrafficPermitted="true"'));
+  const dev = A.networkConfigXml(A.targetFor(A.APPS[0], null, true), true);
+  assert.match(dev, /<domain-config cleartextTrafficPermitted="true">[\s\S]*10\.0\.2\.2/);
+});
+
+test('mẫu app có sẵn giao diện: MainActivity (WebView + assets/web), không thư viện ngoài, không thông báo đẩy; không có khóa / mật khẩu', () => {
+  const base = path.join(ROOT, 'packaging/android');
+  const man = fs.readFileSync(path.join(base, 'app/src/main/AndroidManifest.xml'), 'utf8');
+  for (const s of ['vn.bonedoc.app.MainActivity', 'android.permission.CAMERA', 'networkSecurityConfig', 'android:autoVerify="true"']) assert.ok(man.includes(s), s);
+  assert.ok(!/android:allowBackup="true"/.test(man) && !man.includes('androidbrowserhelper'));
+  const gradle = fs.readFileSync(path.join(base, 'app/build.gradle'), 'utf8');
+  assert.ok(!/\bimplementation\b/.test(gradle), 'không thư viện ngoài');
+  const java = fs.readFileSync(path.join(base, 'app/src/main/java/vn/bonedoc/app/MainActivity.java'), 'utf8');
+  for (const s of ['shouldInterceptRequest', '/api/platform/public/build', 'BonedocApp/', 'web/bundle.json', 'onShowFileChooser', 'onPermissionRequest', '@JavascriptInterface']) assert.ok(java.includes(s), s);
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  for (const f of walk(base)) {
+    assert.ok(!/\.(jks|keystore|pfx|pem|key)$/i.test(f), 'khóa trong dự án: ' + f);
+    if (/\.(gradle|properties|xml|java)$/.test(f)) assert.ok(!/storePassword\s+['"]/.test(fs.readFileSync(f, 'utf8')), 'mật khẩu cứng: ' + f);
+  }
+});
+
+test('mẫu dự án TWA (--twa): có TWA, DelegationService, quyền thông báo; không có khóa / mật khẩu', () => {
+  const man = fs.readFileSync(path.join(ROOT, 'packaging/android-twa/app/src/main/AndroidManifest.xml'), 'utf8');
   for (const s of ['com.google.androidbrowserhelper.trusted.LauncherActivity', 'android.support.customtabs.trusted.DEFAULT_URL', 'asset_statements',
     'TRUSTED_WEB_ACTIVITY_SERVICE', 'vn.bonedoc.twa.DelegationService', 'POST_NOTIFICATIONS', 'SPLASH_IMAGE_DRAWABLE', 'STATUS_BAR_COLOR', 'FILE_PROVIDER_AUTHORITY', 'android:autoVerify="true"']) assert.ok(man.includes(s), s);
   assert.ok(!/android:allowBackup="true"/.test(man));
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  const files = walk(path.join(ROOT, 'packaging/android'));
+  const files = walk(path.join(ROOT, 'packaging/android-twa'));
   assert.ok(files.length >= 8);
   for (const f of files) {
     assert.ok(!/\.(jks|keystore|pfx|pem|key)$/i.test(f), 'khóa trong dự án: ' + f);
@@ -159,7 +187,10 @@ for (const dev of [false, true]) {
       assert.ok(Number.isInteger(vc) && vc >= 1 && vc <= ver.code, `versionCode ${vc} (commit hiện tại ${ver.code})`);
       assert.ok(b.includes(`versionName='${ver.semver}'`));
       assert.match(b, /minSdkVersion:'24'/);
-      assert.ok(b.includes("uses-permission: name='android.permission.POST_NOTIFICATIONS'"));
+      assert.ok(b.includes("uses-permission: name='android.permission.CAMERA'"));
+      // giao diện đóng sẵn trong APK (assets/web): trang của app + bundle.json có mã bản
+      const list = spawnSync(process.platform === 'win32' ? 'tar.exe' : 'unzip', process.platform === 'win32' ? ['-tf', file] : ['-Z1', file], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }).stdout;
+      for (const n of ['assets/web/bundle.json', 'assets/web/staff.html', 'assets/web/patient.html', 'assets/web/index.html']) assert.ok(list.split(/\r?\n/).includes(n), n);
       assert.match(b, new RegExp(`application-label:'${(dev ? a.devName : a.name).replace(/[()]/g, '\\$&')}'`));
       assert.ok(!/debuggable/.test(b), 'APK phát hành không được debuggable');
     }

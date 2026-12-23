@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- App Android Bonedoc có sẵn giao diện (assets/web/), chỉ gọi máy chủ để lấy dữ liệu. Xem MainActivity.java. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Thông báo đẩy (Android 13+ hỏi người dùng), vị trí khi trang web xin, mạng. Không xin quyền nào khác. -->
+    <!-- Mạng; camera khi trang quét mã / chụp ảnh giao hàng; vị trí khi trang xin (giao hàng). Không xin quyền nào khác. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- Vị trí là tùy chọn: máy không có GPS vẫn cài được. -->
+    <!-- Camera, vị trí là tùy chọn: máy không có vẫn cài được. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <application
@@ -16,47 +18,23 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Bonedoc">
 
-        <!-- Digital Asset Links: phía ứng dụng. Phía máy chủ: /.well-known/assetlinks.json -->
-        <meta-data
-            android:name="asset_statements"
-            android:resource="@string/asset_statements" />
-
         <activity
-            android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
-            android:alwaysRetainTaskState="true"
+            android:name="vn.bonedoc.app.MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/app_name">
-
-            <meta-data
-                android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                android:value="@string/default_url" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
-                android:resource="@color/colorPrimary" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
-                android:resource="@color/navigationColor" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SPLASH_IMAGE_DRAWABLE"
-                android:resource="@drawable/splash" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SPLASH_SCREEN_BACKGROUND_COLOR"
-                android:resource="@color/backgroundColor" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SPLASH_SCREEN_FADE_OUT_DURATION"
-                android:value="300" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.FILE_PROVIDER_AUTHORITY"
-                android:value="${applicationId}.fileprovider" />
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Mở liên kết tới máy chủ của phòng khám bằng app này. autoVerify: chỉ khi địa chỉ https đã có assetlinks.json. -->
+            <!-- Mở liên kết tới máy chủ của phòng khám bằng app này. autoVerify: chỉ khi địa chỉ https có /.well-known/assetlinks.json. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -67,35 +45,5 @@
                     android:pathPrefix="${pathPrefix}" />
             </intent-filter>
         </activity>
-
-        <!-- Thư viện androidbrowserhelper gọi lớp này lúc mở app (lối tắt "Cài đặt trang"); thiếu thì app tắt ngay khi mở. -->
-        <activity
-            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
-            android:exported="true">
-            <meta-data
-                android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL"
-                android:value="@string/default_url" />
-        </activity>
-
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/filepaths" />
-        </provider>
-
-        <!-- Thông báo đẩy + vị trí: Chrome gọi dịch vụ này để hiện thông báo nhân danh app. -->
-        <service
-            android:name="vn.bonedoc.twa.DelegationService"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>
