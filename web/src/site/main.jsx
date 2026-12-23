@@ -11,11 +11,11 @@ import { createRoot } from 'react-dom/client';
 import './site.css';
 import { matchSite } from './common/route.js';
 import { NotFound, PageLoading } from './common/Layout.jsx';
-import { STAFF_PATH } from './common/route.js';
+import { OWN_CLINIC, STAFF_PATH } from './common/route.js';
 
 // Gốc / trước đây là phần mềm nhân viên: liên kết cũ dạng /#patients, /#adm_reports?run=1 chuyển sang /quan-ly#... (hash không tới máy chủ).
 // Chỉ khi hash giống khóa trang của phần mềm (chữ thường, số, gạch dưới) và trang giới thiệu không có phần tử cùng id.
-const oldHash = location.pathname === '/' && /^#[a-z][a-z0-9_]*(?:[?/].*)?$/.test(location.hash) ? location.hash.slice(1).split(/[?/]/)[0] : null;
+const oldHash = !OWN_CLINIC && location.pathname === '/' && /^#[a-z][a-z0-9_]*(?:[?/].*)?$/.test(location.hash) ? location.hash.slice(1).split(/[?/]/)[0] : null;
 if (oldHash && !document.getElementById(oldHash)) location.replace(STAFF_PATH + location.search + location.hash);
 
 const SECTIONS = {

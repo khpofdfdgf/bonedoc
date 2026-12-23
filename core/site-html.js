@@ -125,7 +125,7 @@ const SOFTWARE_PAGES = {
 };
 const IMG_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
-function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
+function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null, domains = null }) {
   const providers = {};
   const register = (section, p) => { providers[section] = { ...(providers[section] || {}), ...p }; };
 
@@ -220,25 +220,35 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
   };
   const sendText = (res, req, code, type, body, cache = 'no-cache') => send(res, req, code, { 'Content-Type': type, 'Cache-Control': cache }, body);
 
-  function page(req, res, m) {
+  // Trang ở tên miền riêng: ctx = { origin: 'https://<tên miền>', strip: '/pk/<MÃ>' } -> liên kết, canonical, JSON-LD bỏ /pk/<MÃ>.
+  const cleaner = (strip) => {
+    if (!strip) return (s) => s;
+    const re = new RegExp(strip.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[/"\'?#<]|$)', 'g');
+    return (s) => (typeof s === 'string' ? s.replace(re, (x, off, str) => (str[off + strip.length] === '/' ? '' : '/')) : s);
+  };
+
+  function page(req, res, m, ctx = {}) {
     const html = template();
     if (!html) return sendText(res, req, 503, 'text/html; charset=utf-8', '<!doctype html><meta charset="utf-8"><title>Chưa dựng giao diện</title><p>Chưa dựng giao diện (web/dist/site.html). Chạy: cd web; npm.cmd run build</p>', 'no-store');
-    const origin = originOf(req), prov = providers[m.section];
+    const origin = ctx.origin || originOf(req), prov = providers[m.section], clean = cleaner(ctx.strip);
     let meta = null;
     try { meta = prov?.meta ? prov.meta({ ...m, origin }) : null; } catch (e) { log('[trang web]', m.section, e.message); meta = { title: 'Bonedoc', noindex: true, status: 500 }; }
     if (meta && typeof meta.redirect === 'string') {
       const to = matchSite(meta.redirect.split('?')[0]);
-      if (to && pathOf(to) !== pathOf(m)) return send(res, req, 301, { Location: pathOf(to), 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved');
+      if (to && pathOf(to) !== pathOf(m)) return send(res, req, 301, { Location: clean(pathOf(to)), 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved');
       log('[trang web] chuyển hướng không hợp lệ', m.section, meta.redirect);
       meta = null;
     }
     const status = meta ? (Number.isInteger(meta.status) ? meta.status : 200) : 404;
     if (!meta) meta = { title: 'Không tìm thấy trang - Bonedoc', noindex: true };
-    const head = headTags(meta, { url: origin && status === 200 ? origin + pathOf(m) : null, origin });
+    if (ctx.strip && meta.jsonld) { try { meta = { ...meta, jsonld: JSON.parse(clean(JSON.stringify(meta.jsonld))) }; } catch { meta = { ...meta, jsonld: null }; } }
+    let head = headTags(meta, { url: origin && status === 200 ? origin + clean(pathOf(m)) : null, origin });
+    // Giao diện biết đang ở tên miền riêng của phòng khám nào (web/src/site/common/route.js OWN_CLINIC)
+    if (ctx.strip && m.code) head += `\n  <meta name="bonedoc-clinic" content="${esc(m.code)}">`;
     // Nội dung quá dài thì bỏ hẳn (React vẫn vẽ trang), không cắt giữa thẻ HTML (rà soát Đợt 9, A-9).
     const tooLong = typeof meta.body === 'string' && meta.body.length > MAX_BODY;
     if (tooLong) log('[trang web] nội dung dựng sẵn quá dài, bỏ', m.section, pathOf(m), meta.body.length);
-    const body = status === 200 && typeof meta.body === 'string' && !tooLong ? meta.body : '';
+    const body = status === 200 && typeof meta.body === 'string' && !tooLong ? clean(meta.body) : '';
     const extra = { 'Content-Type': 'text/html; charset=utf-8' };
     if (meta.noindex) extra['X-Robots-Tag'] = 'noindex';
     if (m.section === 'survey') Object.assign(extra, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });   // mã phiếu nằm trên địa chỉ
@@ -287,6 +297,48 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
     return sendText(res, req, 200, 'application/xml; charset=utf-8', xml, 'public, max-age=600');
   }
 
+  // ---------- Tên miền riêng của phòng khám (cd = { domain, code, www } từ platform/modules/domains.js) ----------
+  // Trang của phòng khám ở gốc: /, /dich-vu, /bac-si/<mục>, /tin, /lien-he. robots.txt, sitemap.xml riêng. /dat-lich -> trang đặt lịch.
+  // /platform không mở ở đây. Còn lại (/api, /quan-ly, /m/, /assets, /khao-sat...) để máy chủ xử lý như ở tên miền chính.
+  const CLINIC_PAGES = new Set(['dich-vu', 'bac-si', 'tin', 'lien-he']);
+  function handleCustom(req, res, url, cd) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    const base = `https://${cd.domain}`, code = cd.code;
+    const moved = (to, status = 301) => { send(res, req, status, { Location: to, 'Cache-Control': status === 301 ? 'public, max-age=3600' : 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved'); return true; };
+    if (cd.www) return moved(base + url.pathname + url.search);
+    const p = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
+    if (p === '/platform' || p === '/platform.html' || p.startsWith('/platform/')) { sendText(res, req, 404, 'text/plain; charset=utf-8', '404'); return true; }
+    if (p === '/robots.txt') {
+      const lines = ['User-agent: *', 'Allow: /', 'Allow: /api/public/site/media/', 'Disallow: /api/', 'Disallow: /quan-ly', 'Disallow: /m/', 'Disallow: /app', 'Disallow: /modules/', 'Disallow: /khao-sat/', '', `Sitemap: ${base}/sitemap.xml`];
+      sendText(res, req, 200, 'text/plain; charset=utf-8', lines.join('\n') + '\n', 'public, max-age=3600');
+      return true;
+    }
+    if (p === '/sitemap.xml') {
+      let pages = null;
+      try { pages = tenants.call(code, (services) => services.site?.sitemap?.() ?? null); } catch (e) { log('[trang web] sitemap', code, e.message); }
+      const rows = [];
+      for (const pg of Array.isArray(pages) ? pages : []) {
+        const rel = typeof pg === 'string' ? pg : String(pg?.loc ?? '');
+        if (rel !== '' && !rel.split('/').every((x) => SLUG.test(x))) continue;
+        const lastmod = typeof pg === 'object' && ISO.test(String(pg.lastmod || '')) ? String(pg.lastmod) : null;
+        rows.push(`  <url><loc>${esc(base + (rel ? '/' + rel : '/'))}</loc>${lastmod ? `<lastmod>${esc(lastmod)}</lastmod>` : ''}</url>`);
+      }
+      sendText(res, req, 200, 'application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows.join('\n')}\n</urlset>\n`, 'public, max-age=600');
+      return true;
+    }
+    if (p === '/dat-lich') return moved(`/modules/reception_booking.html?clinic=${encodeURIComponent(code)}`, 302);
+    // Trang giới thiệu Bonedoc và app người bệnh ở tên miền chính (một tài khoản người bệnh cho mọi phòng khám)
+    const main = envOrigin();
+    if (main && (p === '/phan-mem' || p.startsWith('/phan-mem/') || p === '/app' || p.startsWith('/app/') || p === '/tai-app')) return moved(main + p + url.search, 302);
+    let m = /^\/pk\/([^/]+)((?:\/[^/]+){0,2})$/.exec(p);
+    if (m && m[1].toUpperCase() === code) return moved((m[2] || '/') + url.search);
+    m = /^\/(?:([a-z0-9-]{1,60})(?:\/([a-z0-9-]{1,60}))?)?$/.exec(p);
+    if (!m || (m[1] && !CLINIC_PAGES.has(m[1]))) return false;
+    if (!pageRate(req)) { send(res, req, 429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60', 'Cache-Control': 'no-store' }, 'Quá nhiều yêu cầu, vui lòng thử lại sau một phút.'); return true; }
+    page(req, res, { section: 'clinic', code, page: m[1] || '', sub: m[2] || '' }, { origin: base, strip: `/pk/${code}` });
+    return true;
+  }
+
   // true = đã trả lời yêu cầu này
   function handle(req, res, url) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
@@ -298,6 +350,12 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
     if (/^\/phan-mem\/?$/.test(url.pathname)) { send(res, req, 301, { Location: '/' + url.search, 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved'); return true; }
     const m = matchSite(url.pathname);
     if (!m) return false;
+    // Phòng khám có tên miền riêng đã xác minh: /pk/<MÃ>/... chuyển hẳn sang tên miền đó (thứ hạng tìm kiếm dồn về một địa chỉ)
+    if (m.section === 'clinic') {
+      let own = null;
+      try { own = domains?.()?.primaryOf?.(m.code) || null; } catch { own = null; }
+      if (own) { send(res, req, 301, { Location: `https://${own}${cleaner(`/pk/${m.code}`)(pathOf(m))}${url.search}`, 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved'); return true; }
+    }
     if (!pageRate(req)) { send(res, req, 429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60', 'Cache-Control': 'no-store' }, 'Quá nhiều yêu cầu, vui lòng thử lại sau một phút.'); return true; }
     page(req, res, m);
     return true;
@@ -317,7 +375,7 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
     return true;
   }
 
-  return { register, handle, matchSite, headTags };
+  return { register, handle, handleCustom, matchSite, headTags };
 }
 
 module.exports = { createSite, matchSite, pathOf, headTags, crumbsLd, ssrPage, esc, clip };

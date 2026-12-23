@@ -7,6 +7,7 @@ import { useAction, useApi } from '../../lib/hooks.js';
 import { Async, Button, Card, confirmBox, Field, FormGrid, Icon, Muted, Select, Stat, Stats, Table, Tag, toast } from '../../ui/index.js';
 import { go, usePlatform } from '../ctx.js';
 import { INVOICE_KIND, StatusTag } from '../common.jsx';
+import Domains from './Domains.jsx';
 import Support from './Support.jsx';
 import Termination from './Termination.jsx';
 
@@ -50,6 +51,7 @@ function Body({ code, base, t, plans, sub, invs, refresh }) {
       <EditForm t={t} plans={plans} sts={sts} base={base} refresh={refresh} />
       <SubscriptionCard t={t} plans={plans} sub={sub} invs={invs} code={code} refresh={refresh} />
       <OwnerCard owner={u?.owner} base={base} />
+      <Domains code={code} />
       <Support base={base} />
       <ServiceInvoice code={code} refresh={refresh} />
       <Dpa base={base} />

@@ -394,7 +394,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const call = (code, fn) => withTenantDb(code, (db, e) => fn(e.app.ctx.services, db, e));
   const tenants = { open, refresh, rowOf, infoOf, usageOf, withTenantDb, call, createTenant, createOwner, list: () => pdb.all('SELECT * FROM tenants ORDER BY id') };
   // Trang web công khai /pk/<MÃ>, /phan-mem, /tai-app, robots.txt, sitemap.xml (core/site-html.js). Mô-đun nền tảng thêm nội dung SEO qua pctx.site.register.
-  const site = createSite({ dirs: staticDirs, tenants, SEC, log, ipOf: clientIp });
+  const site = createSite({ dirs: staticDirs, tenants, SEC, log, ipOf: clientIp, domains: () => pservices.domains });
   const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD, site: { register: site.register }, webDir };
   if (fs.existsSync(platformModulesDir)) for (const f of fs.readdirSync(platformModulesDir).filter(f => f.endsWith('.js')).sort()) {
     const m = require(path.join(platformModulesDir, f));
@@ -516,6 +516,9 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (!url.pathname.startsWith('/api/')) {
       if (REDIRECT[url.pathname]) { res.writeHead(302, { Location: REDIRECT[url.pathname] + url.search, 'Cache-Control': 'no-store', ...SEC }); return res.end(); }
       if (url.pathname === '/.well-known/assetlinks.json' && (req.method === 'GET' || req.method === 'HEAD')) return serveAssetlinks(req, res);
+      // Tên miền riêng của phòng khám (platform/modules/domains.js): trang của phòng khám ở gốc; API, app, tệp chạy như thường.
+      const cd = pservices.domains?.lookup?.(req.headers.host);
+      if (cd && site.handleCustom(req, res, url, cd)) return;
       if (site.handle(req, res, url)) return;
       return serveStatic(STATIC_ALIAS[url.pathname] || url.pathname, res, staticDirs, req);
     }

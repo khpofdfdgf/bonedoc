@@ -12,10 +12,19 @@ const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
 
 const two = (re, p) => { const m = re.exec(p); if (!m) return undefined; if ((m[1] && !SLUG.test(m[1])) || (m[2] && !SLUG.test(m[2]))) return null; return { page: m[1] || '', sub: m[2] || '' }; };
 
+// Trang ở tên miền riêng của phòng khám: máy chủ chèn <meta name="bonedoc-clinic" content="MÃ"> (core/site-html.js handleCustom).
+// Khi đó trang của phòng khám nằm ở gốc (/, /dich-vu, /bac-si/<mục>...) thay vì /pk/<MÃ>/...
+const ownMeta = typeof document !== 'undefined' ? document.querySelector('meta[name="bonedoc-clinic"]') : null;
+export const OWN_CLINIC = ownMeta && CODE.test(ownMeta.content || '') ? ownMeta.content.toUpperCase() : null;
+const OWN_PAGES = new Set(['dich-vu', 'bac-si', 'tin', 'lien-he']);
+
 export function matchSite(pathname) {
   let p = String(pathname || '/');
   if (p.length > 1) p = p.replace(/\/+$/, '');
   let m;
+  if (OWN_CLINIC && (m = /^\/(?:([a-z0-9-]{1,60})(?:\/([a-z0-9-]{1,60}))?)?$/.exec(p)) && (!m[1] || OWN_PAGES.has(m[1]))) {
+    return { section: 'clinic', code: OWN_CLINIC, page: m[1] || '', sub: m[2] || '' };
+  }
   if ((m = /^\/pk\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(p))) {
     if (!CODE.test(m[1]) || (m[2] && !SLUG.test(m[2])) || (m[3] && !SLUG.test(m[3]))) return null;
     return { section: 'clinic', code: m[1].toUpperCase(), page: m[2] || '', sub: m[3] || '' };
@@ -33,7 +42,7 @@ export function matchSite(pathname) {
 }
 
 const tail = (page, sub) => (page ? '/' + page : '') + (page && sub ? '/' + sub : '');
-export const clinicPath = (code, page = '', sub = '') => `/pk/${code}${tail(page, sub)}`;
+export const clinicPath = (code, page = '', sub = '') => (OWN_CLINIC && String(code).toUpperCase() === OWN_CLINIC ? tail(page, sub) || '/' : `/pk/${code}${tail(page, sub)}`);
 export const softwarePath = (page = '', sub = '') => (page ? `/phan-mem${tail(page, sub)}` : '/');   // trang giới thiệu ở gốc
 // Phần mềm nhân viên trên máy tính (đăng nhập phòng khám). Cùng giá trị với STAFF_PATH ở core/app.js.
 export const STAFF_PATH = '/quan-ly';

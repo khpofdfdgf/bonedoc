@@ -1,5 +1,14 @@
 # Caddy 2: tự lấy và gia hạn chứng chỉ HTTPS. Thay bonedoc.example.vn bằng tên miền của bạn (tên miền trỏ về máy này, mở cổng 80 và 443).
 # Đặt TRUST_PROXY=1 trong tệp môi trường. Caddy chỉ thêm MỘT giá trị X-Forwarded-For (IP của người dùng).
+
+# Tên miền riêng của phòng khám (/platform > Phòng khám > chi tiết > "Tên miền riêng"): Caddy hỏi Bonedoc trước khi xin chứng chỉ,
+# Bonedoc chỉ trả 200 cho tên miền đã xác minh (và www. của nó). Không có khối này thì tên miền riêng không có HTTPS.
+{
+	on_demand_tls {
+		ask http://127.0.0.1:3000/api/platform/public/domain-check
+	}
+}
+
 bonedoc.example.vn {
 	encode zstd gzip
 
@@ -17,6 +26,37 @@ bonedoc.example.vn {
 	# B-8: không ghi giá trị query nhạy cảm (password, token, code) vào nhật ký truy cập
 	log {
 		output file /var/log/caddy/bonedoc.log
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete password
+					delete pass
+					delete token
+					delete code
+					delete otp
+				}
+			}
+		}
+	}
+}
+
+# Mọi tên miền khác trỏ về máy này: chỉ phục vụ khi Bonedoc xác nhận là tên miền riêng đã xác minh (on_demand_tls ở trên).
+# Bonedoc đọc tên miền (Host) để mở đúng trang của phòng khám.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	request_body {
+		max_size 30MB
+	}
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+	log {
+		output file /var/log/caddy/bonedoc-ten-mien-rieng.log
 		format filter {
 			wrap json
 			fields {
