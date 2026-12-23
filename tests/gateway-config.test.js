@@ -48,6 +48,12 @@ test('cấu hình email trên giao diện: cần mật khẩu, lưu mã hóa, kh
     assert.equal(b2.status, 400); assert.equal(b2.data.field, 'SMTP_SECURE');
     const b3 = await a.put('/api/platform/email/config', { password: process.env.PLATFORM_ADMIN_PASSWORD, values: { EMAIL_FROM_NAME: 'a\r\nBcc: x@y.z' } });
     assert.equal(b3.status, 400);
+    // Lỗi gõ đã gặp: dấu phẩy thay dấu chấm. Báo ngay ở ô, không lưu, cổng vẫn chạy thật với địa chỉ cũ.
+    const b4 = await a.put('/api/platform/email/config', { password: process.env.PLATFORM_ADMIN_PASSWORD, values: { EMAIL_FROM: 'anhk41173@gmail,com' } });
+    assert.equal(b4.status, 400); assert.equal(b4.data.field, 'EMAIL_FROM'); assert.match(b4.data.error, /dấu phẩy/);
+    const b5 = await a.put('/api/platform/email/config', { password: process.env.PLATFORM_ADMIN_PASSWORD, values: { EMAIL_FROM: 'khong-phai-email' } });
+    assert.equal(b5.status, 400); assert.equal(b5.data.field, 'EMAIL_FROM');
+    assert.equal((await a.get('/api/platform/email/status')).data.live, true, 'địa chỉ cũ vẫn giữ');
     // Để trống = xóa giá trị đã lưu, quay về biến môi trường (ở đây không có) -> mô phỏng
     const clr = await a.put('/api/platform/email/config', { password: process.env.PLATFORM_ADMIN_PASSWORD, values: { EMAIL_PROVIDER: '' } });
     assert.deepEqual(clr.data.changed, ['EMAIL_PROVIDER']);

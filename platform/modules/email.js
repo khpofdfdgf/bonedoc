@@ -16,10 +16,19 @@ const { rateLimiter, PROD } = require('../../core/app');
 const { ipBucket } = require('../../core/ipbucket');
 const G = require('./gateway/store');
 
+// Địa chỉ gửi phải là email đúng ngay lúc lưu (lỗi gõ đã gặp: anhk@gmail,com với dấu phẩy thay dấu chấm,
+// lưu được nhưng cổng lặng lẽ ở chế độ mô phỏng).
+const emailAddr = (key) => (v) => {
+  if (L.isEmail(v)) return v;
+  const e = new Error(v.includes(',') ? 'Địa chỉ email có dấu phẩy. Đổi thành dấu chấm, vd. ten@gmail.com' : 'Địa chỉ email chưa đúng, vd. ten@gmail.com');
+  e.status = 400; e.field = key;
+  throw e;
+};
+
 // Ô cấu hình trên trang /platform > Gửi email (đè biến môi trường cùng tên).
 const FIELDS = [
   G.field('EMAIL_PROVIDER', 'Cách gửi', G.pick(Object.keys(L.PROVIDERS)), { kind: 'select', options: Object.entries(L.PROVIDERS).map(([k, p]) => ({ value: k, label: p.label })) }),
-  G.field('EMAIL_FROM', 'Địa chỉ gửi', G.text(120), { hint: 'vd. khongtraloi@ten-mien.vn (tên miền có SPF, DKIM, DMARC)' }),
+  G.field('EMAIL_FROM', 'Địa chỉ gửi', emailAddr, { hint: 'vd. khongtraloi@ten-mien.vn (tên miền có SPF, DKIM, DMARC)' }),
   G.field('EMAIL_FROM_NAME', 'Tên người gửi', G.text(60), { hint: 'vd. Bonedoc' }),
   G.field('SMTP_HOST', 'SMTP: máy chủ', G.text(200), { show: 'smtp', hint: 'vd. smtp.gmail.com' }),
   G.field('SMTP_PORT', 'SMTP: cổng', G.int(1, 65535), { show: 'smtp', kind: 'number', hint: '465 (TLS) hoặc 587 (STARTTLS)' }),
