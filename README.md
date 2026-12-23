@@ -1,3 +1,5 @@
+cảm ơn anh zai đẫ hỗ trợ em trong việc code cái này
+collab with hieunghi
 # Phần mềm quản lý phòng khám
 
 Nhiều phòng khám trên một nền tảng. Mỗi phòng khám có CSDL SQLite riêng (`data/tenants/<MÃ>/clinic.db`) và khóa dữ liệu riêng.
