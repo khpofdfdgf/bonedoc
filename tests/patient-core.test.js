@@ -98,7 +98,8 @@ test('app bệnh nhân: OTP, hoàn tất đăng ký, phiên tách biệt, hồ s
 test('nền tảng: route bệnh nhân phải bắt đầu /api/patient/, dịch vụ đặt lịch của phòng khám, loại đối tác CĐHA', async () => {
   const s = await startPA();
   try {
-    // dịch vụ ctx.services.booking gọi từ nền tảng (không có người dùng nhân viên)
+    // dịch vụ ctx.services.booking gọi từ nền tảng (không có người dùng nhân viên). Kiểm thử đặt theo bác sĩ đã chọn: bật cho chọn bác sĩ.
+    s.inClinic('PKA', (sv, db) => db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('patientapp.booking_choose_doctor', '1')"));
     const ds = s.inClinic('PKA', (sv) => sv.booking.doctors());
     assert.ok(ds.length >= 2);
     let day = new Date(Date.now() + 86400e3); while (day.getDay() === 0) day = new Date(day.getTime() + 86400e3);   // tránh Chủ nhật (phòng khám nghỉ)

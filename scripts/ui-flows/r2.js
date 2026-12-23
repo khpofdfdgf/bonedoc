@@ -6,17 +6,14 @@ module.exports = async ({ B, base, step, shot }) => {
   const setDate = (sel, v) => B.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   const day = () => { const d = new Date(Date.now() + 2 * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   let code = '';
-  // nhiều chi nhánh: chọn chi nhánh của bác sĩ trước, đợi danh sách bác sĩ đổi theo
-  const pickDoctor = async () => {
-    if (await B.exists('#br')) await B.select('#br', R.branchId);
-    if (!(await B.waitFor(`!!Array.from(document.querySelectorAll('#doc option')).find((o) => o.value === '${R.doctorId}')`))) throw new Error('không thấy bác sĩ ' + R.doctorId);
-    await B.select('#doc', R.doctorId);
-  };
+  // Mặc định phòng khám không cho chọn bác sĩ (tự xếp bác sĩ còn trống): chỉ chọn chi nhánh (nếu nhiều), ngày, giờ.
+  const pickBranch = async () => { if (await B.exists('#br')) await B.select('#br', R.branchId); };
 
-  await step('đặt lịch: tải form, có phiên bản đồng ý, bác sĩ', async () => {
+  await step('đặt lịch: tải form, có phiên bản đồng ý, không có ô chọn bác sĩ (mặc định)', async () => {
     await B.reset();
     await B.goto(base + '/modules/reception_booking.html?clinic=PK001');
-    const v = await B.waitFor("(() => { const e = document.querySelector('#cver'); return e && e.textContent !== '...' && document.querySelectorAll('#doc option').length ? e.textContent : ''; })()");
+    const v = await B.waitFor("(() => { const e = document.querySelector('#cver'); return e && e.textContent !== '...' && document.querySelector('#date') ? e.textContent : ''; })()");
+    if (await B.exists('#doc')) throw new Error('mặc định không cho chọn bác sĩ nhưng vẫn có ô chọn bác sĩ');
     await shot('booking-form');
     return v ? 'consent_version ' + v : false;
   });
@@ -25,11 +22,11 @@ module.exports = async ({ B, base, step, shot }) => {
     await B.type('input[name=phone]', '0933111222');
     await B.type('input[name=dob]', '1992');
     await B.type('input[name=reason]', 'Khám tổng quát');
-    await pickDoctor();
+    await pickBranch();
     await setDate('#date', R.bookDate || day());
     if (!(await B.waitFor("document.querySelectorAll('#slot option').length"))) {
-      const dbg = await B.ev(`fetch('/api/public/booking/slots?doctor_id=' + document.querySelector('#doc').value + '&date=' + document.querySelector('#date').value + '&clinic=PK001').then(r => r.text()).then(t => t + ' | doc=' + document.querySelector('#doc').value + ' opts=' + document.querySelectorAll('#doc option').length + ' | ' + document.querySelector('#date').value + ' | ' + document.querySelector('#msg').textContent)`);
-      throw new Error('không có giờ trống: ' + dbg + ' seed=' + R.doctorId + '/' + R.bookDate);
+      const dbg = await B.ev(`fetch('/api/public/booking/slots?date=' + document.querySelector('#date').value + '&branch_id=' + ((document.querySelector('#br') || {}).value || '') + '&clinic=PK001').then(r => r.text()).then(t => t + ' | ' + document.querySelector('#date').value + ' | ' + document.querySelector('#msg').textContent)`);
+      throw new Error('không có giờ trống: ' + dbg + ' seed=' + R.branchId + '/' + R.bookDate);
     }
     await B.click('input[name=consent]');
     await B.click('button.pri[type=submit]');
@@ -58,11 +55,11 @@ module.exports = async ({ B, base, step, shot }) => {
   });
   await step('đặt lịch: thiếu đồng ý bị chặn, báo tại form', async () => {
     await B.goto(base + '/modules/reception_booking.html?clinic=PK001');
-    await B.waitFor("document.querySelectorAll('#doc option').length");
+    await B.waitFor("(() => { const e = document.querySelector('#cver'); return e && e.textContent !== '...'; })()");
     await B.type('input[name=full_name]', 'Không Đồng Ý');
     await B.type('input[name=phone]', '0933111999');
     await B.type('input[name=dob]', '1990');
-    await pickDoctor();
+    await pickBranch();
     await setDate('#date', R.bookDate || day());
     await B.waitFor("document.querySelectorAll('#slot option').length");
     await B.click('button.pri[type=submit]');

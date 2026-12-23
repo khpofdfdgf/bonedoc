@@ -79,10 +79,12 @@ function routes(pr, pctx) {
     const prof = q.query.profile_id ? pt.ownProfile(q, q.query.profile_id) : null;
     return { code: c.code, address: c.address ?? null, ...info, linked: prof ? !!pt.linkFor(prof.id, code) : null };
   });
+  // ?date=YYYY-MM-DD[&doctor_id=][&branch_id=]. Không chọn bác sĩ: giờ còn bác sĩ trống (phòng khám tự xếp bác sĩ khi đặt).
   pr.get('/api/patient/clinics/:code/slots', 'patient', (q) => {
-    const code = clinicCode(q.params.code), doctor = Number(q.query.doctor_id), date = String(q.query.date ?? '');
-    if (!doctor || !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Cần chọn bác sĩ và ngày hợp lệ');
-    return { slots: P().callTenant(code, (s) => s.pa_booking.slots(doctor, date)) };
+    const code = clinicCode(q.params.code), doctor = Number(q.query.doctor_id) || null, date = String(q.query.date ?? '');
+    const branch = q.query.branch_id ? Number(q.query.branch_id) || null : null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Cần chọn ngày hợp lệ');
+    return P().callTenant(code, (s) => s.pa_booking.slotsFor({ doctor_id: doctor, date, branch_id: branch }));
   });
 
   pr.post('/api/patient/clinics/:code/book', 'patient', (q) => {
@@ -90,11 +92,11 @@ function routes(pr, pctx) {
     const rk = 'book:' + q.patient.id, maxN = Number(LG('book_rate_limit', 10)) || 10;
     if (bookRl.count(rk) >= maxN) fail(429, 'Bạn đặt lịch quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.');
     bookRl.note(rk);
-    if (!Number(b.doctor_id) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.start_at ?? ''))) fail(400, 'Cần chọn bác sĩ và giờ khám', { field: 'start_at' });
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.start_at ?? ''))) fail(400, 'Cần chọn giờ khám', { field: 'start_at' });
     if (!q.patient.phone) fail(422, 'Thêm số điện thoại trong Tài khoản để đặt khám (phòng khám cần số này để liên hệ).', { need_phone: true });
     const link = pt.linkFor(prof.id, code);   // id hồ sơ phòng khám chỉ lấy từ liên kết đang hiệu lực
     const appt = pt.callTenant(code, (s) => s.pa_booking.book({ accountId: q.patient.id, profileId: prof.id, profile: { full_name: prof.full_name, dob: prof.dob }, phone: q.patient.phone,
-      patientId: link?.patient_id ?? null, doctor_id: Number(b.doctor_id), start_at: b.start_at, branch_id: b.branch_id ?? null, reason: String(b.reason ?? '').slice(0, 200), symptoms: String(b.symptoms ?? '').slice(0, 200),
+      patientId: link?.patient_id ?? null, doctor_id: Number(b.doctor_id) || null, start_at: b.start_at, branch_id: b.branch_id ?? null, reason: String(b.reason ?? '').slice(0, 200), symptoms: String(b.symptoms ?? '').slice(0, 200),
       followupId: b.followup_id ?? null, consent_version: b.consent_version, ip: q.ip }), { write: true });
     pdb.run('INSERT OR IGNORE INTO pa_bookings(account_id, profile_id, tenant_code, appointment_code, start_at) VALUES (?,?,?,?,?)', q.patient.id, prof.id, code, appt.code, appt.start_at);
     pt.audit(q, 'patient_booking_create', { profile_id: prof.id, code: appt.code }, q.patient.id, code);

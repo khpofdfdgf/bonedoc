@@ -12,9 +12,11 @@ const dayPlus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); retur
 const workday = (min = 2) => { let n = min; while (new Date(dayPlus(n) + 'T00:00').getDay() === 0) n++; return dayPlus(n); };
 
 // Dựng 2 phòng khám; bác sĩ làm việc cả ngày mọi ngày để kiểm thử không phụ thuộc giờ chạy.
-async function setup() {
+// chooseDoctor: các kiểm thử cũ đặt khám theo bác sĩ đã chọn nên bật "cho bệnh nhân chọn bác sĩ" (mặc định tắt, xem kiểm thử cuối tệp).
+async function setup({ chooseDoctor = true } = {}) {
   const s = await startPA();
   for (const code of ['PKA', 'PKB']) s.inClinic(code, (sv, db) => {
+    if (chooseDoctor) db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('patientapp.booking_choose_doctor', '1')");
     for (const u of ['bacsi', 'bacsi2']) {
       const id = db.get('SELECT id FROM users WHERE username = ?', u).id;
       for (let wd = 0; wd < 7; wd++) db.run("INSERT INTO doctor_schedules(doctor_id, weekday, start_time, end_time, slot_min) VALUES (?,?,'00:00','23:45',15)", id, wd);
@@ -37,6 +39,32 @@ async function mkPatient(tieptan, extra = {}) {
   assert.equal(r.status, 200, JSON.stringify(r.data));
   return r.data;
 }
+
+test('DK: mặc định không cho chọn bác sĩ: app không có danh sách bác sĩ, giờ trống của mọi bác sĩ, phòng khám xếp bác sĩ còn trống (bỏ qua bác sĩ gửi kèm)', async () => {
+  const { s, doc, book } = await setup({ chooseDoctor: false });
+  try {
+    const c = await s.patient(newPhone(), SELF);
+    const info = (await c.get('/api/patient/clinics/PKA')).data;
+    assert.equal(info.choose_doctor, false); assert.deepEqual(info.doctors, []);
+    const day = workday(2), d1 = await doc('bacsi'), d2 = await doc('bacsi2');
+    s.inClinic('PKA', (sv, db) => db.run('INSERT INTO doctor_busy(doctor_id, start_at, end_at, note) VALUES (?,?,?,?)', d1, `${day}T09:00`, `${day}T10:00`, 'Họp'));
+    const av = (await c.get(`/api/patient/clinics/PKA/slots?date=${day}`)).data;
+    assert.ok(av.slots.includes(`${day}T09:00`)); assert.equal(av.doctors, undefined);
+    const r = await book(c, 'PKA', { doctor_id: d1, start_at: `${day}T09:00` });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.doctor_id, d2, 'bác sĩ bận bị bỏ qua, xếp người còn trống');
+    const c2 = await s.patient(newPhone(), { ...SELF, full_name: 'Trần Văn Bình' });
+    const r2 = await book(c2, 'PKA', { start_at: `${day}T09:00` });
+    assert.equal(r2.status, 409); assert.match(r2.data.error, /không còn bác sĩ trống/);
+    // bật cho chọn bác sĩ: app có danh sách, giờ trống kèm số giờ trống từng bác sĩ
+    s.inClinic('PKA', (sv, db) => db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('patientapp.booking_choose_doctor', '1')"));
+    const info2 = (await c.get('/api/patient/clinics/PKA')).data;
+    assert.equal(info2.choose_doctor, true); assert.ok(info2.doctors.length >= 2);
+    const av2 = (await c.get(`/api/patient/clinics/PKA/slots?date=${day}`)).data;
+    assert.deepEqual(av2.doctors.map((x) => x.id).sort(), [d1, d2].sort());
+    const r3 = await book(c2, 'PKA', { doctor_id: d1, start_at: `${day}T09:30` });
+    assert.equal(r3.status, 409); assert.match(r3.data.error, /bận/);
+  } finally { await s.stop(); }
+});
 
 test('DK: danh bạ phòng khám, thông tin đặt khám, khung giờ', async () => {
   const { s, doc, slots } = await setup();
@@ -84,8 +112,8 @@ test('DK: đặt khám, SĐT là SĐT tài khoản, trùng giờ, đồng ý cũ
     // nội dung đồng ý cũ
     const old = await book(c2, 'PKA', { doctor_id: d1, start_at: sl[11], consent_version: 'cu-0.1' });
     assert.equal(old.status, 409); assert.equal(old.data.consent_version, consent.version);
-    // thiếu thông tin / hồ sơ không phải của mình
-    assert.equal((await book(c2, 'PKA', { start_at: sl[11] })).status, 400);
+    // thiếu giờ khám / hồ sơ không phải của mình (không chọn bác sĩ = "bác sĩ nào cũng được", phòng khám tự xếp)
+    assert.equal((await book(c2, 'PKA', { doctor_id: d1 })).status, 400);
     const me1 = await c.me();
     assert.equal((await book(c2, 'PKA', { doctor_id: d1, start_at: sl[12], profile_id: me1.self_profile_id })).status, 404);
     // phòng khám không có / mã lạ

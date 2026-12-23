@@ -57,11 +57,24 @@ test('ZL: chữ ký đúng/sai/hết hạn/phát lại/chưa cấu hình', async
   } finally { await s.stop(); }
 });
 
+test('ZL: bật "cho bệnh nhân chọn bác sĩ" thì bot hỏi bác sĩ trước khi chọn ngày; chọn bác sĩ cụ thể thì lịch đúng bác sĩ đó', async () => {
+  const s = await startPA(); const mgr = await s.staff('PKA', 'quanly');
+  try {
+    s.inClinic('PKA', (sv, db) => db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('patientapp.booking_choose_doctor', '1')"));
+    const u = 'u200';
+    const ask = (await say(s, mgr, u, '1')).text;
+    assert.match(ask, /Chọn bác sĩ/); assert.match(ask, /Bác sĩ bất kỳ/);
+    assert.match((await say(s, mgr, u, '2')).text, /Chọn ngày khám/);   // bác sĩ đầu danh sách
+    assert.match((await say(s, mgr, u, '1')).text, /Giờ trống/);
+    assert.match((await say(s, mgr, u, '1')).text, /với .+\.\nNhập họ và tên/);
+  } finally { await s.stop(); }
+});
+
 test('ZL: đặt lịch trọn vòng qua chat -> lịch hẹn nguồn zalo, chờ xác nhận; xác minh OTP, xem/hủy lịch, số thứ tự', async () => {
   const s = await startPA(); const mgr = await s.staff('PKA', 'quanly'), tt = await s.staff('PKA', 'tieptan');
   try {
     const u = 'u100';
-    assert.match((await say(s, mgr, u, '1')).text, /Chọn bác sĩ/);
+    // mặc định phòng khám không cho chọn bác sĩ: bỏ câu hỏi bác sĩ, phòng khám tự xếp bác sĩ còn trống
     assert.match((await say(s, mgr, u, '1')).text, /Chọn ngày khám/);
     assert.match((await say(s, mgr, u, '1')).text, /Giờ trống/);
     assert.match((await say(s, mgr, u, '1')).text, /họ và tên/);

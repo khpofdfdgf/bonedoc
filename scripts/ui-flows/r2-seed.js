@@ -24,18 +24,18 @@ module.exports = async ({ login, log }) => {
   out.trackToken = new URL(v.data.qr_url, 'http://x').searchParams.get('t') || '';
   out.display_no = v.data.display_no;
 
-  // Đặt lịch online cần bác sĩ còn giờ trống: bác sĩ đã có hồ sơ nhân sự mà chưa xếp ca bị module nhân sự chặn,
-  // nên thử từng bác sĩ (công khai) và lấy người đầu tiên có giờ trống trong 3 ngày tới.
+  // Đặt lịch online (mặc định không chọn bác sĩ, phòng khám xếp bác sĩ còn trống) cần chi nhánh còn giờ trống: bác sĩ đã có hồ sơ
+  // nhân sự mà chưa xếp ca bị module nhân sự chặn, nên thử từng chi nhánh và lấy chi nhánh + ngày đầu tiên còn giờ trống trong 3 ngày tới.
   const day = (n) => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-  const docs = (await mgr.get('/api/public/booking/doctors')).data || [];
-  for (const d of docs) {
-    for (let n = 1; n <= 3 && !out.doctorId; n++) {
-      const s = await mgr.get(`/api/public/booking/slots?doctor_id=${d.id}&date=${day(n)}`);
-      if (s.data?.slots?.length) { out.doctorId = d.id; out.branchId = d.branch_id; out.bookDate = day(n); }
+  const brs = (await mgr.get('/api/public/booking/branches')).data?.branches || [];
+  for (const b of brs) {
+    for (let n = 1; n <= 3 && !out.bookDate; n++) {
+      const s = await mgr.get(`/api/public/booking/slots?date=${day(n)}&branch_id=${b.id}`);
+      if (s.data?.slots?.length) { out.branchId = b.id; out.bookDate = day(n); }
     }
   }
-  if (!out.doctorId) log('  (r2-seed) CẢNH BÁO: không bác sĩ nào còn giờ trống để thử đặt lịch');
+  if (!out.bookDate) log('  (r2-seed) CẢNH BÁO: không chi nhánh nào còn giờ trống để thử đặt lịch');
   global.__r2 = out;
-  log(`  (r2-seed) kiosk, lượt ${out.display_no} phòng ${room}, bác sĩ #${out.doctorId}`);
+  log(`  (r2-seed) kiosk, lượt ${out.display_no} phòng ${room}, chi nhánh #${out.branchId} ngày ${out.bookDate}`);
   return { urls: [`/modules/queue_kiosk.html?k=${encodeURIComponent(out.kioskToken)}&clinic=PK001`, `/modules/queue_track.html?t=${encodeURIComponent(out.trackToken)}&clinic=PK001`] };
 };

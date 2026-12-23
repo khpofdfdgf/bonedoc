@@ -23,6 +23,7 @@ const GROUPS = [
     ['booking_enabled', 'bool', 'Cho đặt lịch qua app', ''],
     ['booking_auto_confirm', 'bool', 'Xác nhận lịch ngay', 'Lịch đặt từ app (số điện thoại đã xác minh) được xác nhận ngay, trừ người vắng nhiều lần.'],
     ['booking_days_ahead', 'int:1:365', 'Cho đặt trước tối đa (ngày)', ''],
+    ['booking_choose_doctor', 'bool', 'Cho bệnh nhân chọn bác sĩ', 'Tắt (mặc định): bệnh nhân chỉ chọn ngày giờ, phòng khám tự xếp bác sĩ còn trống. Bật: bệnh nhân chọn bác sĩ; bác sĩ bận thì chọn người khác. Áp dụng cho app, trang đặt lịch trên web và Zalo.'],
   ]],
   ['Liên kết hồ sơ và chia sẻ', [
     ['claim_days', 'int:1:365', 'Mã nhận hồ sơ có hiệu lực (ngày)', 'Mã QR "nhận hồ sơ trên app" in trên phiếu, đơn thuốc.'],

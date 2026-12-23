@@ -7,6 +7,7 @@ const DEFAULTS = {
   'patientapp.booking_enabled': '1',         // cho đặt lịch qua app
   'patientapp.booking_auto_confirm': '1',    // lịch đặt từ app (SĐT đã xác minh OTP) xác nhận ngay
   'patientapp.booking_days_ahead': '30',     // đặt trước tối đa N ngày
+  'patientapp.booking_choose_doctor': '0',   // cho người bệnh chọn bác sĩ (app, trang đặt lịch web, Zalo). Tắt: phòng khám tự xếp bác sĩ còn trống
   'patientapp.results_policy': 'after_approval',   // after_approval: kết quả đã duyệt tự hiện | manual: nhân viên phát hành từng kết quả
   'patientapp.results_delay_hours': '0',     // hiện kết quả sau N giờ kể từ khi duyệt (để bác sĩ báo trực tiếp trước)
   'patientapp.critical_hold': '1',           // kết quả nguy kịch: giữ lại đến khi bác sĩ xác nhận đã báo bệnh nhân

@@ -59,8 +59,10 @@ export default function Booking() {
   const [consent, setConsent] = useState({ text: '', version: '...' });
   const [branches, setBranches] = useState([]);
   const [branch, setBranch] = useState('');
+  const [choose, setChoose] = useState(false);   // phòng khám cho chọn bác sĩ (mặc định không: phòng khám tự xếp bác sĩ còn trống)
   const [doctors, setDoctors] = useState([]);
-  const [doctor, setDoctor] = useState('');
+  const [doctor, setDoctor] = useState('');      // '' = bác sĩ nào cũng được
+  const [freeOf, setFreeOf] = useState({});      // số giờ trống từng bác sĩ trong ngày đã chọn (0 = bận)
   const [date, setDate] = useState('');
   const [slots, setSlots] = useState([]);
   const [slot, setSlot] = useState('');
@@ -68,6 +70,7 @@ export default function Booking() {
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
   const multi = branches.length > 1;
+  const brq = multi && branch ? '&branch_id=' + branch : '';
 
   // nội dung đồng ý có phiên bản (T-8) + chi nhánh
   useEffect(() => {
@@ -80,6 +83,7 @@ export default function Booking() {
       const br = await api('/api/public/booking/branches');
       if (dead || !br.ok) return;
       if (br.data.clinic) setTitle('Đặt lịch khám: ' + br.data.clinic);
+      setChoose(!!br.data.choose_doctor);
       const list = br.data.branches || [];
       setBranches(list);
       if (list.length > 1) setBranch(String(list[0].id));
@@ -90,19 +94,29 @@ export default function Booking() {
   useEffect(() => {
     let dead = false;
     (async () => {
+      if (!choose) { setDoctors([]); setDoctor(''); return; }
       const r = await api('/api/public/booking/doctors' + (multi && branch ? '?branch_id=' + branch : ''));
       if (dead) return;
       const list = r.ok && Array.isArray(r.data) ? r.data : [];
-      setDoctors(list); setDoctor(list[0] ? String(list[0].id) : '');
+      setDoctors(list); setDoctor('');
     })();
     return () => { dead = true; };
-  }, [multi, branch]);
+  }, [choose, multi, branch]);
 
+  // Giờ trống: của bác sĩ đã chọn, hoặc giờ còn bác sĩ trống (phòng khám tự xếp). Cho chọn bác sĩ: biết bác sĩ nào bận ngày này.
   useEffect(() => {
     let dead = false;
     (async () => {
-      if (!date || !doctor) { setSlots([]); setSlot(''); return; }
-      const r = await api(`/api/public/booking/slots?doctor_id=${doctor}&date=${date}`);
+      if (!date) { setSlots([]); setSlot(''); setFreeOf({}); return; }
+      const all = await api(`/api/public/booking/slots?date=${date}${brq}`);
+      if (dead) return;
+      const free = all.ok && Array.isArray(all.data.doctors) ? Object.fromEntries(all.data.doctors.map((d) => [String(d.id), d.free])) : {};
+      setFreeOf(free);
+      if (choose && doctor && free[doctor] === 0) {
+        setMsg(`${doctors.find((d) => String(d.id) === doctor)?.full_name || 'Bác sĩ'} bận ngày này, vui lòng chọn bác sĩ khác hoặc ngày khác.`);
+        setDoctor(''); return;
+      }
+      const r = choose && doctor ? await api(`/api/public/booking/slots?doctor_id=${doctor}&date=${date}`) : all;
       if (dead) return;
       const list = r.ok ? r.data.slots || [] : [];
       setSlots(list); setSlot(list[0] || '');
@@ -110,12 +124,13 @@ export default function Booking() {
       else if (!r.ok) setMsg(r.data.error || ''); else setMsg('');
     })();
     return () => { dead = true; };
-  }, [doctor, date]);
+  }, [choose, doctor, date, brq]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
     const o = formData(e.currentTarget);
     if (!multi) delete o.branch_id;
+    if (!o.doctor_id) delete o.doctor_id;   // bác sĩ nào cũng được: phòng khám xếp người còn trống
     setBusy(true);
     const r = await api('/api/public/booking/book', 'POST', o);
     setBusy(false);
@@ -157,7 +172,12 @@ export default function Booking() {
           <label>Năm sinh<input name="dob" size={6} required inputMode="numeric" /></label>
         </div>
         <div className="form-grid">
-          <label>Bác sĩ<select name="doctor_id" id="doc" value={doctor} onChange={(e) => setDoctor(e.target.value)}>{doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
+          {choose && (
+            <label>Bác sĩ<select name="doctor_id" id="doc" value={doctor} onChange={(e) => { setDoctor(e.target.value); setMsg(''); }}>
+              <option value="">Bác sĩ nào cũng được</option>
+              {doctors.map((d) => { const off = date && freeOf[String(d.id)] === 0; return <option key={d.id} value={d.id} disabled={off}>{d.full_name}{off ? ' (bận ngày này)' : ''}</option>; })}
+            </select></label>
+          )}
           <label>Ngày<input type="date" name="date" id="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <label>Giờ<select name="start_at" id="slot" value={slot} onChange={(e) => setSlot(e.target.value)}>{slots.map((s) => <option key={s} value={s}>{s.slice(11)}</option>)}</select></label>
         </div>

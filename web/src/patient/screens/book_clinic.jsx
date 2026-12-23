@@ -36,38 +36,56 @@ export default function BookClinic({ params }) {
   );
 }
 
+// Phòng khám không cho chọn bác sĩ (mặc định): chỉ chọn ngày giờ, phòng khám tự xếp bác sĩ còn trống.
+// Cho chọn bác sĩ: chọn ngày rồi chọn bác sĩ; bác sĩ bận (hết giờ trống ngày đó) bị khóa, chọn người khác hoặc "Bác sĩ nào cũng được".
+const ANY = 'any';
 function Form({ info, code, params, profile, reload, onDone }) {
   const followup = params.followup || '';
+  const choose = !!info.choose_doctor;
   const branches = info.branches || [];
   const [branch, setBranch] = useState(() => (branches.length === 1 ? branches[0].id : ''));
   const doctors = useMemo(() => (info.doctors || []).filter((d) => !branch || d.branch_id === Number(branch)), [info.doctors, branch]);
-  const [doctor, setDoctor] = useState(() => (params.doctor_id && (info.doctors || []).some((d) => String(d.id) === String(params.doctor_id)) ? Number(params.doctor_id) : null));
+  const [doctor, setDoctor] = useState(() => (!choose ? ANY : params.doctor_id && (info.doctors || []).some((d) => String(d.id) === String(params.doctor_id)) ? Number(params.doctor_id) : null));
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
+  const [busyNote, setBusyNote] = useState('');
   const [reason, setReason] = useState('');
   const [symptoms, setSymptoms] = useState('');
   const [agree, setAgree] = useState(false);
   const [showConsent, setShowConsent] = useState(false);
   const nDays = Math.min(info.days_ahead || 30, 14);
   const days = useMemo(() => Array.from({ length: nDays }, (_, i) => isoDay(i)), [nDays]);
-  const slots = usePapi(doctor && date ? `/clinics/${encodeURIComponent(code)}/slots?doctor_id=${doctor}&date=${date}` : null);
+  const base = `/clinics/${encodeURIComponent(code)}/slots?date=${date}${branch ? '&branch_id=' + branch : ''}`;
+  const avail = usePapi(date ? base : null);   // giờ còn bác sĩ trống; khi cho chọn kèm doctors: [{ id, free }]
+  const picked = typeof doctor === 'number';
+  const mine = usePapi(choose && date && picked ? `/clinics/${encodeURIComponent(code)}/slots?doctor_id=${doctor}&date=${date}` : null);
+  const slots = picked ? mine : avail;
+  const freeOf = useMemo(() => Object.fromEntries((avail.data?.doctors || []).map((x) => [x.id, x.free])), [avail.data]);
+  const nameOf = (id) => (info.doctors || []).find((d) => d.id === id)?.full_name || 'Bác sĩ';
 
-  useEffect(() => { if (doctor && !doctors.some((d) => d.id === doctor)) { setDoctor(null); setDate(''); setSlot(''); } }, [doctors, doctor]);
-  useEffect(() => { setSlot(''); }, [doctor, date]);
+  useEffect(() => { if (picked && !doctors.some((d) => d.id === doctor)) { setDoctor(choose ? null : ANY); setSlot(''); } }, [doctors, doctor, picked, choose]);
+  useEffect(() => { setSlot(''); }, [doctor, date, branch]);
+  useEffect(() => { setBusyNote(''); }, [date, branch]);
+  // Bác sĩ đã chọn bận cả ngày đó: bỏ chọn và báo để chọn người khác
+  useEffect(() => {
+    if (choose && picked && avail.data?.doctors && freeOf[doctor] === 0) { setBusyNote(`${nameOf(doctor)} bận ngày ${dm(date)}. Hãy chọn bác sĩ khác hoặc ngày khác.`); setDoctor(null); }
+  }, [choose, picked, doctor, freeOf, avail.data, date]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const [submit, busy] = useAct(async () => {
     try {
       return await papi(`/clinics/${encodeURIComponent(code)}/book`, 'POST', {
-        profile_id: profile.id, doctor_id: doctor, start_at: slot, branch_id: branch || undefined, reason: reason.trim(), symptoms: symptoms.trim(),
+        profile_id: profile.id, doctor_id: picked ? doctor : undefined, start_at: slot, branch_id: branch || undefined, reason: reason.trim(), symptoms: symptoms.trim(),
         followup_id: followup || undefined, consent_version: info.consent.version,
       });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) { setAgree(false); setSlot(''); reload(); slots.reload(); }   // đồng ý đổi, hoặc giờ vừa có người đặt: tải lại để chọn lại
+      if (e instanceof ApiError && e.status === 409) { setAgree(false); setSlot(''); reload(); avail.reload(); if (picked) mine.reload(); }   // đồng ý đổi, bác sĩ vừa bận, hoặc giờ vừa có người đặt: tải lại để chọn lại
       throw e;
     }
   }, { after: (r) => { if (r) onDone(r); } });
 
-  const ready = doctor && date && slot && agree && !busy;
+  const ready = date && slot && agree && !busy && doctor != null;
+  let n = 0;
+  const no = () => String(++n);
   return (
     <div className="pa-stack">
       <Card tone="brand">
@@ -79,26 +97,13 @@ function Form({ info, code, params, profile, reload, onDone }) {
       </Card>
 
       {branches.length > 1 && (
-        <Step n="1" title="Chọn chi nhánh">
+        <Step n={no()} title="Chọn chi nhánh">
           <Select aria-label="Chi nhánh" placeholder="Tất cả chi nhánh" value={branch} onChange={(e) => setBranch(e.target.value)}
             options={branches.map((b) => ({ value: b.id, label: b.name + (b.address ? ' · ' + b.address : '') }))} />
         </Step>
       )}
 
-      <Step n={branches.length > 1 ? '2' : '1'} title="Chọn bác sĩ">
-        {!doctors.length ? <Empty icon="stethoscope" title="Chưa có bác sĩ nhận đặt lịch" /> : (
-          <div className="dk-doctors" role="listbox" aria-label="Bác sĩ">
-            {doctors.map((d) => (
-              <button type="button" role="option" aria-selected={doctor === d.id} key={d.id} className={'dk-doc' + (doctor === d.id ? ' on' : '')} onClick={() => { setDoctor(d.id); setDate(''); }}>
-                <span className="pa-item-ic"><Icon name="stethoscope" size={20} /></span>
-                <span><b>{d.full_name}</b>{branches.length > 1 ? <small>{branches.find((b) => b.id === d.branch_id)?.name}</small> : null}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </Step>
-
-      <Step n={branches.length > 1 ? '3' : '2'} title="Chọn ngày" off={!doctor}>
+      <Step n={no()} title="Chọn ngày">
         <div className="dk-days" role="listbox" aria-label="Ngày khám">
           {days.map((d) => (
             <button type="button" role="option" aria-selected={date === d} key={d} className={'pa-chip' + (date === d ? ' on' : '')} onClick={() => setDate(d)}>
@@ -109,10 +114,37 @@ function Form({ info, code, params, profile, reload, onDone }) {
         {info.days_ahead > nDays ? <Field label="Hoặc chọn ngày khác"><input className="pa-input" type="date" min={isoDay(0)} max={isoDay(info.days_ahead)} value={date} onChange={(e) => setDate(e.target.value)} /></Field> : null}
       </Step>
 
-      <Step n={branches.length > 1 ? '4' : '3'} title="Chọn giờ" off={!doctor || !date}>
+      {choose && (
+        <Step n={no()} title="Chọn bác sĩ" off={!date}>
+          {busyNote ? <p className="pa-err" role="alert" data-busy-note="1">{busyNote}</p> : null}
+          {!doctors.length ? <Empty icon="stethoscope" title="Chưa có bác sĩ nhận đặt lịch" /> : (
+            <div className="dk-doctors" role="listbox" aria-label="Bác sĩ">
+              <button type="button" role="option" aria-selected={doctor === ANY} className={'dk-doc' + (doctor === ANY ? ' on' : '')} data-doctor="any" onClick={() => { setDoctor(ANY); setBusyNote(''); }}>
+                <span className="pa-item-ic"><Icon name="users" size={20} /></span>
+                <span><b>Bác sĩ nào cũng được</b><small>Phòng khám xếp bác sĩ còn trống</small></span>
+              </button>
+              {doctors.map((d) => {
+                const free = freeOf[d.id], off = avail.data?.doctors ? !free : false;
+                return (
+                  <button type="button" role="option" aria-selected={doctor === d.id} aria-disabled={off || undefined} disabled={off} key={d.id} data-doctor={d.id}
+                    className={'dk-doc' + (doctor === d.id ? ' on' : '') + (off ? ' busy' : '')} onClick={() => { setDoctor(d.id); setBusyNote(''); }}>
+                    <span className="pa-item-ic"><Icon name="stethoscope" size={20} /></span>
+                    <span>
+                      <b>{d.full_name}</b>
+                      <small>{off ? 'Bận ngày này' : free ? `Còn ${free} khung giờ trống` : ''}{branches.length > 1 ? ((off || free ? ' · ' : '') + (branches.find((b) => b.id === d.branch_id)?.name || '')) : ''}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Step>
+      )}
+
+      <Step n={no()} title="Chọn giờ" off={!date || doctor == null}>
         {slots.loading && slots.data === undefined ? <Spinner label="Đang tìm giờ trống..." />
           : slots.error ? <p className="pa-err" role="alert">{slots.error.message}</p>
-            : !slots.data?.slots.length ? <Empty icon="clock" title="Hết giờ trống trong ngày này" text="Chọn ngày khác hoặc bác sĩ khác." />
+            : !slots.data?.slots.length ? <Empty icon="clock" title="Hết giờ trống trong ngày này" text={choose ? 'Chọn ngày khác hoặc bác sĩ khác.' : 'Chọn ngày khác.'} />
               : (
                 <div className="dk-slots" role="listbox" aria-label="Giờ trống">
                   {slots.data.slots.map((s) => (
@@ -120,9 +152,10 @@ function Form({ info, code, params, profile, reload, onDone }) {
                   ))}
                 </div>
               )}
+        {!choose && slots.data?.slots.length ? <p className="pa-fine">Phòng khám sẽ xếp bác sĩ còn trống vào giờ bạn chọn.</p> : null}
       </Step>
 
-      <Step n={branches.length > 1 ? '5' : '4'} title="Lý do khám (không bắt buộc)" off={!slot}>
+      <Step n={no()} title="Lý do khám (không bắt buộc)" off={!slot}>
         <Field label="Lý do khám" hint="Chỉ phòng khám xem được. Không gửi qua tin nhắn."><Textarea maxLength={150} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ví dụ: đau khớp gối, khám sức khỏe..." /></Field>
         <Field label="Triệu chứng"><Textarea maxLength={150} rows={2} value={symptoms} onChange={(e) => setSymptoms(e.target.value)} placeholder="Ví dụ: đau về đêm, tê chân..." /></Field>
         <Check checked={agree} onChange={setAgree}>Tôi đã đọc và đồng ý cho phòng khám xử lý dữ liệu để đặt lịch khám. <button type="button" className="pa-btn k-ghost" onClick={() => setShowConsent(true)} style={{ minHeight: 0, padding: 0, textDecoration: 'underline' }}>Đọc nội dung</button></Check>

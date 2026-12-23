@@ -6,7 +6,8 @@
 // Tích hợp ngoài (cổng BHYT, SMS/Zalo) chỉ là adapter `mock`: cần đăng ký với nhà cung cấp/cơ quan trước khi dùng thật.
 const crypto = require('node:crypto');
 const { svg: qrSvg } = require('../core/qr');
-const { patientIds } = require('./pa/common');
+const PA = require('./pa/common');
+const { patientIds } = PA;
 const rooms = require('./reception/rooms');
 const extras = require('./reception/extras');
 const ROOM_KINDS = rooms.ROOM_KINDS;
@@ -171,6 +172,11 @@ function migrate(db) {
   CREATE TABLE IF NOT EXISTS doctor_leaves(
     id INTEGER PRIMARY KEY, doctor_id INTEGER, date TEXT NOT NULL, reason TEXT,   -- doctor_id NULL = nghỉ lễ cả phòng khám
     created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  -- Giờ bận bác sĩ tự xếp (họp, phẫu thuật, việc riêng...): không nhận lịch hẹn trong khoảng này. Giờ địa phương YYYY-MM-DDTHH:mm.
+  CREATE TABLE IF NOT EXISTS doctor_busy(
+    id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES users(id), start_at TEXT NOT NULL, end_at TEXT NOT NULL, note TEXT,
+    created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE INDEX IF NOT EXISTS ix_doctor_busy ON doctor_busy(doctor_id, start_at);
 
   CREATE TABLE IF NOT EXISTS appointments(
     id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, branch_id INTEGER DEFAULT 1,
@@ -791,6 +797,10 @@ function routes(r, ctx) {
 
   // ---------- khung giờ trống
   const isDoctor = (id) => { const u = db.get('SELECT roles, active FROM users WHERE id = ?', Number(id)); return !!u && u.active && u.roles.split(',').includes('doctor'); };
+  // Giờ bận bác sĩ tự xếp: khoảng [from, to) chồng lên giờ bận nào thì không nhận lịch hẹn.
+  const busyOf = (doctorId, from, to) => db.all('SELECT id, doctor_id, start_at, end_at, note FROM doctor_busy WHERE doctor_id = ? AND start_at < ? AND end_at > ? ORDER BY start_at', Number(doctorId), to, from);
+  const busyAt = (doctorId, start, end) => busyOf(doctorId, start, end)[0] ?? null;
+  const BUSY_MSG = 'Bác sĩ bận vào giờ này. Hãy chọn giờ khác hoặc bác sĩ khác.';
   function shiftsFor(q, doctorId, date) {
     if (db.get('SELECT 1 FROM doctor_leaves WHERE date = ? AND (doctor_id IS NULL OR doctor_id = ?)', date, doctorId)) return { shifts: [], leave: true };
     const has = db.get('SELECT 1 FROM doctor_schedules WHERE doctor_id = ? AND active = 1', doctorId);
@@ -803,7 +813,9 @@ function routes(r, ctx) {
   // Lịch làm việc do module nhân sự giữ (ctx.services.hrSchedule.canBook) cũng loại khung giờ không được đặt (nếu có).
   function freeSlots(q, doctorId, date, duration = 15, opt = {}) {
     const { shifts } = shiftsFor(q, doctorId, date);
-    const busy = db.all(`SELECT start_at, end_at FROM appointments WHERE doctor_id = ? AND start_at LIKE ? AND status IN (${ACTIVE_SQL})`, doctorId, date + '%');
+    // lịch hẹn đang hiệu lực + giờ bận bác sĩ tự xếp (có thể kéo dài qua nhiều ngày)
+    const busy = [...db.all(`SELECT start_at, end_at FROM appointments WHERE doctor_id = ? AND start_at LIKE ? AND status IN (${ACTIVE_SQL})`, doctorId, date + '%'),
+      ...busyOf(doctorId, date + 'T00:00', addDays(date, 1) + 'T00:00')];
     const nowS = nowLocal(), out = [], hs = ctx.services?.hrSchedule;
     for (const sh of shifts) {
       const step = sh.m || duration;
@@ -831,10 +843,82 @@ function routes(r, ctx) {
     for (let i = 0; i < days; i++) { const s = freeSlots(q, doctorId, addDays(fromDate, i), duration); if (s.length) return s[0]; }
     return null;
   }
+  // ---------- Đặt lịch của người bệnh (app, web, Zalo): có cho chọn bác sĩ không (cài đặt, mặc định tắt)
+  // Tắt: người bệnh chỉ chọn ngày giờ, phòng khám tự xếp bác sĩ còn trống (bác sĩ gửi kèm bị bỏ qua). Bật: chọn bác sĩ, bận thì chọn người khác.
+  const chooseDoctorOn = () => PA.setting(db, 'patientapp.booking_choose_doctor') === '1';
+  const bookableDoctors = (branchId) => db.all("SELECT id, full_name, roles, COALESCE(branch_id, 1) AS branch_id FROM users WHERE active = 1 AND kind <> 'partner' ORDER BY full_name, id")
+    .filter(u => u.roles.split(',').includes('doctor') && (branchId == null || branchId === '' || u.branch_id === Number(branchId))).map(({ roles, ...u }) => u);
+  // Giờ còn ít nhất một bác sĩ trống trong ngày; doctors: số giờ trống của từng bác sĩ (0 = bận/nghỉ/kín cả ngày).
+  function availability(q, date, branchId, duration = 15) {
+    const all = new Set(), doctors = [];
+    for (const d of bookableDoctors(branchId)) { const s = freeSlots(q, d.id, date, duration); for (const x of s) all.add(x); doctors.push({ id: d.id, free: s.length }); }
+    return { slots: [...all].sort(), doctors };
+  }
+  // Bác sĩ trống đúng giờ start; ưu tiên người ít lịch nhất trong ngày rồi theo id. Không ai trống: null.
+  function pickDoctor(q, branchId, start, duration = 15) {
+    if (!isLocal(start)) return null;
+    const day = start.slice(0, 10);
+    const load = (id) => db.get(`SELECT COUNT(*) n FROM appointments WHERE doctor_id = ? AND start_at LIKE ? AND status IN (${ACTIVE_SQL})`, id, day + '%').n;
+    const free = bookableDoctors(branchId).filter(d => freeSlots(q, d.id, day, duration).includes(start)).map(d => ({ d, n: load(d.id) }));
+    free.sort((a, b) => a.n - b.n || a.d.id - b.d.id);
+    return free[0]?.d ?? null;
+  }
+  const NO_DOCTOR_MSG = 'Giờ này không còn bác sĩ trống, vui lòng chọn giờ khác';
+
   r.get('/api/reception/slots', READ, (q) => {
     if (!isDate(q.query.date) || !q.query.doctor_id) fail(400, 'Cần doctor_id và date (YYYY-MM-DD)');
     if (!doctorInScope(q, q.query.doctor_id)) fail(403, 'Bác sĩ thuộc khu vực ngoài phạm vi của bạn');
     return { slots: freeSlots(q, Number(q.query.doctor_id), q.query.date, Number(q.query.duration) || 15, { room: q.query.room || null, service_id: q.query.service_id ? Number(q.query.service_id) : null }) };
+  });
+
+  // ---------- BẢNG LỊCH + LỊCH BẬN: bác sĩ tự xếp giờ bận của mình; quản lý xếp giúp bác sĩ trong phạm vi.
+  // GET /api/reception/busy?from=YYYY-MM-DD&days=7 : mỗi bác sĩ trong phạm vi, mỗi ngày: ca làm việc, nghỉ, giờ bận, số lịch hẹn.
+  const canManageBusy = (q, doctorId) => (hasRole(q, ['manager']) ? doctorInScope(q, doctorId) : Number(doctorId) === q.user.id);
+  r.get('/api/reception/busy', READ_FULL, (q) => {
+    const from = isDate(q.query.from) ? q.query.from : today(), n = Math.max(1, Math.min(31, Number(q.query.days) || 7));
+    const days = Array.from({ length: n }, (_, i) => addDays(from, i)), lo = from + 'T00:00', hi = addDays(from, n) + 'T00:00';
+    const sc = scopeSql(q, 'u.branch_id');
+    const docs = db.all(`SELECT u.id, u.full_name, u.roles, COALESCE(u.branch_id, 1) AS branch_id FROM users u WHERE u.active = 1 AND u.kind <> 'partner' AND ${sc.sql} ORDER BY u.full_name, u.id`, ...sc.params)
+      .filter(u => u.roles.split(',').includes('doctor'));
+    const appts = new Map(db.all(`SELECT doctor_id || '|' || substr(start_at, 1, 10) k, COUNT(*) n FROM appointments WHERE start_at >= ? AND start_at < ? AND status IN (${ACTIVE_SQL}) GROUP BY k`, lo, hi).map(x => [x.k, x.n]));
+    const leaves = db.all('SELECT doctor_id, date FROM doctor_leaves WHERE date >= ? AND date < ?', from, addDays(from, n));
+    return {
+      from, days, me: q.user.id, manage_all: hasRole(q, ['manager']),
+      doctors: docs.map(d => {
+        const blocks = busyOf(d.id, lo, hi);
+        return { id: d.id, full_name: d.full_name, branch_id: d.branch_id, can_edit: canManageBusy(q, d.id),
+          days: days.map(day => ({ date: day,
+            leave: leaves.some(l => l.date === day && (l.doctor_id == null || l.doctor_id === d.id)),
+            shifts: shiftsFor(q, d.id, day).shifts.map(s => ({ s: s.s, e: s.e })),
+            busy: blocks.filter(b => b.start_at < addDays(day, 1) + 'T00:00' && b.end_at > day + 'T00:00').map(({ doctor_id, ...b }) => b),
+            appts: appts.get(d.id + '|' + day) || 0 })) };
+      }),
+    };
+  });
+  r.post('/api/reception/busy', ['doctor', 'manager'], (q) => {
+    const b = q.body, doctorId = Number(b.doctor_id || q.user.id);
+    if (!isDoctor(doctorId)) fail(400, 'Chọn bác sĩ', { field: 'doctor_id' });
+    if (!canManageBusy(q, doctorId)) fail(403, 'Bạn chỉ xếp được lịch bận của chính mình');
+    if (!isLocal(b.start_at)) fail(400, 'Giờ bắt đầu không hợp lệ', { field: 'start_at' });
+    if (!isLocal(b.end_at) || b.end_at <= b.start_at) fail(400, 'Giờ kết thúc phải sau giờ bắt đầu', { field: 'end_at' });
+    if (b.end_at <= nowLocal()) fail(400, 'Khoảng giờ này đã qua', { field: 'end_at' });
+    if (parseTs(b.end_at) - parseTs(b.start_at) > 31 * 864e5) fail(400, 'Mỗi lần xếp tối đa 31 ngày', { field: 'end_at' });
+    const note = String(b.note ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200) || null;
+    const clash = busyAt(doctorId, b.start_at, b.end_at);
+    if (clash) fail(409, `Trùng với giờ bận đã có: ${clash.start_at.replace('T', ' ')} đến ${clash.end_at.replace('T', ' ')}`);
+    const { id } = db.run('INSERT INTO doctor_busy(doctor_id, start_at, end_at, note, created_by) VALUES (?,?,?,?,?)', doctorId, b.start_at, b.end_at, note, q.user.id);
+    // Lịch hẹn đã có trong giờ bận: không tự hủy, báo để lễ tân dời lịch hoặc báo người bệnh.
+    const affected = db.all(`SELECT code, start_at, end_at, status FROM appointments WHERE doctor_id = ? AND status IN (${ACTIVE_SQL}) AND start_at < ? AND end_at > ? ORDER BY start_at`, doctorId, b.end_at, b.start_at);
+    q.audit('create', 'doctor_busy', id, { doctor_id: doctorId, start_at: b.start_at, end_at: b.end_at, affected: affected.length });
+    return { id, affected_appointments: affected };
+  });
+  r.del('/api/reception/busy/:id', ['doctor', 'manager'], (q) => {
+    const row = db.get('SELECT * FROM doctor_busy WHERE id = ?', Number(q.params.id));
+    if (!row) fail(404, 'Không thấy giờ bận');
+    if (!canManageBusy(q, row.doctor_id)) fail(403, 'Bạn chỉ xóa được lịch bận của chính mình');
+    db.run('DELETE FROM doctor_busy WHERE id = ?', row.id);
+    q.audit('delete', 'doctor_busy', row.id, { doctor_id: row.doctor_id, start_at: row.start_at, end_at: row.end_at });
+    return { ok: true };
   });
 
   // ---------- LỊCH HẸN
@@ -864,6 +948,7 @@ function routes(r, ctx) {
     let room = b.room || null;
     return db.tx(() => {
       if (db.get('SELECT 1 FROM doctor_leaves WHERE date = ? AND (doctor_id IS NULL OR doctor_id = ?)', start.slice(0, 10), doctorId)) fail(409, 'Bác sĩ nghỉ hoặc phòng khám nghỉ ngày này');
+      if (busyAt(doctorId, start, end)) fail(409, BUSY_MSG, { busy: true });
       if (!withinShift(q, doctorId, start, end)) fail(409, 'Khung giờ nằm ngoài ca làm việc của bác sĩ');
       hrCanBook(q, doctorId, start);
       // TD-16: phòng bảo trì/tắt bị loại; dịch vụ cần thiết bị riêng chỉ đặt vào phòng có thiết bị rảnh
@@ -927,6 +1012,7 @@ function routes(r, ctx) {
       if (!isDoctor(doctorId)) fail(400, 'doctor_id không hợp lệ');
       if (!doctorInScope(q, doctorId)) fail(403, 'Bác sĩ thuộc khu vực ngoài phạm vi của bạn');
       if (db.get('SELECT 1 FROM doctor_leaves WHERE date = ? AND (doctor_id IS NULL OR doctor_id = ?)', b.start_at.slice(0, 10), doctorId)) fail(409, 'Bác sĩ nghỉ ngày này');
+      if (busyAt(doctorId, b.start_at, end)) fail(409, BUSY_MSG, { busy: true });
       if (!withinShift(q, doctorId, b.start_at, end)) fail(409, 'Khung giờ nằm ngoài ca làm việc của bác sĩ');
       hrCanBook(q, doctorId, b.start_at);
       const sr = RM.serviceRoom(a.service_id, a.room, b.start_at, end, a.id); if (sr.error) fail(409, sr.error);
@@ -1482,14 +1568,21 @@ function routes(r, ctx) {
   // Chi nhánh cho người bệnh chọn khi đặt online (chỉ tên và địa chỉ). Trang đặt lịch nhận ?clinic=MÃ để chọn phòng khám.
   r.get('/api/public/booking/branches', r.PUBLIC, (q) => {
     publicGuard(q, 60);
-    return { clinic: clinicName(), branches: db.all('SELECT id, name, address FROM branches WHERE active = 1 ORDER BY id') };
+    return { clinic: clinicName(), choose_doctor: chooseDoctorOn(), branches: db.all('SELECT id, name, address FROM branches WHERE active = 1 ORDER BY id') };
   });
+  // Có doctor_id (và phòng khám cho chọn bác sĩ): giờ trống của bác sĩ đó. Không: giờ còn bác sĩ trống (+ doctors: số giờ trống từng bác sĩ khi cho chọn).
   r.get('/api/public/booking/slots', r.PUBLIC, (q) => {
     publicGuard(q, 60);
-    if (!isDate(q.query.date) || !isDoctor(q.query.doctor_id)) fail(400, 'Cần doctor_id và date hợp lệ');
+    if (!isDate(q.query.date)) fail(400, 'Cần ngày hợp lệ');
     const maxDays = q.legal.public_booking?.max_days_ahead ?? 60;
     if (q.query.date > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
-    return { slots: freeSlots(q, Number(q.query.doctor_id), q.query.date) };
+    const on = chooseDoctorOn();
+    if (on && q.query.doctor_id) {
+      if (!isDoctor(q.query.doctor_id)) fail(400, 'Bác sĩ không hợp lệ');
+      return { slots: freeSlots(q, Number(q.query.doctor_id), q.query.date) };
+    }
+    const av = availability(q, q.query.date, q.query.branch_id || null);
+    return on ? av : { slots: av.slots };
   });
   r.get('/api/public/booking/consent', r.PUBLIC, (q) => {   // T-8: nội dung đồng ý có phiên bản, hiển thị trên trang đặt lịch
     publicGuard(q, 60);
@@ -1513,19 +1606,28 @@ function routes(r, ctx) {
     const maxDays = q.legal.public_booking?.max_days_ahead ?? 60;
     if (isLocal(b.start_at) && b.start_at.slice(0, 10) > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
     let branch = 1;
-    if (b.branch_id != null && b.branch_id !== '') {
+    const hasBranch = b.branch_id != null && b.branch_id !== '';
+    if (hasBranch) {
       branch = Number(b.branch_id);
       if (!db.get('SELECT 1 FROM branches WHERE id = ? AND active = 1', branch)) fail(400, 'branch_id: chi nhánh không tồn tại');
     }
-    const doc = db.get('SELECT COALESCE(branch_id, 1) AS branch_id FROM users WHERE id = ?', Number(b.doctor_id));
-    if (b.branch_id != null && b.branch_id !== '' && doc && doc.branch_id !== branch) fail(400, 'Bác sĩ không làm việc ở chi nhánh đã chọn');
-    if (!(b.branch_id != null && b.branch_id !== '') && doc) branch = doc.branch_id;
+    // Không cho chọn bác sĩ (mặc định) hoặc người bệnh để "bác sĩ nào cũng được": phòng khám xếp bác sĩ còn trống đúng giờ đó.
+    let doctorId = chooseDoctorOn() && b.doctor_id ? Number(b.doctor_id) : null;
+    if (!doctorId) {
+      if (!isLocal(b.start_at)) fail(400, 'start_at: định dạng YYYY-MM-DDTHH:mm');
+      const d = pickDoctor(q, hasBranch ? branch : null, b.start_at);
+      if (!d) fail(409, NO_DOCTOR_MSG);
+      doctorId = d.id;
+    }
+    const doc = db.get('SELECT COALESCE(branch_id, 1) AS branch_id FROM users WHERE id = ?', doctorId);
+    if (hasBranch && doc && doc.branch_id !== branch) fail(400, 'Bác sĩ không làm việc ở chi nhánh đã chọn');
+    if (!hasBranch && doc) branch = doc.branch_id;
     let res;
-    try { res = createAppointment(q, { doctor_id: b.doctor_id, start_at: b.start_at, reason: b.reason ? String(b.reason).slice(0, 300) : null, guest_name: name, guest_phone: phone, guest_dob: String(b.dob), duration_min: 15, consent_version: cv }, { source: 'online', user: null, branch_id: branch }); }
-    catch (e) { if (e.status === 409) fail(409, 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác'); throw e; }
+    try { res = createAppointment(q, { doctor_id: doctorId, start_at: b.start_at, reason: b.reason ? String(b.reason).slice(0, 300) : null, guest_name: name, guest_phone: phone, guest_dob: String(b.dob), duration_min: 15, consent_version: cv }, { source: 'online', user: null, branch_id: branch }); }
+    catch (e) { if (e.status === 409) fail(409, e.message === BUSY_MSG ? BUSY_MSG : 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác', e.message === BUSY_MSG ? { busy: true } : undefined); throw e; }
     db.run("INSERT INTO audit_log(action, entity, entity_id, ip, detail) VALUES ('online_booking','appointment',?,?,?)", String(res.id), clientIp(q), JSON.stringify({ code: res.code, branch_id: branch }));
     // TD-11: mã QR của lịch hẹn để check-in nhanh tại quầy hoặc kiosk
-    return { code: res.code, start_at: res.start_at, doctor: db.get('SELECT full_name FROM users WHERE id = ?', Number(b.doctor_id)).full_name, branch_id: branch, status: 'pending', qr_text: 'APPT:' + res.code, qr_svg: qrOf('APPT:' + res.code, 4) };   // không lộ cờ vắng liên tiếp ra ngoài: lịch online luôn chờ phòng khám xác nhận
+    return { code: res.code, start_at: res.start_at, doctor: db.get('SELECT full_name FROM users WHERE id = ?', doctorId).full_name, branch_id: branch, status: 'pending', qr_text: 'APPT:' + res.code, qr_svg: qrOf('APPT:' + res.code, 4) };   // không lộ cờ vắng liên tiếp ra ngoài: lịch online luôn chờ phòng khám xác nhận
   });
   const pubFind = (q) => {
     if (!rate('lookup:' + clientIp(q), 20)) fail(429, 'Bạn thao tác quá nhanh, vui lòng thử lại sau');
@@ -1605,6 +1707,16 @@ function routes(r, ctx) {
       if (date > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
       return freeSlots(q, Number(doctorId), date, Number(o.duration) || 15);
     },
+    // Người bệnh có được chọn bác sĩ không (cài đặt patientapp.booking_choose_doctor, mặc định tắt)
+    chooseDoctor: () => chooseDoctorOn(),
+    // Giờ còn bác sĩ trống (không chọn bác sĩ): { slots, doctors: [{ id, free }] }. o: { branch_id, max_days_ahead }
+    availability: (date, o = {}) => {
+      const q = svcQ();
+      if (!isDate(date)) fail(400, 'Cần ngày hợp lệ');
+      const maxDays = o.max_days_ahead ?? q.legal.public_booking?.max_days_ahead ?? 60;
+      if (date > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
+      return availability(q, date, o.branch_id ?? null);
+    },
     // b: { doctor_id, start_at, branch_id?, service_id?, reason?, full_name, phone, dob, patient_id?, consent_version }
     // meta: { source: 'app'|'zalo', ip, auto_confirm (mặc định true với 'app'), max_days_ahead }
     book: (b, meta = {}) => {
@@ -1620,6 +1732,14 @@ function routes(r, ctx) {
       if (open >= maxOpen) fail(409, `Mỗi số điện thoại chỉ có tối đa ${maxOpen} lịch chưa khám cùng lúc`);
       const maxDays = meta.max_days_ahead ?? q.legal.public_booking?.max_days_ahead ?? 60;
       if (isLocal(b.start_at) && b.start_at.slice(0, 10) > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
+      // Không cho chọn bác sĩ (mặc định) hoặc "bác sĩ nào cũng được": xếp bác sĩ còn trống đúng giờ đó (trong chi nhánh đã chọn nếu có).
+      b = { ...b, doctor_id: chooseDoctorOn() && b.doctor_id ? Number(b.doctor_id) : null };
+      if (!b.doctor_id) {
+        if (!isLocal(b.start_at)) fail(400, 'Giờ khám không hợp lệ', { field: 'start_at' });
+        const d = pickDoctor(q, b.branch_id != null && b.branch_id !== '' ? Number(b.branch_id) : null, b.start_at);
+        if (!d) fail(409, NO_DOCTOR_MSG, { field: 'start_at' });
+        b.doctor_id = d.id;
+      }
       const doc = db.get('SELECT COALESCE(branch_id, 1) AS branch_id FROM users WHERE id = ?', Number(b.doctor_id));
       let branch = doc?.branch_id ?? 1;
       if (b.branch_id != null && b.branch_id !== '') {
@@ -1634,7 +1754,11 @@ function routes(r, ctx) {
         res = createAppointment(q, { doctor_id: b.doctor_id, start_at: b.start_at, service_id: b.service_id ?? null, reason: b.reason ? String(b.reason).slice(0, 300) : null,
           guest_name: name, guest_phone: phone, guest_dob: String(b.dob), patient_id: pid, duration_min: 15, consent_version: cv,
           status: source === 'app' && meta.auto_confirm !== false ? 'confirmed' : 'pending' }, { source, user: null, branch_id: branch });
-      } catch (e) { if (e.status === 409 && !/tối đa|đồng ý/.test(e.message)) fail(409, 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác'); throw e; }
+      } catch (e) {
+        if (e.status === 409 && e.message === BUSY_MSG) fail(409, BUSY_MSG, { busy: true, field: 'start_at' });
+        if (e.status === 409 && !/tối đa|đồng ý/.test(e.message)) fail(409, 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác');
+        throw e;
+      }
       db.run('INSERT INTO audit_log(action, entity, entity_id, ip, detail) VALUES (?,?,?,?,?)', source + '_booking', 'appointment', String(res.id), meta.ip ?? null, JSON.stringify({ code: res.code, branch_id: branch, ...(meta.audit || {}) }));
       return { ...svcAppt(db.get('SELECT * FROM appointments WHERE id = ?', res.id)), qr_text: 'APPT:' + res.code, qr_svg: qrOf('APPT:' + res.code, 4), flag: res.flag ?? null };
     },
@@ -1685,6 +1809,7 @@ module.exports = {
     { key: 'patients', label: 'Bệnh nhân', roles: READ },
     { key: 'register', label: 'Đăng ký khám', roles: RW },
     { key: 'appointments', label: 'Lịch hẹn', roles: READ_FULL },
+    { key: 'doctor_busy', label: 'Bảng lịch bác sĩ', roles: READ_FULL, icon: 'calendar-clock' },
     { key: 'queue', label: 'Hàng chờ', roles: QUEUE_CALL_ROLES },
     { key: 'followups', label: 'Tái khám', roles: READ_FULL },
     { key: 'followups_recall', label: 'Gọi lại bỏ hẹn', roles: ['receptionist', 'manager'], icon: 'phone', group: 'reception', order: 10 },

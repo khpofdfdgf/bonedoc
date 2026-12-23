@@ -1105,6 +1105,7 @@ test('reception TD-16: thiết bị, bảo trì, dịch vụ cần thiết bị 
 test('reception: phạm vi khu vực, bác sĩ theo khu vực, đặt lịch online theo chi nhánh, dịch vụ lịch làm việc nhân sự', async () => {
   const t = await start();
   try {
+    t.db.run("INSERT OR REPLACE INTO settings(key, value) VALUES ('patientapp.booking_choose_doctor', '1')");   // đặt online theo bác sĩ đã chọn
     t.db.run("INSERT INTO regions(id, code, name) VALUES (2, 'KV2', 'Khu vực 2')");
     t.db.run("INSERT INTO branches(id, code, name, region_id) VALUES (2, 'CN02', 'Chi nhánh 2', 2)");
     const rec1 = await t.login('receptionist'), rec2 = await t.login('receptionist'), doc1 = await t.login('doctor'), doc2 = await t.login('doctor'), mgr1 = await t.login('manager');

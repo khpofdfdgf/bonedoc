@@ -54,12 +54,22 @@ function routes(r, ctx) {
     // Thông tin để đặt khám: tên, chi nhánh, bác sĩ, cho đặt không, số ngày đặt trước, nội dung đồng ý.
     info() {
       const b = booking(), on = cfgOn('patientapp.booking_enabled');
+      const choose = !!b.chooseDoctor?.();
       return { name: clinicName(db, ctx.tenant), booking_enabled: on, reason: on ? null : 'Phòng khám tạm ngừng nhận đặt lịch qua app. Vui lòng gọi điện cho phòng khám.',
-        days_ahead: daysAhead(), auto_confirm: cfgOn('patientapp.booking_auto_confirm'), branches: b.branches(), doctors: on ? b.doctors() : [], consent: b.consent() };
+        days_ahead: daysAhead(), auto_confirm: cfgOn('patientapp.booking_auto_confirm'), branches: b.branches(), choose_doctor: choose, doctors: on && choose ? b.doctors() : [], consent: b.consent() };
     },
     slots(doctorId, date) {
       if (!cfgOn('patientapp.booking_enabled')) fail(403, 'Phòng khám tạm ngừng nhận đặt lịch qua app');
       return booking().slots(doctorId, date, { max_days_ahead: daysAhead() });
+    },
+    // Giờ trống cho app. Cho chọn bác sĩ và có doctor_id: { slots } của bác sĩ đó.
+    // Không: { slots } còn bác sĩ trống; khi cho chọn bác sĩ kèm doctors: [{ id, free }] để app báo bác sĩ bận và gợi ý người khác.
+    slotsFor(o = {}) {
+      if (!cfgOn('patientapp.booking_enabled')) fail(403, 'Phòng khám tạm ngừng nhận đặt lịch qua app');
+      const b = booking(), choose = !!b.chooseDoctor?.();
+      if (choose && Number(o.doctor_id)) return { slots: b.slots(Number(o.doctor_id), o.date, { max_days_ahead: daysAhead() }) };
+      const av = b.availability(o.date, { branch_id: o.branch_id ?? null, max_days_ahead: daysAhead() });
+      return choose ? av : { slots: av.slots };
     },
     // { accountId, profileId, profile: { full_name, dob }, phone (SĐT tài khoản đã xác minh OTP), patientId? (từ pa_links), doctor_id, start_at, branch_id, reason, symptoms, followupId?, consent_version, ip }
     book(o = {}) {

@@ -11,6 +11,7 @@ const RULES = {
   'patientapp.booking_enabled': [BOOL, 'Chỉ nhận 0 (tắt) hoặc 1 (bật)'],
   'patientapp.booking_auto_confirm': [BOOL, 'Chỉ nhận 0 (tắt) hoặc 1 (bật)'],
   'patientapp.booking_days_ahead': [INT(1, 365), 'Số ngày đặt trước từ 1 đến 365'],
+  'patientapp.booking_choose_doctor': [BOOL, 'Chỉ nhận 0 (tắt) hoặc 1 (bật)'],
   'patientapp.results_policy': [(v) => v === 'after_approval' || v === 'manual', 'Chính sách kết quả chỉ nhận after_approval hoặc manual'],
   'patientapp.results_delay_hours': [INT(0, 168), 'Độ trễ hiện kết quả từ 0 đến 168 giờ'],
   'patientapp.critical_hold': [BOOL, 'Chỉ nhận 0 (tắt) hoặc 1 (bật)'],

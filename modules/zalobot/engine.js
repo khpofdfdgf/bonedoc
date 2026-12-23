@@ -138,6 +138,8 @@ Gõ 0 bất cứ lúc nào để về menu.`;
   function askDoctor(st, d) {
     const docs = svc().doctors(d.branch_id);
     if (!docs.length) { toMenu(st); return 'Hiện chưa có bác sĩ nhận đặt lịch qua Zalo. Gõ 5 để gặp nhân viên.'; }
+    // Phòng khám không cho chọn bác sĩ (mặc định): bỏ câu hỏi bác sĩ, phòng khám tự xếp bác sĩ còn trống khi đặt.
+    if (!svc().chooseDoctor?.()) return askDate(st, { ...d, docs: docs.map(x => ({ id: x.id, name: x.full_name })), doctor_id: null, doctor_name: null, auto: true });
     step(st, 'b_doctor', { ...d, docs: docs.map(x => ({ id: x.id, name: x.full_name })) });
     return `Chọn bác sĩ:\n${list(['Bác sĩ bất kỳ (nhiều giờ trống nhất)', ...docs.map(x => x.full_name)])}\n0. Về menu`;
   }
@@ -226,8 +228,9 @@ Gõ 0 bất cứ lúc nào để về menu.`;
       if (m) sl = d.slots.find(x => x.t.slice(11, 16) === `${pad(+m[1])}:${m[2] || '00'}`);
       else { const i = pick(input, d.slots.length); if (i >= 0) sl = d.slots[i]; }
       if (!sl) return { text: 'Giờ này không có trong danh sách. Gõ số hoặc giờ đúng như danh sách, hoặc 0 để về menu.' };
-      const doctor_name = d.doctor_name || d.docs.find(x => x.id === sl.id)?.name || null;
-      step(st, 'b_name', { branch_id: d.branch_id, doctor_id: sl.id, doctor_name, start_at: sl.t });
+      // auto: phòng khám tự xếp bác sĩ lúc đặt nên chưa báo tên bác sĩ (tin cuối báo đúng bác sĩ đã xếp)
+      const doctor_name = d.auto ? null : d.doctor_name || d.docs.find(x => x.id === sl.id)?.name || null;
+      step(st, 'b_name', { branch_id: d.branch_id, doctor_id: d.auto ? null : sl.id, doctor_name, start_at: sl.t });
       return { text: `Bạn chọn ${whenLabel(sl.t)}${doctor_name ? ' với ' + doctor_name : ''}.\nNhập họ và tên người đến khám:` };
     }
     if (s === 'b_name') {

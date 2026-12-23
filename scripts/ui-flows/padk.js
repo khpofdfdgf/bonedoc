@@ -29,12 +29,13 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     return (await B.text('[data-screen="book"]')).slice(0, 120);
   });
 
-  await step('đặt khám: bác sĩ -> hôm nay -> giờ trống -> đồng ý -> xác nhận -> có QR và mã lịch', async () => {
+  await step('đặt khám: chi nhánh -> hôm nay -> giờ trống (mặc định không chọn bác sĩ: phòng khám xếp) -> đồng ý -> xác nhận -> có QR và mã lịch', async () => {
     await B.ev("document.querySelector('[data-screen=\"book\"] a[href^=\"#book_clinic?code=PK001\"]').click()");
-    if (!(await B.waitFor("document.querySelector('.dk-doc')", 15000))) throw new Error('không thấy danh sách bác sĩ: ' + (await B.text('[data-screen="book_clinic"]')).slice(0, 200));
-    // chọn bác sĩ Khu vực 1 (đã có lịch làm việc cả ngày)
-    await B.ev("(() => { const b = [...document.querySelectorAll('.dk-doc')]; (b.find(x => /Khu vực 1/.test(x.textContent)) || b[0]).click(); })()");
-    if (!(await B.waitFor("document.querySelector('.dk-days .pa-chip')", 10000))) throw new Error('không hiện danh sách ngày');
+    if (!(await B.waitFor("document.querySelector('.dk-days .pa-chip')", 15000))) throw new Error('không hiện danh sách ngày: ' + (await B.text('[data-screen="book_clinic"]')).slice(0, 200));
+    if (await B.exists('.dk-doc')) throw new Error('mặc định không cho chọn bác sĩ nhưng vẫn hiện danh sách bác sĩ');
+    // chi nhánh Khu vực 1 (bác sĩ Khu vực 1 có lịch làm việc cả ngày; tiếp tân Khu vực 1 check-in ở bước sau)
+    const brSel = '[data-screen="book_clinic"] select[aria-label="Chi nhánh"]';
+    if (await B.exists(brSel)) await B.select(brSel, '1');
     await B.ev("document.querySelector('.dk-days .pa-chip').click()");
     if (!(await B.waitFor("document.querySelectorAll('.dk-slots .pa-chip').length > 0", 15000))) { await shot('khong-gio'); const dbg = await B.ev("(async () => { const a = [...document.querySelectorAll('.dk-doc')].map(x => x.getAttribute('aria-selected')); const c = [...document.querySelectorAll('.dk-days .pa-chip')].map(x => x.getAttribute('aria-selected')); return JSON.stringify({ a, c: c.slice(0, 3), t: document.querySelector('[data-screen=book_clinic]').innerText.slice(-400) }); })()"); throw new Error('không có giờ trống hôm nay: ' + dbg); }
     await B.ev("document.querySelector('.dk-slots .pa-chip').click()");
