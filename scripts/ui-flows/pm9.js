@@ -25,8 +25,11 @@ module.exports = async ({ B, base, pw, step, shot }) => {
       await open('/phan-mem', '.sx-head');
       if (view.mobile) await B.click('.sx-menu-btn');
       const nav = await B.ev("[...document.querySelectorAll('.sx-nav a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')).join('|')");
-      for (const want of ['Giới thiệu=/', 'Đăng nhập=/quan-ly', 'Tính năng=/phan-mem/tinh-nang', 'Giải pháp=/phan-mem/giai-phap', 'Bảng giá=/phan-mem/bang-gia', 'Bài viết=/phan-mem/bai-viet', 'Hướng dẫn=/huong-dan', 'Dùng thử=/phan-mem/dung-thu'])
+      for (const want of ['Giới thiệu=/', 'Tính năng=/phan-mem/tinh-nang', 'Giải pháp=/phan-mem/giai-phap', 'Bảng giá=/phan-mem/bang-gia', 'Bài viết=/phan-mem/bai-viet', 'Hướng dẫn=/huong-dan', 'Dùng thử=/phan-mem/dung-thu'])
         if (!nav.includes(want)) throw new Error('thiếu mục menu ' + want + ': ' + nav);
+      // dải đăng nhập trên đầu trang: phòng khám -> /quan-ly, bệnh nhân -> /app (thấy ngay, không cần mở menu)
+      const top = await B.ev("[...document.querySelectorAll('.sx-top a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href') + (a.getBoundingClientRect().width > 0 ? '' : '(ẩn)')).join('|')");
+      if (top !== 'Phòng khám=/quan-ly|Bệnh nhân=/app') throw new Error('dải đăng nhập: ' + top);
       const foot = await B.ev("[...document.querySelectorAll('.sx-foot-links a')].map((a) => a.textContent.trim()).join('|')");
       if (!foot.includes('Hỏi đáp') || !foot.includes('Hướng dẫn sử dụng')) throw new Error('chân trang: ' + foot);
       await noOverflow();

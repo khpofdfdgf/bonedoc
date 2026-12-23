@@ -17,9 +17,19 @@ function Mark() {
 }
 
 // nav: [{ key, href, label }] ; current: key đang mở ; cta: { href, label } nút nổi bật bên phải
-export function SiteHeader({ brand, href = '/', logo, nav = [], current, cta }) {
+// top: { label, links: [{ key, href, label }] } dải mảnh trên đầu trang (vd. Đăng nhập: Phòng khám, Bệnh nhân), cuộn đi cùng trang
+export function SiteHeader({ brand, href = '/', logo, nav = [], current, cta, top }) {
   const [open, setOpen] = useState(false);
   return (
+    <>
+    {top && top.links?.length > 0 && (
+      <div className="sx-top">
+        <nav className="sx-wrap sx-top-in" aria-label={String(top.label || 'Liên kết nhanh').replace(/:$/, '')}>
+          {top.label && <span className="sx-top-label">{top.label}</span>}
+          {top.links.map((l) => <a key={l.key || l.href} className="sx-top-btn" href={l.href} data-top={l.key}>{l.label}</a>)}
+        </nav>
+      </div>
+    )}
     <header className="sx-head">
       <div className="sx-wrap sx-head-in">
         <a className="sx-brand" href={href}>
@@ -37,6 +47,7 @@ export function SiteHeader({ brand, href = '/', logo, nav = [], current, cta }) 
         </nav>
       </div>
     </header>
+    </>
   );
 }
 

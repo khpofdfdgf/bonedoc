@@ -1,7 +1,7 @@
 // Khung chung của trang web phần mềm: đầu trang, chân trang có thông tin đơn vị (API công khai /company).
 import { Page, SiteHeader, SiteFooter, useTitle } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
-import { softwarePath, guidePath, GETAPP_PATH, clinicPath, STAFF_PATH } from '../common/route.js';
+import { softwarePath, guidePath, GETAPP_PATH, clinicPath, STAFF_PATH, APP_PATH } from '../common/route.js';
 import './software.css';
 
 export const BRAND = 'Bonedoc';
@@ -13,8 +13,9 @@ const NAV = [
   { key: 'bang-gia', href: softwarePath('bang-gia'), label: 'Bảng giá' },
   { key: 'bai-viet', href: softwarePath('bai-viet'), label: 'Bài viết' },
   { key: 'huong-dan', href: guidePath(), label: 'Hướng dẫn' },
-  { key: 'dang-nhap', href: STAFF_PATH, label: 'Đăng nhập' },   // phòng khám đăng nhập phần mềm
 ];
+// Dải trên đầu trang: phòng khám vào phần mềm (/quan-ly), người bệnh vào app (/app)
+export const LOGIN = { label: 'Đăng nhập:', links: [{ key: 'phong-kham', href: STAFF_PATH, label: 'Phòng khám' }, { key: 'benh-nhan', href: APP_PATH, label: 'Bệnh nhân' }] };
 
 function Company() {
   const { data: c } = useJSON('/api/platform/public/company');
@@ -38,7 +39,7 @@ export function Frame({ current, title, children }) {
   useTitle(title);
   return (
     <Page
-      header={<SiteHeader brand={BRAND} href={softwarePath()} nav={NAV} current={current} cta={{ href: softwarePath('dung-thu'), label: 'Dùng thử' }} />}
+      header={<SiteHeader brand={BRAND} href={softwarePath()} nav={NAV} current={current} cta={{ href: softwarePath('dung-thu'), label: 'Dùng thử' }} top={LOGIN} />}
       footer={(
         <SiteFooter links={[
           { href: softwarePath('hoi-dap'), label: 'Hỏi đáp' }, { href: guidePath(), label: 'Hướng dẫn sử dụng' },

@@ -29,6 +29,13 @@ body.sx { margin: 0; background: var(--sx-bg); color: var(--sx-text); font: 16px
 .sx-main:focus { outline: none; }
 
 /* ---- Đầu trang ---- */
+/* Dải đăng nhập trên đầu trang giới thiệu (SiteHeader top) */
+.sx-top { background: var(--sx-bg-soft); border-bottom: 1px solid var(--sx-border-soft); font-size: 14px; }
+.sx-top-in { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 40px; flex-wrap: wrap; }
+.sx-top-label { color: var(--sx-muted); }
+.sx-top-btn { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 14px; border: 1px solid var(--sx-border); border-radius: 999px; background: #fff; color: var(--sx-text) !important; text-decoration: none; font-weight: 600; }
+.sx-top-btn:hover { border-color: var(--sx-brand); color: var(--sx-brand-dark) !important; }
+.sx-top-btn:focus-visible { outline: none; box-shadow: var(--sx-focus); }
 .sx-head { position: sticky; top: 0; z-index: 40; background: rgba(255,255,255,.96); border-bottom: 1px solid var(--sx-border-soft); backdrop-filter: saturate(1.2) blur(6px); }
 .sx-head-in { display: flex; align-items: center; gap: 16px; min-height: var(--sx-head-h); }
 .sx-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--sx-text) !important; text-decoration: none; min-width: 0; }

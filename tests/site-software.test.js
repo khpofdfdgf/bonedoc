@@ -230,7 +230,10 @@ test('trang /phan-mem/*: meta qua máy chủ, 404 cho trang không có, sitemap 
       assert.ok(r.data.includes(`rel="canonical" href="${t.base}${url}"`), url + ' canonical');
       assert.match(r.data, /name="description"/);
     }
-    assert.match((await t.pub.get('/')).data, /application\/ld\+json/);
+    const homeHtml = (await t.pub.get('/')).data;
+    assert.match(homeHtml, /application\/ld\+json/);
+    // nội dung dựng sẵn có lối đăng nhập cho phòng khám và cho bệnh nhân
+    assert.ok(homeHtml.includes('<a href="/quan-ly">Phòng khám đăng nhập</a>') && homeHtml.includes('<a href="/app">Bệnh nhân đăng nhập</a>'));
     // địa chỉ cũ /phan-mem chuyển hẳn (301) về gốc, giữ tham số
     const old = await fetch(t.base + '/phan-mem?utm=x', { redirect: 'manual' });
     assert.equal(old.status, 301); assert.equal(old.headers.get('location'), '/?utm=x');

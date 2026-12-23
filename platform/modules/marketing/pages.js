@@ -12,7 +12,8 @@ const BASE = '/phan-mem';
 const HOME = '/';   // trang giới thiệu ở gốc; trang con ở /phan-mem/...
 const NAV = [
   { href: HOME, label: 'Giới thiệu' }, { href: BASE + '/tinh-nang', label: 'Tính năng' }, { href: BASE + '/giai-phap', label: 'Giải pháp' },
-  { href: BASE + '/bang-gia', label: 'Bảng giá' }, { href: BASE + '/bai-viet', label: 'Bài viết' }, { href: '/huong-dan', label: 'Hướng dẫn' }, { href: BASE + '/dung-thu', label: 'Dùng thử' }, { href: '/quan-ly', label: 'Đăng nhập' },
+  { href: BASE + '/bang-gia', label: 'Bảng giá' }, { href: BASE + '/bai-viet', label: 'Bài viết' }, { href: '/huong-dan', label: 'Hướng dẫn' }, { href: BASE + '/dung-thu', label: 'Dùng thử' },
+  { href: '/quan-ly', label: 'Phòng khám đăng nhập' }, { href: '/app', label: 'Bệnh nhân đăng nhập' },
 ];
 const FOOT = [
   { href: BASE + '/hoi-dap', label: 'Hỏi đáp' }, { href: '/huong-dan', label: 'Hướng dẫn' }, { href: BASE + '/dieu-khoan', label: 'Điều khoản sử dụng' },

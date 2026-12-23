@@ -1,6 +1,6 @@
 // Giới thiệu phần mềm. Chỉ nói những gì phần mềm đang có; không số liệu khách hàng, không hứa kết quả.
 import { Section } from '../common/Layout.jsx';
-import { softwarePath, GETAPP_PATH } from '../common/route.js';
+import { softwarePath, GETAPP_PATH, APP_PATH } from '../common/route.js';
 import { Frame, SAMPLE_CLINIC } from './frame.jsx';
 
 const FEATURES = [
@@ -52,6 +52,7 @@ export default function Home() {
           {APPS.map(([t, d]) => <article key={t} className="sx-card sw-feat"><h3>{t}</h3><p>{d}</p></article>)}
         </div>
         <p className="sx-row" style={{ marginTop: 20 }}>
+          <a className="sx-btn sx-btn-pri" href={APP_PATH} data-a="patient-login">Bệnh nhân đăng nhập</a>
           <a className="sx-btn" href={GETAPP_PATH}>Cài app người bệnh</a>
           <a className="sx-btn" href={SAMPLE_CLINIC}>Xem trang phòng khám mẫu</a>
         </p>
