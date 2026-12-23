@@ -1,7 +1,7 @@
 // Kịch bản FX-U: thẻ "Sắp hết thuốc" của trang Tái khám (KB-26) và ô "Đơn dài ngày" của trang Khám bệnh.
 //   node scripts/ui-check.js --build --pages followups,followups_recall,clin_exam --users none --flow scripts/ui-flows/fxu1.js --out "$env:KIROCREW_SCRATCH\fxu-fxu1"
 module.exports = async ({ B, base, step, login, shot }) => {
-  const page = async (k) => { await B.goto(base + '/#' + k); return !!(await B.waitFor(`document.querySelector('[data-page="${k}"]')`)); };
+  const page = async (k) => { await B.goto(base + '/quan-ly#' + k); return !!(await B.waitFor(`document.querySelector('[data-page="${k}"]')`)); };
   const clickText = async (txt) => {
     const ok = await B.ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim().includes(${JSON.stringify(txt)})); if (!b) return false; b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`);
     if (!ok) throw new Error('Không thấy nút: ' + txt);

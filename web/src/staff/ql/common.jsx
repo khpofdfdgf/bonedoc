@@ -31,8 +31,8 @@ export const SEV_TONE = { high: 'bad', warn: 'warn', info: 'info' };
 export const SEV_LABEL = { high: 'Khẩn', warn: 'Cần xem', info: 'Lưu ý' };
 export const SEV_ICON = { high: 'alert-triangle', warn: 'bell', info: 'info' };
 
-// Mở trang bản đầy đủ: '#hr_attendance' -> '/#hr_attendance'
-export const desktopHref = (d) => (d ? '/' + String(d).replace(/^\/?/, '') : null);
+// Mở trang bản đầy đủ: '#hr_attendance' -> '/quan-ly#hr_attendance' (phần mềm nhân viên trên máy tính)
+export const desktopHref = (d) => (d ? '/quan-ly#' + String(d).replace(/^\/?#?/, '') : null);
 
 // Cần có mạng: duyệt/từ chối không xếp hàng khi mất mạng (WAVE4_BRIEF 2.4).
 export const online = () => navigator.onLine !== false;

@@ -61,9 +61,9 @@ for name in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium"; do
 done
 
 if [ -n "$BROWSER" ]; then
-  CMD=(open -na "$BROWSER" --args "--app=$URL/" "--user-data-dir=$CONF/Profile" --no-first-run --no-default-browser-check)
+  CMD=(open -na "$BROWSER" --args "--app=$URL/quan-ly" "--user-data-dir=$CONF/Profile" --no-first-run --no-default-browser-check)
 else
-  CMD=(open "$URL/")
+  CMD=(open "$URL/quan-ly")
 fi
 
 if [ "$DRY" = 1 ]; then printf '%s\n' "${CMD[*]}"; exit 0; fi

@@ -16,7 +16,7 @@ const MAX_PER_MIN = 90;
 const BRAND = 'Bonedoc';
 const HOME_TITLE = 'Hướng dẫn sử dụng phần mềm phòng khám Bonedoc';
 const HOME_DESC = 'Hướng dẫn từng bước cho chủ phòng khám, tiếp tân, bác sĩ, dược sĩ, thu ngân, đối tác và người bệnh dùng phần mềm Bonedoc.';
-const NAV = [{ href: '/huong-dan', label: 'Hướng dẫn' }, { href: '/phan-mem', label: 'Phần mềm' }, { href: '/tai-app', label: 'Tải app' }];
+const NAV = [{ href: '/huong-dan', label: 'Hướng dẫn' }, { href: '/', label: 'Phần mềm' }, { href: '/tai-app', label: 'Tải app' }];
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 function routes(pr, pctx) {
@@ -61,7 +61,7 @@ function routes(pr, pctx) {
   });
 
   // ---------- Trang /huong-dan (SEO) ----------
-  const crumbs = (...c) => [['Bonedoc', '/phan-mem'], ['Hướng dẫn', '/huong-dan'], ...c];
+  const crumbs = (...c) => [['Bonedoc', '/'], ['Hướng dẫn', '/huong-dan'], ...c];
   const list = (pages) => `<ul>${pages.map((p) => `<li><a href="${esc(store.urlOf(p))}">${esc(p.title)}</a>: ${esc(p.description)}</li>`).join('')}</ul>`;
 
   pctx.site.register('guide', {
@@ -71,14 +71,14 @@ function routes(pr, pctx) {
         const groups = store.pubGroups();
         const html = groups.map((g) => `<h2><a href="/huong-dan/${esc(g.slug)}">${esc(g.label)}</a></h2>${list(g.pages)}`).join('');
         return { title: HOME_TITLE, description: HOME_DESC, jsonld: ld(crumbs().slice(0, 2)),
-          body: ssrPage({ brand: BRAND, home: '/phan-mem', nav: NAV, crumbs: crumbs().slice(0, 1), h1: 'Hướng dẫn sử dụng', lead: HOME_DESC, html, foot: NAV }) };
+          body: ssrPage({ brand: BRAND, home: '/', nav: NAV, crumbs: crumbs().slice(0, 1), h1: 'Hướng dẫn sử dụng', lead: HOME_DESC, html, foot: NAV }) };
       }
       const g = store.pubGroups().find((x) => x.slug === page);
       if (!g) return null;   // gồm cả nhóm tên "img": không phải nhóm
       if (!sub) {
         return { title: `${g.label} - Hướng dẫn sử dụng ${BRAND}`, description: `Các bài hướng dẫn nhóm "${g.label}" của phần mềm ${BRAND}.`,
           jsonld: ld(crumbs([g.label, '/huong-dan/' + g.slug])),
-          body: ssrPage({ brand: BRAND, home: '/phan-mem', nav: NAV, crumbs: crumbs(), h1: g.label, html: list(g.pages), foot: NAV }) };
+          body: ssrPage({ brand: BRAND, home: '/', nav: NAV, crumbs: crumbs(), h1: g.label, html: list(g.pages), foot: NAV }) };
       }
       const p = store.pageOf(page, sub);
       if (!p) return null;
@@ -90,7 +90,7 @@ function routes(pr, pctx) {
             ...(origin ? { mainEntityOfPage: origin + url } : {}), author: { '@type': 'Organization', name: BRAND }, publisher: { '@type': 'Organization', name: BRAND } },
           ld(crumbs([g.label, '/huong-dan/' + g.slug], [p.title, url])),
         ],
-        body: ssrPage({ brand: BRAND, home: '/phan-mem', nav: NAV, crumbs: crumbs([g.label, '/huong-dan/' + g.slug]), h1: p.title, lead: p.description,
+        body: ssrPage({ brand: BRAND, home: '/', nav: NAV, crumbs: crumbs([g.label, '/huong-dan/' + g.slug]), h1: p.title, lead: p.description,
           html: toc + `<div class="sx-md">${r.html}</div>`, foot: NAV }) };
     },
     urls: () => {

@@ -13,7 +13,7 @@ module.exports = async ({ B, base, step, shot, login }) => {
     if (!ok) throw new Error(`Không thấy nút "${text}" trong ${root}`);
     await B.settle(8000);
   };
-  const open = async (key) => { await B.goto(`${base}/#${key}`); await B.cdp('Page.reload'); await B.settle(8000); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
+  const open = async (key) => { await B.goto(`${base}/quan-ly#${key}`); await B.cdp('Page.reload'); await B.settle(8000); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
   const toast = () => B.waitFor("(document.querySelector('#toast')||{}).textContent");
   const mobile = (on) => B.viewport(on ? { w: 390, h: 844, mobile: true } : { w: 1366, h: 860, mobile: false });
   const st = {};

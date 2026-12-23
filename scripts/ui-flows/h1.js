@@ -27,7 +27,7 @@ module.exports = async ({ B, base, step, shot, login }) => {
     if (!ok) throw new Error('Không thấy form của ô ' + nameAttr);
     await B.ev('new Promise((r) => setTimeout(r, 900))');
   };
-  const open = async (key) => { await B.goto(`${base}/#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
+  const open = async (key) => { await B.goto(`${base}/quan-ly#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
   const hasText = (page, s) => B.waitFor(`document.querySelector('[data-page="${page}"]').innerText.includes(${J(s)})`);
   const toast = () => B.ev("(document.querySelector('#toast')||{}).textContent || ''");
 

@@ -14,7 +14,7 @@ const TITLES = { '': '', 'dich-vu': 'Dịch vụ và bảng giá', 'bac-si': 'Ng
 function NoSite({ code }) {
   useTitle(`Chưa có trang web - ${code}`);
   return (
-    <Page header={<SiteHeader brand="Bonedoc" href="/phan-mem" />} footer={<SiteFooter />}>
+    <Page header={<SiteHeader brand="Bonedoc" href="/" />} footer={<SiteFooter />}>
       <section className="sx-sec"><div className="sx-wrap sc-empty" data-sc="no-site">
         <h1>Phòng khám này chưa có trang web</h1>
         <p className="sx-lead">Trang web của phòng khám <strong>{code}</strong> chưa được xuất bản hoặc đã được gỡ.</p>

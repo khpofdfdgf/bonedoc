@@ -5,7 +5,7 @@ module.exports = async ({ B, base, pw, step, shot, login }) => {
   const H = "{ 'Content-Type': 'application/json', 'X-Requested-With': 'clinic' }";
   const call = (method, url, body) => B.ev(`fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${H}, ${body ? 'body: JSON.stringify(' + JSON.stringify(body) + '),' : ''} }).then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))`);
   const open = async (key) => {
-    await B.goto(base + '/#' + key);
+    await B.goto(base + '/quan-ly#' + key);
     return B.waitFor(`document.querySelector('[data-page="${key}"]')`);
   };
   const fill = async (o) => { for (const [sel, v] of Object.entries(o)) await B.type(sel, v); };

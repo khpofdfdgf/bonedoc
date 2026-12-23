@@ -43,7 +43,7 @@ export default function KtvWork() {
           }}
         </Load>
         <Lis reloadAll={st.reload} />
-        <Section><a className="pa-muted" href="/#clin_lab">Mở bản đầy đủ</a></Section>
+        <Section><a className="pa-muted" href="/quan-ly#clin_lab">Mở bản đầy đủ</a></Section>
       </div>
     </Screen>
   );

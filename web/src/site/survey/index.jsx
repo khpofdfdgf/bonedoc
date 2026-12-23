@@ -86,7 +86,7 @@ export default function SurveySite({ code, page: token }) {
 function Closed({ title, text }) {
   useTitle(title);
   return (
-    <Page header={<SiteHeader brand="Khảo sát dịch vụ" href="/phan-mem" />}>
+    <Page header={<SiteHeader brand="Khảo sát dịch vụ" href="/" />}>
       <Section title={title}><p data-survey="done">{text}</p></Section>
     </Page>
   );

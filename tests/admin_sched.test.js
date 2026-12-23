@@ -177,7 +177,7 @@ test('QL-20 / KT-28: báo cáo theo lịch gửi email report_ready (tên báo c
   assert.deepEqual(sent.map((m) => m.to).sort(), ['ad@pka.vn', 'ql@pka.vn'], 'bác sĩ không có quyền xem tập dữ liệu nên bị bỏ');
   for (const m of sent) {
     assert.equal(m.subject, 'Báo cáo "Lượt khám ngày" đã sẵn sàng');
-    assert.match(m.text, /https:\/\/pk\.example\.vn\/#adm_reports\?run=\d+/);
+    assert.match(m.text, /https:\/\/pk\.example\.vn\/quan-ly#adm_reports\?run=\d+/);
     assert.ok(!m.text.includes(SECRET) && !m.text.includes('VQL001') && !m.text.includes('0912345678'), 'không kèm số liệu / người bệnh');
     assert.ok(!/Mã lượt khám|<table>/i.test(m.text), 'không đính kèm tệp');
   }

@@ -118,7 +118,7 @@ function Detail({ x, reload }) {
           {x.stage === 'cancelled' ? <p className="pa-muted">Chỉ định đã hủy ({stageLabel(x.stage)}).</p> : null}
         </div>
       )}
-      <a className="pa-muted" href="/#clin_lab">Mở bản đầy đủ</a>
+      <a className="pa-muted" href="/quan-ly#clin_lab">Mở bản đầy đủ</a>
     </div>
   );
 }

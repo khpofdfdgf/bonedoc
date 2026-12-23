@@ -1,7 +1,7 @@
 // Khung chung của trang web phần mềm: đầu trang, chân trang có thông tin đơn vị (API công khai /company).
 import { Page, SiteHeader, SiteFooter, useTitle } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
-import { softwarePath, guidePath, GETAPP_PATH, clinicPath } from '../common/route.js';
+import { softwarePath, guidePath, GETAPP_PATH, clinicPath, STAFF_PATH } from '../common/route.js';
 import './software.css';
 
 export const BRAND = 'Bonedoc';
@@ -13,6 +13,7 @@ const NAV = [
   { key: 'bang-gia', href: softwarePath('bang-gia'), label: 'Bảng giá' },
   { key: 'bai-viet', href: softwarePath('bai-viet'), label: 'Bài viết' },
   { key: 'huong-dan', href: guidePath(), label: 'Hướng dẫn' },
+  { key: 'dang-nhap', href: STAFF_PATH, label: 'Đăng nhập' },   // phòng khám đăng nhập phần mềm
 ];
 
 function Company() {

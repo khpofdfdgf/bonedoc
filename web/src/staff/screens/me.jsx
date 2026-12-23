@@ -61,7 +61,7 @@ export default function Me({ me }) {
       </Section>
       <Section title="Khác">
         <div className="pa-list">
-          <Item icon="panel-left" title="Mở bản đầy đủ (máy tính)" sub="Mọi chức năng, đổi mật khẩu, bảo mật 2 lớp" href="/" />
+          <Item icon="panel-left" title="Mở bản đầy đủ (máy tính)" sub="Mọi chức năng, đổi mật khẩu, bảo mật 2 lớp" href="/quan-ly" />
         </div>
       </Section>
       <Btn kind="secondary" block icon="logout" onClick={logout}>Đăng xuất</Btn>

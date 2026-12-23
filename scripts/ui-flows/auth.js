@@ -5,7 +5,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
 
   await step('mở trang: hiện form đăng nhập', async () => {
     await B.reset();
-    await B.goto(base + '/');
+    await B.goto(base + '/quan-ly');
     return !!(await B.waitFor("document.querySelector('#lf #lf_c') && document.body.classList.contains('bare')"));
   });
   await step('sai mật khẩu: báo lỗi tại form', async () => {

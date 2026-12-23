@@ -86,6 +86,7 @@ if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
     if systemctl restart bonedoc.service; then
       cat <<EOF
 Bonedoc đang chạy ở http://127.0.0.1:3000 (chỉ trong máy này).
+  - Phòng khám đăng nhập: http://127.0.0.1:3000/quan-ly (gốc / là trang giới thiệu)
   - Trang quản trị nền tảng: http://127.0.0.1:3000/platform
   - Mật khẩu sysadmin lần đầu (đọc xong nhớ đổi): sudo cat $STATE/data/sysadmin-initial-password.txt
   - Việc cần làm tiếp: sửa $ETC/bonedoc.env (PUBLIC_URL, PUSH_SUBJECT), đặt HTTPS bằng Caddy / nginx (mẫu ở $APP/deploy/), rồi: sudo systemctl restart bonedoc

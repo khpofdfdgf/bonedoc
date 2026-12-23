@@ -117,7 +117,7 @@ export default function Shell({ me, reload, onLogout }) {
             {apps.length ? apps.map((a) => (
               <Item key={a.key} icon={a.icon} title={a.label} right={a.key === app?.key ? <Icon name="check" size={18} /> : null} onClick={() => setApp(a.key)} />
             )) : <p className="pa-muted">Tài khoản này chưa có app trên điện thoại. Dùng bản đầy đủ.</p>}
-            <Item icon="panel-left" title="Mở bản đầy đủ (máy tính)" href="/" />
+            <Item icon="panel-left" title="Mở bản đầy đủ (máy tính)" href="/quan-ly" />
             <Item icon="user" title="Tôi" href="#me" />
           </Sheet>
           <AskHost />

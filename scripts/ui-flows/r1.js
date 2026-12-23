@@ -4,7 +4,7 @@ module.exports = async ({ B, base, step, login, shot }) => {
   const stamp = String(Date.now()).slice(-6);
   const NAME = 'Nguyễn Văn Thử' + stamp;
   const apiCall = (method, url, body) => B.ev(`fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'clinic' }, body: ${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'} }).then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))`);
-  const page = async (k) => { await B.goto(base + '/#' + k); return !!(await B.waitFor(`document.querySelector('[data-page="${k}"]')`)); };
+  const page = async (k) => { await B.goto(base + '/quan-ly#' + k); return !!(await B.waitFor(`document.querySelector('[data-page="${k}"]')`)); };
   const clickText = async (txt, scope = 'body') => {
     const ok = await B.ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button, ' + scope + ' a')})].find(x => x.textContent.trim().includes(${JSON.stringify(txt)})); if (!b) return false; b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`);
     if (!ok) throw new Error('Không thấy nút: ' + txt);

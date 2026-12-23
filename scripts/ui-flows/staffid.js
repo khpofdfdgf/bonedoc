@@ -9,7 +9,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
   await step('máy tính: nhãn ô đăng nhập ghi rõ tên, email hoặc số điện thoại', async () => {
     await B.viewport({ w: 1280, h: 860, mobile: false });
     await B.reset();
-    await B.goto(base + '/');
+    await B.goto(base + '/quan-ly');
     if (!(await B.waitFor("document.querySelector('#lf #lf_u')"))) throw new Error('không thấy form đăng nhập');
     const label = await B.text('label[for=lf_u]');
     if (!/Tên đăng nhập, email hoặc số điện thoại/.test(label)) throw new Error('nhãn: ' + label);

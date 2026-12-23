@@ -223,21 +223,26 @@ test('trang /phan-mem/*: meta qua máy chủ, 404 cho trang không có, sitemap 
   try {
     const ok = { '': 'Phần mềm quản lý phòng khám nhiều cơ sở', 'bang-gia': 'Bảng giá', 'dung-thu': 'Đăng ký dùng thử', 'bao-mat': 'Chính sách xử lý dữ liệu cá nhân', 'dieu-khoan': 'Điều khoản sử dụng' };
     for (const [pg, title] of Object.entries(ok)) {
-      const url = '/phan-mem' + (pg ? '/' + pg : '');
+      const url = pg ? '/phan-mem/' + pg : '/';   // trang giới thiệu ở gốc
       const r = await t.pub.get(url);
       assert.equal(r.status, 200, url);
       assert.match(r.data, new RegExp('<title>[^<]*' + title), url);
       assert.ok(r.data.includes(`rel="canonical" href="${t.base}${url}"`), url + ' canonical');
       assert.match(r.data, /name="description"/);
     }
-    assert.match((await t.pub.get('/phan-mem')).data, /application\/ld\+json/);
+    assert.match((await t.pub.get('/')).data, /application\/ld\+json/);
+    // địa chỉ cũ /phan-mem chuyển hẳn (301) về gốc, giữ tham số
+    const old = await fetch(t.base + '/phan-mem?utm=x', { redirect: 'manual' });
+    assert.equal(old.status, 301); assert.equal(old.headers.get('location'), '/?utm=x');
+    assert.equal((await fetch(t.base + '/phan-mem/', { redirect: 'manual' })).status, 301);
     for (const bad of ['/phan-mem/khong-co', '/phan-mem/gioi-thieu', '/phan-mem/bang-gia/x']) {
       const r = await t.pub.get(bad);
       assert.equal(r.status, 404, bad);
       assert.ok(!String(r.data).includes('rel="canonical"'), bad);
     }
     const sm = (await t.pub.get('/sitemap.xml')).data;
-    for (const pg of Object.keys(ok)) assert.ok(sm.includes(`<loc>${t.base}/phan-mem${pg ? '/' + pg : ''}</loc>`), 'sitemap thiếu ' + pg);
+    for (const pg of Object.keys(ok)) assert.ok(sm.includes(`<loc>${t.base}${pg ? '/phan-mem/' + pg : '/'}</loc>`), 'sitemap thiếu ' + pg);
+    assert.ok(!sm.includes(`<loc>${t.base}/phan-mem</loc>`), 'sitemap không ghi địa chỉ đã chuyển');
   } finally { await t.stop(); }
 });
 
@@ -264,7 +269,7 @@ const rootBody = (html) => /<div id="root">([\s\S]*?)<\/div><\/body>/.exec(html)
 const words = (html) => rootBody(html).replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
 const GROUP_URLS = spec.GROUPS.map((g) => '/phan-mem/tinh-nang/' + g.slug);
 const SOL_URLS = SOLUTIONS.map((s) => '/phan-mem/giai-phap/' + s);
-const ALL = ['/phan-mem', '/phan-mem/bang-gia', '/phan-mem/dung-thu', '/phan-mem/bao-mat', '/phan-mem/dieu-khoan', '/phan-mem/tinh-nang', '/phan-mem/giai-phap', '/phan-mem/hoi-dap', '/phan-mem/bai-viet', ...GROUP_URLS, ...SOL_URLS];
+const ALL = ['/', '/phan-mem/bang-gia', '/phan-mem/dung-thu', '/phan-mem/bao-mat', '/phan-mem/dieu-khoan', '/phan-mem/tinh-nang', '/phan-mem/giai-phap', '/phan-mem/hoi-dap', '/phan-mem/bai-viet', ...GROUP_URLS, ...SOL_URLS];
 
 test('mọi trang phần mềm có body dựng sẵn: một h1, liên kết nội bộ, BreadcrumbList, JSON-LD không lọt thẻ script', async () => {
   const t = await start();

@@ -13,7 +13,7 @@ Bạn cần ba thông tin do người cài phần mềm gửi: **mã phòng khá
 
 ## Các bước
 
-1. Mở địa chỉ phần mềm trên máy tính. Nhập **Mã phòng khám**, **Tên đăng nhập, email hoặc số điện thoại** và **Mật khẩu**, rồi bấm **Đăng nhập**. Xem thêm [đăng nhập bằng tên, email hoặc số điện thoại](/huong-dan/bat-dau/dang-nhap).
+1. Mở địa chỉ phần mềm trên máy tính, thêm `/quan-ly` ở cuối (hoặc bấm **Đăng nhập** ở trang giới thiệu). Nhập **Mã phòng khám**, **Tên đăng nhập, email hoặc số điện thoại** và **Mật khẩu**, rồi bấm **Đăng nhập**. Xem thêm [đăng nhập bằng tên, email hoặc số điện thoại](/huong-dan/bat-dau/dang-nhap).
 2. Nếu phần mềm yêu cầu đổi mật khẩu, nhập mật khẩu tạm vào ô **Mật khẩu hiện tại**, đặt **Mật khẩu mới**, nhập lại và bấm **Lưu mật khẩu mới**. Xem [đổi mật khẩu và bật xác thực 2 lớp](/huong-dan/bat-dau/mat-khau-va-2fa).
 3. Bật **xác thực 2 lớp (2FA)** cho tài khoản chủ phòng khám để tài khoản an toàn hơn.
 4. Vào menu **Chi nhánh** để kiểm tra thông tin chi nhánh của phòng khám.

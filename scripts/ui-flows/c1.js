@@ -22,7 +22,7 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
 
   await step('bác sĩ mở clin_exam: hàng chờ có bệnh nhân', async () => {
     await login('bacsi_kv1');
-    await B.goto(base + '/#clin_exam');
+    await B.goto(base + '/quan-ly#clin_exam');
     const ok = await has(`document.querySelector('[data-page="clin_exam"]') && [...document.querySelectorAll('aside button')].some(b => b.textContent.includes(${JSON.stringify(NAME)}))`);
     await shot('01-hang-cho');
     return !!ok;
@@ -151,14 +151,14 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
   });
 
   await step('clin_sign: trang ký hàng loạt mở được', async () => {
-    await B.goto(base + '/#clin_sign');
+    await B.goto(base + '/quan-ly#clin_sign');
     const ok = await has(`document.querySelector('[data-page="clin_sign"]') && document.body.innerText.includes('Chứng thư số')`);
     await shot('11-ky-hang-loat');
     return !!ok;
   });
 
   await step('clin_templates: tạo mẫu mới', async () => {
-    await B.goto(base + '/#clin_templates');
+    await B.goto(base + '/quan-ly#clin_templates');
     await has(`document.querySelector('[data-page="clin_templates"]')`);
     await btn('Tạo mẫu mới');
     await B.type('input[name=name]', 'Mẫu kiểm thử C1');
@@ -171,7 +171,7 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
   });
 
   await step('clin_orders: danh sách chỉ định, lọc theo tìm kiếm', async () => {
-    await B.goto(base + '/#clin_orders');
+    await B.goto(base + '/quan-ly#clin_orders');
     const ok = await has(`document.querySelector('[data-page="clin_orders"]') && document.querySelector('td')`);
     await B.type('input[aria-label="Tìm chỉ định"]', 'zzzkhongco');
     const none = await has(`document.body.innerText.includes('Chưa có chỉ định cận lâm sàng')`);
@@ -181,7 +181,7 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
 
   await step('clin_breakglass: quản lý xem trang', async () => {
     await login('quanly_kv1');
-    await B.goto(base + '/#clin_breakglass');
+    await B.goto(base + '/quan-ly#clin_breakglass');
     const ok = await has(`document.querySelector('[data-page="clin_breakglass"]') && document.body.innerText.includes('Chờ xem xét')`);
     await shot('14-pha-kinh');
     return !!ok;

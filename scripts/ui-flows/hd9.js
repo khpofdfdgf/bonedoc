@@ -75,7 +75,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
   await step('phần mềm nhân viên (máy tính): nút "?" theo menu đang mở, mở tab mới, tới bài đúng', async () => {
     const r = await B.loginClinic(base, 'PK001', 'chu_pk', pw);
     if (!r.ok) throw new Error('đăng nhập chủ phòng khám: ' + r.error);
-    await B.goto(base + '/#adm_dashboard');
+    await B.goto(base + '/quan-ly#adm_dashboard');
     if (!(await B.waitFor("document.querySelector('#hd') && document.querySelector('#nav button.on')"))) throw new Error('không thấy nút ? ở thanh trên');
     if (false) throw new Error('nút ? không mở tab mới');
     const h1 = await attr('#hd', 'data-href');

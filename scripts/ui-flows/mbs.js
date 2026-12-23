@@ -45,7 +45,7 @@ module.exports = async ({ B, base, step, shot, login }) => {
     if (!/Penicillin/.test(al)) throw new Error('dị ứng: ' + al);
     const v = await B.text('[data-role=bs-vitals]');
     if (!/150\/95/.test(v)) throw new Error('sinh hiệu: ' + v);
-    if (!(await B.exists('[data-role=bs-full][href="/#clin_exam"]'))) throw new Error('thiếu nút khám trên máy tính');
+    if (!(await B.exists('[data-role=bs-full][href="/quan-ly#clin_exam"]'))) throw new Error('thiếu nút khám trên máy tính');
     const body = await B.text('[data-screen="bs_visit"]');
     if (/Kê đơn|Kết thúc khám/.test(body.replace(/Kê đơn, chẩn đoán và kết thúc khám làm trên bản đầy đủ/, ''))) throw new Error('có nút kê đơn/kết thúc khám trên điện thoại');
     await noOverflow('chi tiết'); await smallButtons('chi tiết');

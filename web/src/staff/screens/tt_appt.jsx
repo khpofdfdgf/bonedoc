@@ -72,7 +72,7 @@ export default function TtAppt({ params }) {
                 <div className="tt-actions" style={{ marginTop: 12 }}>
                   {past ? <Btn kind="secondary" icon="user-check" busy={busy === 'ns'} onClick={noShow}>Đánh dấu vắng mặt</Btn> : null}
                   <Btn kind="danger" icon="x" onClick={() => { setCancel(true); setErr(''); }}>Hủy lịch hẹn</Btn>
-                  <Btn kind="ghost" icon="panel-left" onClick={() => { location.href = '/#appointments'; }}>Đổi giờ ở bản đầy đủ</Btn>
+                  <Btn kind="ghost" icon="panel-left" onClick={() => { location.href = '/quan-ly#appointments'; }}>Đổi giờ ở bản đầy đủ</Btn>
                 </div>
               ) : null}
               <Sheet open={cancel} onClose={() => setCancel(false)} title="Hủy lịch hẹn"

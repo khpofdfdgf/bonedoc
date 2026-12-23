@@ -211,7 +211,7 @@ namespace Bonedoc
             }
 
             string browser = FindBrowser();
-            string target = url + "/";
+            string target = url + "/quan-ly";   // phần mềm nhân viên (gốc / là trang giới thiệu)
             if (browser == null)
             {
                 if (dry) { Out("MO-MAC-DINH " + target); return 0; }

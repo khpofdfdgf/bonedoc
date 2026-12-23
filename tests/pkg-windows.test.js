@@ -74,9 +74,9 @@ test('Bonedoc.exe: thông tin phiên bản và --in-lenh in đúng lệnh trình
   assert.equal(r.status, 0);
   const line = r.stdout.trim();
   const browser = /^"([^"]+(msedge|chrome)\.exe)" /.exec(line);
-  if (!browser) { assert.match(line, /^MO-MAC-DINH http:\/\/192\.168\.1\.10:3000\/$/); return; }   // máy không có Edge / Chrome
+  if (!browser) { assert.match(line, /^MO-MAC-DINH http:\/\/192\.168\.1\.10:3000\/quan-ly$/); return; }   // máy không có Edge / Chrome
   assert.ok(fs.existsSync(browser[1]));
-  assert.ok(line.includes(`--app="http://192.168.1.10:3000/"`));
+  assert.ok(line.includes(`--app="http://192.168.1.10:3000/quan-ly"`));
   assert.ok(line.includes(`--user-data-dir="${prof}"`));
   assert.ok(!fs.existsSync(cfg), '--in-lenh không được ghi cấu hình');
   // địa chỉ sai
@@ -86,7 +86,7 @@ test('Bonedoc.exe: thông tin phiên bản và --in-lenh in đúng lệnh trình
   }
   // đọc địa chỉ từ settings.json
   fs.mkdirSync(cfg, { recursive: true }); fs.writeFileSync(path.join(cfg, 'settings.json'), '{"url":"https://pk.example.vn"}');
-  assert.ok(run(['--in-lenh']).stdout.includes('--app="https://pk.example.vn/"'));
+  assert.ok(run(['--in-lenh']).stdout.includes('--app="https://pk.example.vn/quan-ly"'));
 });
 
 test('bộ cài app khách: tệp trong gói, cài vào thư mục thử', (t) => {

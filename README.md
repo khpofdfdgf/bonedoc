@@ -18,7 +18,8 @@ cd U:\baichientruong
 node server.js
 ```
 
-- Phòng khám: http://127.0.0.1:3000 (mã phòng khám + tên đăng nhập + mật khẩu, thêm mã 2FA nếu đã bật).
+- Trang giới thiệu phần mềm: http://127.0.0.1:3000 (gốc luôn là trang giới thiệu, có nút **Đăng nhập**).
+- Phòng khám: http://127.0.0.1:3000/quan-ly (mã phòng khám + tên đăng nhập + mật khẩu, thêm mã 2FA nếu đã bật). `/dang-nhap` cũng chuyển tới đây.
 - App bệnh nhân: http://127.0.0.1:3000/app (số điện thoại hoặc email + mã, hoặc mật khẩu nếu đã đặt). Khi chạy thử với `DEV_OTP=1`, mã hiện ngay trên màn hình.
 - App nhân viên trên điện thoại: http://127.0.0.1:3000/m (cùng tài khoản nhân viên; mỗi vai trò một app).
 - Cổng quản trị nền tảng: http://127.0.0.1:3000/platform (tài khoản `sysadmin`).

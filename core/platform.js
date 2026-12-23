@@ -16,15 +16,16 @@ const { DatabaseSync } = require('node:sqlite');
 const C = require('./crypto');
 const T = require('./totp');
 const QR = require('./qr');
-const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUBLIC, WEB_DIST } = require('./app');
+const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUBLIC, WEB_DIST, STAFF_PATH } = require('./app');
 const { createSite } = require('./site-html');
 
 const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 30);
 // Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
 // /m: app nhân viên trên điện thoại (theo vai trò: KTV, bác sĩ, điều dưỡng, dược sĩ, tiếp tân, chủ/quản lý).
-const STATIC_ALIAS = { '/platform': '/platform.html', '/app': '/patient.html', '/app/': '/patient.html', '/m/': '/staff.html' };
+// Gốc / là trang giới thiệu phần mềm (core/site-html.js); phần mềm nhân viên trên máy tính ở /quan-ly (STAFF_PATH).
+const STATIC_ALIAS = { '/platform': '/platform.html', '/app': '/patient.html', '/app/': '/patient.html', '/m/': '/staff.html', [STAFF_PATH]: '/index.html' };
 // /m -> /m/: phạm vi service worker của app nhân viên là /m/ (phạm vi /m sẽ chứa cả /modules/*, /me... vì phạm vi so theo tiền tố chuỗi).
-const REDIRECT = { '/m': '/m/' };
+const REDIRECT = { '/m': '/m/', [STAFF_PATH + '/']: STAFF_PATH, '/dang-nhap': STAFF_PATH };
 const CODE_RE = /^[A-Z0-9]{3,12}$/;
 // Tính năng theo gói. Hóa đơn điện tử có ở MỌI gói: bán dịch vụ phải xuất hóa đơn điện tử theo quy định.
 const DEFAULT_PLANS = [

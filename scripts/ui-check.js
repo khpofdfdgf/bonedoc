@@ -175,7 +175,7 @@ async function main() {
         if (onlyKeys) keys = keys.filter((k) => onlyKeys.includes(k));
         let first = true;
         for (const key of keys) {
-          const r = await B.visit(first ? `${base}/?ui=${encodeURIComponent(user)}#${key}` : null, key, { wait: Number(A.wait) || 400 });
+          const r = await B.visit(first ? `${base}/quan-ly?ui=${encodeURIComponent(user)}#${key}` : null, key, { wait: Number(A.wait) || 400 });
           first = false;
           r.user = (code === 'PK001' ? '' : code + ':') + user;
           if (!A['no-shots']) r.shot = await B.shot(path.join(shotDir, `${r.user.replace(':', '_')}__${key}${sfx}.png`), !!A.full);
@@ -220,7 +220,7 @@ async function main() {
     // ---- 4d. Kịch bản tương tác: --flow scripts/ui-flows/a.js,b.js
     //   module.exports = async ({ B, base, pw, step, shot, login }) => {
     //     await login('tieptan_kv1');                         // đăng nhập + mở app
-    //     await step('mở trang', async () => { await B.goto(base + '/#patients'); return B.exists('[data-page="patients"]'); });
+    //     await step('mở trang', async () => { await B.goto(base + '/quan-ly#patients'); return B.exists('[data-page="patients"]'); });
     //   };  step trả false hoặc ném lỗi = thất bại; trả chuỗi = ghi chú. Lỗi console / API 5xx trong bước cũng là thất bại.
     for (const f of list(A.flow) || []) {
       const name = path.basename(f, '.js');
@@ -244,7 +244,7 @@ async function main() {
       const login = async (user, code = 'PK001') => {
         const me = await B.loginClinic(base, code, user, PW);
         if (!me.ok) throw new Error('đăng nhập ' + user + ': ' + me.error);
-        await B.goto(base + '/');
+        await B.goto(base + '/quan-ly');   // phần mềm nhân viên (gốc / là trang giới thiệu)
         return me;
       };
       try {

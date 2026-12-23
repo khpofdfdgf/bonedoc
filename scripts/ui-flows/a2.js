@@ -1,7 +1,7 @@
 // Kịch bản nhóm A2: tổng quan quản trị, báo cáo tự tạo + CSV, tích hợp, dữ liệu cá nhân, thuê bao.
 //   node scripts/ui-check.js --build --entries index --pages adm_dashboard,adm_reports,adm_integrations,adm_privacy,sub_billing --users none --flow scripts/ui-flows/a2.js --out "$env:KIROCREW_SCRATCH\react-a2\flow"
 module.exports = async ({ B, base, step, shot, login, sleep }) => {
-  const open = async (key) => { await B.goto(`${base}/#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
+  const open = async (key) => { await B.goto(`${base}/quan-ly#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
   const has = (text, scope = 'body') => B.waitFor(`document.querySelector(${JSON.stringify(scope)}).innerText.includes(${JSON.stringify(text)})`);
   // Bấm nút/liên kết/thẻ theo chữ hiển thị (trong phạm vi scope)
   const clickText = async (text, scope = '[data-page]') => {

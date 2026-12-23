@@ -16,7 +16,7 @@
 //     body? (HTML DỰNG SẴN, nhà cung cấp tự thoát / dùng core/md.js; nên dùng ssrPage() dưới đây),
 //     redirect? ('/phan-mem/bai-viet/slug-moi': chuyển hướng 301, phải là đường dẫn công khai hợp lệ),
 //     ogType? ('website' | 'article'), published?, modified? (ISO, cho bài viết) }
-//   urls({ origin }) -> ['/phan-mem', { loc: '/phan-mem/bai-viet/x', lastmod: '2026-12-22' }, ...]   (sitemap.xml)
+//   urls({ origin }) -> ['/', { loc: '/phan-mem/bai-viet/x', lastmod: '2026-12-22' }, ...]   (sitemap.xml)
 //   asset(name) -> { type, body: Buffer } | null       (chỉ section 'guide': /huong-dan/img/<name>)
 // Phần 'clinic' và 'survey' có sẵn ở đây: gọi dịch vụ của phòng khám (ctx.services.site.publicMeta / .sitemap, ctx.services.survey.publicMeta).
 // /robots.txt và /sitemap.xml cũng do đây trả. Mọi giá trị chèn vào HTML đều được thoát; JSON-LD thoát '<', '>', '&'.
@@ -53,13 +53,14 @@ function matchSite(pathname) {
     return { section: 'survey', code: m[1].toUpperCase(), page: m[2], sub: '' };
   }
   if (p === '/tai-app') return { section: 'getapp', code: null, page: '', sub: '' };
+  if (p === '/') return { section: 'software', code: null, page: '', sub: '' };   // gốc luôn là trang giới thiệu phần mềm
   return null;
 }
 // Ngược lại của matchSite: { section, code, page, sub } -> đường dẫn.
 function pathOf(m) {
   const tail = (m.page ? '/' + m.page : '') + (m.sub ? '/' + m.sub : '');
   if (m.section === 'clinic') return `/pk/${m.code}${tail}`;
-  if (m.section === 'software') return `/phan-mem${tail}`;
+  if (m.section === 'software') return m.page ? `/phan-mem${tail}` : '/';   // trang giới thiệu ở gốc, trang con ở /phan-mem/...
   if (m.section === 'guide') return `/huong-dan${tail}`;
   if (m.section === 'survey') return `/khao-sat/${m.code}/${m.page}`;
   return '/tai-app';
@@ -93,7 +94,7 @@ function headTags(meta, { url, origin } = {}) {
   return t.join('\n  ');
 }
 
-// JSON-LD BreadcrumbList: items = [['Bonedoc', '/phan-mem'], ['Tính năng', '/phan-mem/tinh-nang'], ...] (đường dẫn cùng gốc).
+// JSON-LD BreadcrumbList: items = [['Bonedoc', '/'], ['Tính năng', '/phan-mem/tinh-nang'], ...] (đường dẫn cùng gốc).
 function crumbsLd(origin, items) {
   return { '@context': 'https://schema.org', '@type': 'BreadcrumbList',
     itemListElement: items.map(([name, p], k) => ({ '@type': 'ListItem', position: k + 1, name: clip(name, 110), ...(origin && p ? { item: origin + p } : {}) })) };
@@ -102,9 +103,9 @@ function crumbsLd(origin, items) {
 // Khung HTML dựng sẵn cho meta.body (mọi chữ được thoát, trừ `html` là HTML ĐÃ an toàn, vd. kết quả core/md.js render()).
 //   ssrPage({ brand, home, nav: [{ href, label }], crumbs: [[label, href]], h1, lead, html, foot: [{ href, label }] })
 const safePath = (h) => (typeof h === 'string' && /^\/[A-Za-z0-9/_.?=&%#-]{0,300}$/.test(h) && !h.startsWith('//') ? h : null);
-function ssrPage({ brand = 'Bonedoc', home = '/phan-mem', nav = [], crumbs = [], h1 = '', lead = '', html = '', foot = [] } = {}) {
+function ssrPage({ brand = 'Bonedoc', home = '/', nav = [], crumbs = [], h1 = '', lead = '', html = '', foot = [] } = {}) {
   const link = (l) => (safePath(l.href) ? `<a href="${esc(l.href)}">${esc(l.label)}</a>` : esc(l.label));
-  const out = [`<div class="sx-ssr">`, `<header class="sx-ssr-head"><a href="${esc(safePath(home) || '/phan-mem')}"><b>${esc(brand)}</b></a>`];
+  const out = [`<div class="sx-ssr">`, `<header class="sx-ssr-head"><a href="${esc(safePath(home) || '/')}"><b>${esc(brand)}</b></a>`];
   if (nav.length) out.push(`<nav aria-label="Các trang">${nav.map(link).join(' · ')}</nav>`);
   out.push('</header>', '<main id="sx-main" class="sx-ssr-main">');
   if (crumbs.length) out.push(`<nav class="sx-ssr-crumbs" aria-label="Đường dẫn">${crumbs.map(([label, href]) => link({ label, href })).join(' › ')}</nav>`);
@@ -130,7 +131,7 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
 
   register('software', {
     meta: ({ page, sub }) => (sub ? null : SOFTWARE_PAGES[page] ?? null),
-    urls: () => Object.keys(SOFTWARE_PAGES).map((k) => (k ? '/phan-mem/' + k : '/phan-mem')),
+    urls: () => Object.keys(SOFTWARE_PAGES).map((k) => (k ? '/phan-mem/' + k : '/')),
   });
   register('getapp', {
     meta: () => ({ title: 'Tải app Bonedoc cho người bệnh', description: 'Cài app Bonedoc trên điện thoại Android, iPhone hoặc máy tính để đặt khám, xem kết quả, đơn thuốc và nhắc tái khám.' }),
@@ -255,7 +256,7 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
   function robots(req, res) {
     const origin = originOf(req);
     // Ảnh chia sẻ (og:image) nằm dưới /api/...: cho robot tải được (rà soát Đợt 9, A-10).
-    const lines = ['User-agent: *', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg',
+    const lines = ['User-agent: *', 'Allow: /$', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg',
       'Allow: /api/public/site/media/', 'Allow: /api/platform/public/posts/media/', 'Disallow: /'];
     if (origin) lines.push('', `Sitemap: ${origin}/sitemap.xml`);
     return sendText(res, req, 200, 'text/plain; charset=utf-8', lines.join('\n') + '\n', 'public, max-age=3600');
@@ -293,6 +294,8 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null }) {
     if (url.pathname === '/sitemap.xml') { sitemap(req, res); return true; }
     const img = GUIDE_IMG.exec(url.pathname);
     if (img) { guideAsset(req, res, img[1]); return true; }
+    // Trang giới thiệu đã chuyển về gốc: /phan-mem -> / (301, địa chỉ cũ giữ được thứ hạng tìm kiếm)
+    if (/^\/phan-mem\/?$/.test(url.pathname)) { send(res, req, 301, { Location: '/' + url.search, 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain; charset=utf-8' }, 'Moved'); return true; }
     const m = matchSite(url.pathname);
     if (!m) return false;
     if (!pageRate(req)) { send(res, req, 429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60', 'Cache-Control': 'no-store' }, 'Quá nhiều yêu cầu, vui lòng thử lại sau một phút.'); return true; }

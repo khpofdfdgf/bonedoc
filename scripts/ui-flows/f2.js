@@ -18,7 +18,7 @@ module.exports = async ({ B, base, step, login, shot, sleep }) => {
   const pageText = () => B.ev("document.querySelector('[data-page]')?.innerText || ''");
   const has = (t) => B.waitFor(`(document.querySelector('[data-page]')?.innerText || '').includes(${js(t)})`);
   const toastHas = (re) => B.waitFor(`/${re}/.test((document.querySelector('#toast') || {}).textContent || '')`);
-  const openPage = async (key) => { await B.goto(`${base}/#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
+  const openPage = async (key) => { await B.goto(`${base}/quan-ly#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
   const dlgSubmit = async () => { await B.click('dialog[open] button[type=submit]'); };
 
   // ---- 0. Dữ liệu: hai lượt khám BHYT đã thu tiền (một chưa xuất hóa đơn)

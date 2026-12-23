@@ -68,7 +68,7 @@ export default function MtDebt() {
               </div>
             ) : <p className="pa-muted">Chưa có hóa đơn.</p>}
             <p className="pa-muted">Hóa đơn đã xuất có nút "Tải hóa đơn (XML)" để lưu tệp về máy. Chỉ tải được hóa đơn của chính đơn vị bạn.</p>
-            <Item icon="external" title="Mở bản đầy đủ" href="/#ph_ptl_debt" />
+            <Item icon="external" title="Mở bản đầy đủ" href="/quan-ly#ph_ptl_debt" />
           </Section>
         )}
       </MtLoad>

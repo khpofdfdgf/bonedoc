@@ -103,7 +103,7 @@ function Body({ o, reload }) {
         <div className={'cd-note ' + rep.tone} data-cd="report"><b>{rep.title}</b>{rep.text}</div>
       </Section>
 
-      <Item icon="external" title="Mở bản đầy đủ (máy tính)" href="/#img_ptl_orders" />
+      <Item icon="external" title="Mở bản đầy đủ (máy tính)" href="/quan-ly#img_ptl_orders" />
 
       <Sheet open={slotOpen} title="Hẹn giờ chụp" onClose={() => setSlotOpen(false)}
         footer={<><Btn kind="secondary" onClick={() => setSlotOpen(false)}>Hủy</Btn><Btn busy={savingSlot} onClick={onSlot} data-cd="slot-save">Lưu giờ hẹn</Btn></>}>

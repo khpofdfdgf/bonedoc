@@ -9,9 +9,10 @@ const solutions = require('./solutions');
 const TEXT = { ...require('./features-a'), ...require('./features-b'), ...require('./features-c') };
 
 const BASE = '/phan-mem';
+const HOME = '/';   // trang giới thiệu ở gốc; trang con ở /phan-mem/...
 const NAV = [
-  { href: BASE, label: 'Giới thiệu' }, { href: BASE + '/tinh-nang', label: 'Tính năng' }, { href: BASE + '/giai-phap', label: 'Giải pháp' },
-  { href: BASE + '/bang-gia', label: 'Bảng giá' }, { href: BASE + '/bai-viet', label: 'Bài viết' }, { href: '/huong-dan', label: 'Hướng dẫn' }, { href: BASE + '/dung-thu', label: 'Dùng thử' },
+  { href: HOME, label: 'Giới thiệu' }, { href: BASE + '/tinh-nang', label: 'Tính năng' }, { href: BASE + '/giai-phap', label: 'Giải pháp' },
+  { href: BASE + '/bang-gia', label: 'Bảng giá' }, { href: BASE + '/bai-viet', label: 'Bài viết' }, { href: '/huong-dan', label: 'Hướng dẫn' }, { href: BASE + '/dung-thu', label: 'Dùng thử' }, { href: '/quan-ly', label: 'Đăng nhập' },
 ];
 const FOOT = [
   { href: BASE + '/hoi-dap', label: 'Hỏi đáp' }, { href: '/huong-dan', label: 'Hướng dẫn' }, { href: BASE + '/dieu-khoan', label: 'Điều khoản sử dụng' },
@@ -34,7 +35,7 @@ const PAGES = {
 const link = (href, label) => `<a href="${esc(href)}">${esc(label)}</a>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const vnDate = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
-const wrap = ({ crumbs = [], h1, lead, html }) => ssrPage({ brand: 'Bonedoc', home: BASE, nav: NAV, crumbs: [['Bonedoc', BASE], ...crumbs], h1, lead, html, foot: FOOT });
+const wrap = ({ crumbs = [], h1, lead, html }) => ssrPage({ brand: 'Bonedoc', home: HOME, nav: NAV, crumbs: [['Bonedoc', HOME], ...crumbs], h1, lead, html, foot: FOOT });
 
 const groupOf = (slug) => spec.bySlug.get(slug);
 const textOf = (slug) => TEXT[slug] || null;
@@ -63,7 +64,7 @@ function createPages(deps) {
     return { '@context': 'https://schema.org', '@type': 'Organization', name: c.name, taxID: c.tax_code, ...(c.address ? { address: c.address } : {}), ...(c.phone ? { telephone: c.phone } : {}), ...(c.email ? { email: c.email } : {}) };
   };
   // Mọi trang: BreadcrumbList + (nếu có) Organization
-  const ld = (origin, crumbs, extra = []) => [crumbsLd(origin, [['Bonedoc', BASE], ...crumbs]), ...extra].filter(Boolean);
+  const ld = (origin, crumbs, extra = []) => [crumbsLd(origin, [['Bonedoc', HOME], ...crumbs]), ...extra].filter(Boolean);
   const out = (key, origin, crumbs, body, extra = {}, extraLd = []) => ({ ...PAGES[key], ...extra, body, jsonld: ld(origin, crumbs, extraLd) });
 
   function home(origin) {
@@ -201,7 +202,7 @@ function createPages(deps) {
   }
 
   function urls() {
-    const u = [BASE, ...Object.keys(PAGES).filter(Boolean).map((k) => `${BASE}/${k}`)];
+    const u = [HOME, ...Object.keys(PAGES).filter(Boolean).map((k) => `${BASE}/${k}`)];
     for (const g of spec.GROUPS) u.push(`${BASE}/tinh-nang/${g.slug}`);
     for (const s of solutions) u.push(`${BASE}/giai-phap/${s.slug}`);
     for (const p of blog()?.sitemap() || []) u.push({ loc: `${BASE}/bai-viet/${p.slug}`, lastmod: p.lastmod });

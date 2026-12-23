@@ -11,7 +11,7 @@ module.exports = async ({ B, base, step, shot, login }) => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const confirmOk = async () => { must(await B.waitFor("document.querySelector('button[form=\"ask-form\"]')", 6000), 'không thấy hộp xác nhận'); await B.click('button[form="ask-form"]'); };
   const openEditor = async () => {
-    await B.goto(base + '/#site_editor');
+    await B.goto(base + '/quan-ly#site_editor');
     await ST.reload(B);
     must(await B.waitFor("document.querySelector('[data-page=\"site_editor\"] .se-bar')", 15000), 'không mở được trang soạn');
   };

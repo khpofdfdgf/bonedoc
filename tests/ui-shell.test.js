@@ -70,6 +70,8 @@ test('tệp tĩnh: bản dựng React trước, public/ sau; lưu đệm đúng;
     assert.equal(await old.text(), 'cu()');
     const again = await fetch(base + '/', { headers: { 'If-Modified-Since': home.headers.get('last-modified') } });
     assert.equal(again.status, 304);
+    const staff = await fetch(base + '/quan-ly');   // phần mềm nhân viên cũng mở ở /quan-ly
+    assert.equal(staff.status, 200); assert.match(await staff.text(), /id="root"/);
     for (const bad of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt', '/%00', '/khong-co.js']) {
       const r = await fetch(base + bad);
       assert.ok(r.status === 404 || r.status === 400, `${bad} -> ${r.status}`);

@@ -3,7 +3,7 @@
 //   node scripts/ui-check.js --build --entries index,platform --users none --flow scripts/ui-flows/ch9.js --out "$env:KIROCREW_SCRATCH\ch-ch9"
 //   thêm --mobile để chạy lại trên màn hình 390 px
 module.exports = async ({ B, base, pw, step, shot, login, sleep }) => {
-  const open = async (key, params = '') => { await B.goto(`${base}/#${key}${params}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
+  const open = async (key, params = '') => { await B.goto(`${base}/quan-ly#${key}${params}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
   const call = (method, url, body) => B.ev(`fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'clinic' }${body ? ', body: JSON.stringify(' + JSON.stringify(body) + ')' : ''} }).then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))`);
   // Đặt giá trị cho ô (kể cả ô giờ) theo cách React nhận được
   const setVal = (sel, v) => B.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; const d = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value'); d.set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);

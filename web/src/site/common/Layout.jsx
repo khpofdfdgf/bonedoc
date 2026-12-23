@@ -47,7 +47,7 @@ export function SiteFooter({ children, links = [] }) {
       <div className="sx-wrap">
         {children}
         {links.length > 0 && <nav className="sx-foot-links" aria-label="Liên kết">{links.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}</nav>}
-        <p className="sx-foot-by">Phát triển trên nền tảng <a href="/phan-mem">Bonedoc</a></p>
+        <p className="sx-foot-by">Phát triển trên nền tảng <a href="/">Bonedoc</a></p>
       </div>
     </footer>
   );
@@ -102,9 +102,9 @@ export function ErrorBox({ error, onRetry }) {
 export function NotFound({ title = 'Không tìm thấy trang', children }) {
   useTitle(title + ' - Bonedoc');
   return (
-    <Page header={<SiteHeader brand="Bonedoc" href="/phan-mem" />} footer={<SiteFooter />}>
+    <Page header={<SiteHeader brand="Bonedoc" href="/" />} footer={<SiteFooter />}>
       <Section title={title}>
-        {children || <p>Địa chỉ này không có hoặc đã đổi. <a href="/phan-mem">Về trang Bonedoc</a></p>}
+        {children || <p>Địa chỉ này không có hoặc đã đổi. <a href="/">Về trang Bonedoc</a></p>}
       </Section>
     </Page>
   );

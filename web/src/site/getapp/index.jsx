@@ -40,8 +40,8 @@ export default function GetApp() {
 
   return (
     <Page
-      header={<SiteHeader brand="Bonedoc" href="/phan-mem" nav={clinic ? [{ key: 'pk', href: clinicPath(clinic.code), label: clinic.name }] : []} current="" />}
-      footer={<SiteFooter links={[{ href: '/phan-mem', label: 'Về phần mềm Bonedoc' }]} />}
+      header={<SiteHeader brand="Bonedoc" href="/" nav={clinic ? [{ key: 'pk', href: clinicPath(clinic.code), label: clinic.name }] : []} current="" />}
+      footer={<SiteFooter links={[{ href: '/', label: 'Về phần mềm Bonedoc' }]} />}
     >
       <section className="sx-hero ga-hero">
         <div className="sx-wrap ga-hero-in">

@@ -105,12 +105,12 @@ test('kịch bản khởi chạy: cú pháp bash và lệnh in ra (--in-lenh)', 
   // không có Chrome: trình duyệt mặc định, địa chỉ điền sẵn lúc dựng
   let r = sh(['--in-lenh']);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), `open ${URL_BUILT}/`);
+  assert.equal(r.stdout.trim(), `open ${URL_BUILT}/quan-ly`);
 
   // có Chrome: chế độ app, hồ sơ riêng
   fs.mkdirSync(path.join(dir, 'apps', 'Google Chrome.app'), { recursive: true });
   r = sh(['--in-lenh']);
-  assert.match(r.stdout, /^open -na Google Chrome --args --app=https:\/\/phongkham\.example\.vn\/ --user-data-dir=\S*home\/Library\/Application Support\/Bonedoc\/Profile --no-first-run /);
+  assert.match(r.stdout, /^open -na Google Chrome --args --app=https:\/\/phongkham\.example\.vn\/quan-ly --user-data-dir=\S*home\/Library\/Application Support\/Bonedoc\/Profile --no-first-run /);
   // Edge ưu tiên sau Chrome: bỏ Chrome, có Edge
   fs.rmSync(path.join(dir, 'apps', 'Google Chrome.app'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'apps', 'Microsoft Edge.app'));
@@ -120,11 +120,11 @@ test('kịch bản khởi chạy: cú pháp bash và lệnh in ra (--in-lenh)', 
   const conf = path.join(dir, 'home', 'Library', 'Application Support', 'Bonedoc');
   fs.mkdirSync(conf, { recursive: true });
   fs.writeFileSync(path.join(conf, 'server-url'), 'https://khac.example.vn/\n');
-  assert.match(sh(['--in-lenh']).stdout, /--app=https:\/\/khac\.example\.vn\/ /);
-  assert.match(sh(['--in-lenh', '--cai-dat']).stdout, new RegExp('--app=' + URL_BUILT.replace(/\./g, '\\.') + '/ '));
+  assert.match(sh(['--in-lenh']).stdout, /--app=https:\/\/khac\.example\.vn\/quan-ly /);
+  assert.match(sh(['--in-lenh', '--cai-dat']).stdout, new RegExp('--app=' + URL_BUILT.replace(/\./g, '\\.') + '/quan-ly '));
   // địa chỉ lưu hỏng bị bỏ qua
   fs.writeFileSync(path.join(conf, 'server-url'), 'javascript:alert(1)\n');
-  assert.match(sh(['--in-lenh']).stdout, new RegExp('--app=' + URL_BUILT.replace(/\./g, '\\.') + '/ '));
+  assert.match(sh(['--in-lenh']).stdout, new RegExp('--app=' + URL_BUILT.replace(/\./g, '\\.') + '/quan-ly '));
 
   // bản dựng không có địa chỉ và chưa lưu gì: báo lỗi, không mở gì
   fs.rmSync(path.join(res, 'default-url.txt')); fs.rmSync(path.join(conf, 'server-url'));

@@ -1,7 +1,7 @@
 // Kịch bản nhóm P1: danh mục thuốc, nhà cung cấp, kho (nhập lô, chuyển kho, kiểm kê), báo cáo, tải tệp.
 //   node scripts/ui-check.js --build --pages ph_stock,ph_suppliers,ph_drugs,ph_returns_in,ph_reports --users none --flow scripts/ui-flows/p1.js --out "$env:KIROCREW_SCRATCH\react-p1\flow"
 module.exports = async ({ B, base, step, shot, login, sleep }) => {
-  const open = async (key) => { await B.goto(`${base}/#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
+  const open = async (key) => { await B.goto(`${base}/quan-ly#${key}`); return B.waitFor(`document.querySelector('[data-page="${key}"]')`); };
   const has = (text, scope = '[data-page]') => B.waitFor(`(document.querySelector(${JSON.stringify(scope)}) || {}).innerText && document.querySelector(${JSON.stringify(scope)}).innerText.includes(${JSON.stringify(text)})`);
   const clickText = async (text, scope = '[data-page]') => {
     const ok = await B.ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button, ' + scope + ' a')})].find((x) => x.textContent.trim().includes(${JSON.stringify(text)}) && !x.disabled); if (!b) return false; b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`);
@@ -64,7 +64,7 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
     return !!(ok1 && ok2);
   });
   await step('danh mục thuốc: nhập CSV (tải tệp) + tải tệp mẫu', async () => {
-    await B.goto(`${base}/#ph_drugs`);
+    await B.goto(`${base}/quan-ly#ph_drugs`);
     await B.waitFor(`document.querySelector('[data-page="ph_drugs"] table')`);
     await clickText('Nhập từ CSV');
     await clickText('Tải tệp mẫu');

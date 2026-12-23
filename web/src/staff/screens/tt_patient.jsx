@@ -58,7 +58,7 @@ export default function TtPatient({ params }) {
               ) : null}
               <AppLink patientId={p.id} />
               <div className="pa-list" style={{ marginTop: 12 }}>
-                <Item icon="panel-left" title="Mở bản đầy đủ" sub="Sửa hồ sơ, BHYT, đồng ý dữ liệu" href="/#patients" />
+                <Item icon="panel-left" title="Mở bản đầy đủ" sub="Sửa hồ sơ, BHYT, đồng ý dữ liệu" href="/quan-ly#patients" />
               </div>
               <VisitSheet open={reg} patient={p} onClose={() => { setReg(false); if (done) st.reload(); }} onDone={() => setDone(true)} />
             </>

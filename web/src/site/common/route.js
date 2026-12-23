@@ -1,6 +1,6 @@
 // Đường dẫn trang web công khai (Đợt 6, mở rộng Đợt 9). CÙNG quy tắc với core/site-html.js matchSite (tests/site-foundation.test.js so khớp hai bên).
 //   /pk/<MÃ>[/<trang>[/<mục>]]      -> { section: 'clinic', code, page, sub }
-//   /phan-mem[/<trang>[/<mục>]]     -> { section: 'software', page, sub }
+//   / , /phan-mem[/<trang>[/<mục>]] -> { section: 'software', page, sub }   (gốc / = trang giới thiệu; /phan-mem chuyển về /)
 //   /huong-dan[/<nhóm>[/<bài>]]     -> { section: 'guide', page, sub }
 //   /khao-sat/<MÃ>/<mã phiếu>       -> { section: 'survey', code, page: mã phiếu }
 //   /tai-app                        -> { section: 'getapp' }
@@ -28,12 +28,15 @@ export function matchSite(pathname) {
     return { section: 'survey', code: m[1].toUpperCase(), page: m[2], sub: '' };
   }
   if (p === '/tai-app') return { section: 'getapp', code: null, page: '', sub: '' };
+  if (p === '/') return { section: 'software', code: null, page: '', sub: '' };   // gốc luôn là trang giới thiệu phần mềm
   return null;
 }
 
 const tail = (page, sub) => (page ? '/' + page : '') + (page && sub ? '/' + sub : '');
 export const clinicPath = (code, page = '', sub = '') => `/pk/${code}${tail(page, sub)}`;
-export const softwarePath = (page = '', sub = '') => `/phan-mem${tail(page, sub)}`;
+export const softwarePath = (page = '', sub = '') => (page ? `/phan-mem${tail(page, sub)}` : '/');   // trang giới thiệu ở gốc
+// Phần mềm nhân viên trên máy tính (đăng nhập phòng khám). Cùng giá trị với STAFF_PATH ở core/app.js.
+export const STAFF_PATH = '/quan-ly';
 export const guidePath = (group = '', article = '') => `/huong-dan${tail(group, article)}`;
 export const surveyPath = (code, token) => `/khao-sat/${code}/${token}`;
 export const GETAPP_PATH = '/tai-app';

@@ -27,6 +27,9 @@ test('nền trang web: quy tắc đường dẫn máy chủ = giao diện', asyn
   const web = await import(pathToFileURL(path.join(__dirname, '..', 'web', 'src', 'site', 'common', 'route.js')).href);
   for (const p of SAMPLES) assert.deepEqual(web.matchSite(p), matchSite(p), p);
   assert.deepEqual(matchSite('/pk/pk001/'), { section: 'clinic', code: 'PK001', page: '', sub: '' });
+  assert.deepEqual(matchSite('/'), { section: 'software', code: null, page: '', sub: '' }, 'gốc là trang giới thiệu');
+  assert.equal(pathOf(matchSite('/')), '/'); assert.equal(pathOf(matchSite('/phan-mem/bang-gia')), '/phan-mem/bang-gia');
+  assert.equal(matchSite('/quan-ly'), null, 'phần mềm nhân viên không phải trang công khai');
   assert.deepEqual(matchSite('/pk/PK001/bac-si/12'), { section: 'clinic', code: 'PK001', page: 'bac-si', sub: '12' });
   assert.equal(matchSite('/pk/PK001/a/b/c'), null);
   assert.equal(matchSite('/phan-mem/<x>'), null);
@@ -128,11 +131,13 @@ test('nền trang web: nhà cung cấp do mô-đun nền tảng đăng ký, JSON
     assert.ok(!r.text.includes('</script><script>alert'), 'JSON-LD không thoát ra được thẻ script');
     assert.equal((await s.get('/phan-mem/khong-co')).status, 404);
     assert.equal((await s.get('/tai-app')).status, 200, 'phần getapp có sẵn nội dung mặc định');
-    const h = await s.get('/phan-mem', 'HEAD');
+    const h = await s.get('/', 'HEAD');   // gốc = trang giới thiệu phần mềm
     assert.equal(h.status, 200); assert.equal(h.text, '');
+    const mv = await s.get('/phan-mem');
+    assert.equal(mv.status, 301);
     const rb = await s.get('/robots.txt');
     assert.equal(rb.status, 200);
-    for (const line of ['Allow: /pk/', 'Allow: /phan-mem', 'Allow: /tai-app', 'Allow: /assets/', 'Disallow: /']) assert.ok(rb.text.split('\n').includes(line), line);
+    for (const line of ['Allow: /$', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /tai-app', 'Allow: /assets/', 'Disallow: /']) assert.ok(rb.text.split('\n').includes(line), line);
     assert.match(rb.text, /Sitemap: http:\/\/127\.0\.0\.1:\d+\/sitemap\.xml/);
     const sm = await s.get('/sitemap.xml');
     assert.equal(sm.status, 200); assert.match(sm.type, /xml/);
@@ -249,7 +254,7 @@ test('nền trang web: API công khai của phòng khám với mã lạ -> 404 (
 test('nền trang web: chưa dựng site.html -> 503 rõ ràng', async () => {
   const s = await start({ withSite: false });
   try {
-    const r = await s.get('/phan-mem');
+    const r = await s.get('/');
     assert.equal(r.status, 503); assert.match(r.text, /Chưa dựng giao diện/);
   } finally { await s.stop(); }
 });

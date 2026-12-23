@@ -16,7 +16,7 @@ module.exports = async ({ B, base, step, shot, login, sleep }) => {
     .then(async (r) => ({ status: r.status, data: await r.json().catch(() => ({})) }))`);
   const must = (r, what) => { if (r.status >= 300) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`); return r.data; };
   const mobile = (on) => B.viewport(on ? { w: 390, h: 844, mobile: true } : { w: 1366, h: 860, mobile: false });
-  const open = async (key) => { await B.goto(`${base}/#${key}`); await B.cdp('Page.reload'); await B.settle(8000); if (!(await B.waitFor(`document.querySelector('[data-page="${key}"]')`))) throw new Error('Không mở được trang ' + key); };
+  const open = async (key) => { await B.goto(`${base}/quan-ly#${key}`); await B.cdp('Page.reload'); await B.settle(8000); if (!(await B.waitFor(`document.querySelector('[data-page="${key}"]')`))) throw new Error('Không mở được trang ' + key); };
   const clickText = async (root, text) => {
     const ok = await B.ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(root.split(',').map((r) => r.trim() + ' button').join(', '))})].find((x) => x.textContent.trim().includes(${JSON.stringify(text)}) && !x.disabled);
       if (!b) return false; b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`);

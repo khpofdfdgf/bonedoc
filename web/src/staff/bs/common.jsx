@@ -72,5 +72,5 @@ export function VitalsGrid({ vitals }) {
 
 // Liên kết sang bản đầy đủ (máy tính) cho việc phức tạp: khám, kê đơn, kết thúc khám, truy cập khẩn cấp.
 export function FullLink({ page = 'clin_exam', children = 'Khám trên máy tính' }) {
-  return <a className="pa-btn k-secondary" href={`/#${page}`} data-role="bs-full">{children}</a>;
+  return <a className="pa-btn k-secondary" href={`/quan-ly#${page}`} data-role="bs-full">{children}</a>;
 }

@@ -75,7 +75,7 @@ export default function App() {
     else if (view.name === 'setup2fa') inner = <ForcedTwoFactor onLogout={logout} onDone={boot} />;
     else {
       inner = <LoginForm title="Đăng nhập quản trị hệ thống" icon="lock" onSubmit={login}
-        footer={<p className="muted gap-top">Phòng khám đăng nhập tại <a href="/">trang phòng khám</a></p>} />;
+        footer={<p className="muted gap-top">Phòng khám đăng nhập tại <a href="/quan-ly">trang phòng khám</a></p>} />;
     }
     screen = <div id="shell"><main id="main"><AuthCard brand={BRAND}>{view.error && <div className="card warn">{view.error}</div>}{inner}</AuthCard></main></div>;
   }

@@ -5,7 +5,7 @@
 // Bước thất bại: ném lỗi.
 module.exports = async ({ B, base, step, shot, login }) => {
   const must = (cond, msg) => { if (!cond) throw new Error(msg); };
-  const open = async (key) => { await B.goto(`${base}/#${key}`); must(await B.waitFor(`document.querySelector('[data-page="${key}"]')`, 15000), 'không mở được trang ' + key); };
+  const open = async (key) => { await B.goto(`${base}/quan-ly#${key}`); must(await B.waitFor(`document.querySelector('[data-page="${key}"]')`, 15000), 'không mở được trang ' + key); };
   const clickText = async (text, scope = '[data-page]') => {
     const ok = await B.ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button, ' + scope + ' [role=tab]')})].find((x) => x.textContent.trim() === ${JSON.stringify(text)} && !x.disabled); if (!b) return false; b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`);
     must(ok, 'không thấy nút: ' + text);

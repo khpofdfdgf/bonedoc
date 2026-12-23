@@ -512,7 +512,7 @@ function routes(r, ctx, H) {
   const ORIGIN = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
   const reportLink = (runId) => {
     const origin = [cfgSetting('reception.public_url'), process.env.PUBLIC_URL].map(x => String(x || '').trim().replace(/\/+$/, '')).find(x => ORIGIN.test(x)) ?? '';
-    return `${origin}/#adm_reports?run=${runId}`;   // không có địa chỉ công khai https thì dùng đường dẫn tương đối (mẫu thư chỉ nhận https:// hoặc /...)
+    return `${origin}/quan-ly#adm_reports?run=${runId}`;   // không có địa chỉ công khai https thì dùng đường dẫn tương đối (mẫu thư chỉ nhận https:// hoặc /...)
   };
   function cfgSetting(k) { return db.get('SELECT value FROM settings WHERE key = ?', k)?.value; }
   function notifyReady(runId, u, name) {

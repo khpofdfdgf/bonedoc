@@ -71,6 +71,8 @@ class HttpError extends Error { constructor(status, msg, extra) { super(msg); th
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };   // extra: vd. { field: 'new_password' } để giao diện báo đúng ô
 
 // Bản dựng giao diện React (cd web; npm.cmd run build). public/ (nếu có) chứa tệp tĩnh thêm ngoài bản dựng.
+// Địa chỉ phần mềm nhân viên trên máy tính. Gốc / của nền tảng là trang giới thiệu (core/site-html.js).
+const STAFF_PATH = '/quan-ly';
 const WEB_DIST = process.env.WEB_DIST ? path.resolve(process.env.WEB_DIST) : path.join(__dirname, '..', 'web', 'dist');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8' };
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
@@ -252,7 +254,8 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
       }
       res.writeHead(code, h); res.end(JSON.stringify(obj));
     };
-    if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname, res, staticDirs, req);
+    // Phần mềm nhân viên ở /quan-ly (chạy cả nền tảng lẫn một phòng khám). Chạy một phòng khám (không có trang giới thiệu) thì / vẫn là phần mềm nhân viên.
+    if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname === STAFF_PATH ? '/index.html' : url.pathname, res, staticDirs, req);
 
     const route = routes.find(rt => rt.method === req.method && rt.re.test(url.pathname));
     if (!route) return send(404, { error: 'Không có API này' });
@@ -374,4 +377,4 @@ function serveStatic(p, res, dirs, req) {
   res.writeHead(404, SEC); res.end('404');
 }
 
-module.exports = { createApp, ROLES, ROLE_SCOPE, ANY, PUBLIC, HttpError, serveStatic, clientIp, rateLimiter, SEC, PROD, MIME, WEB_DIST };
+module.exports = { createApp, ROLES, ROLE_SCOPE, ANY, PUBLIC, HttpError, serveStatic, clientIp, rateLimiter, SEC, PROD, MIME, WEB_DIST, STAFF_PATH };

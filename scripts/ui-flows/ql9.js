@@ -23,7 +23,7 @@ module.exports = async ({ B, base, step, shot, login }) => {
   await step('Sao lưu: chủ phòng khám bật lịch mỗi ngày 03:00, giữ 3 bản, lưu và tải lại vẫn còn', async () => {
     await B.viewport(DESKTOP);
     await login('chu_pk');
-    await B.goto(base + '/#adm_backup');
+    await B.goto(base + '/quan-ly#adm_backup');
     await ST.reload(B);
     must(await B.waitFor("document.querySelector('[data-card=schedule]')", 15000), 'không thấy thẻ Lịch sao lưu tự động');
     must(await B.ev("!document.querySelector('[data-card=schedule] input[name=enabled]').checked"), 'mặc định phải TẮT');
@@ -54,7 +54,7 @@ module.exports = async ({ B, base, step, shot, login }) => {
 
   await step('dựng phiếu khảo sát: bệnh nhân, lượt khám xong, mời gửi bằng API', async () => {
     await login('tieptan_kv1');
-    await B.goto(base + '/');
+    await B.goto(base + '/quan-ly');
     const p = await ST.api(B, 'POST', '/api/reception/patients', { full_name: NAME, dob: '1991-02-03', gender: 'female', phone: TEL, consent: true });
     must(p.status === 200, 'tạo bệnh nhân: ' + JSON.stringify(p.data));
     const v = await ST.api(B, 'POST', '/api/reception/visits', { patient_id: p.data.id });

@@ -26,7 +26,7 @@ module.exports = async ({ B, base, step, login, shot, sleep }) => {
   };
   // Mở trang bệnh nhân của tiếp tân, tìm đúng tên (một kết quả thì tự mở chi tiết)
   const openPatient = async (name) => {
-    await B.goto(base + '/#patients');
+    await B.goto(base + '/quan-ly#patients');
     need(await B.waitFor("document.querySelector('[data-page=patients]')"), 'không mở được trang Bệnh nhân');
     await B.type('[data-page=patients] form.toolbar input', name);
     await B.press('Enter');
@@ -204,7 +204,7 @@ module.exports = async ({ B, base, step, login, shot, sleep }) => {
     await openPatient(N2);
     need(await B.waitFor("document.querySelector('[data-applink=linked]')", 8000), 'khung chưa báo Đã liên kết');
     need(/M1/.test(await B.text('[data-applink=linked]')), 'thiếu M1');
-    await B.goto(base + '/#pa_links');
+    await B.goto(base + '/quan-ly#pa_links');
     need(await B.waitFor("document.querySelector('[data-page=pa_links]')", 15000), 'không mở trang pa_links');
     need(await B.waitFor("document.querySelector('[data-page=pa_links]').innerText.includes('Đã đồng ý')", 10000), 'thiếu yêu cầu Đã đồng ý');
     const t = await B.text('[data-page=pa_links]');

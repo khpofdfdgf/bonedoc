@@ -8,7 +8,7 @@ Nhân viên đăng nhập bằng **mã phòng khám**, một trong ba thông tin
 
 ## Các bước
 
-1. Mở địa chỉ phần mềm của phòng khám.
+1. Mở địa chỉ phần mềm của phòng khám, thêm `/quan-ly` ở cuối (ví dụ `https://ten-mien-cua-ban.vn/quan-ly`). Ở trang giới thiệu, bấm **Đăng nhập** cũng tới đây.
 2. Ở ô **Mã phòng khám**, nhập mã (ví dụ `PK001`).
 3. Ở ô **Tên đăng nhập, email hoặc số điện thoại**, nhập một trong ba thứ đó.
 4. Nhập **Mật khẩu** rồi bấm **Đăng nhập**.
