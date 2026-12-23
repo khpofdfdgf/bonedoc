@@ -60,12 +60,12 @@ const text = (max = 200) => (key) => (v) => { if (/[\r\n\0]/.test(v)) bad(key, '
 const int = (min, max) => (key) => (v) => { const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) bad(key, `Cần số nguyên từ ${min} đến ${max}`); return String(n); };
 const pick = (opts) => (key) => (v) => { if (!opts.includes(v)) bad(key, 'Chọn một trong: ' + opts.join(', ')); return v; };
 const https = (key) => (v) => { let u; try { u = new URL(v); } catch { bad(key, 'Địa chỉ không hợp lệ'); } if (u.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(u.hostname)) bad(key, 'Cần địa chỉ https://'); if (u.username || u.password) bad(key, 'Không ghi tài khoản trong địa chỉ'); return v; };
-const field = (key, label, type, o = {}) => ({ key, label, group: o.group || 'main', secret: !!o.secret, kind: o.kind || 'text', options: o.options || null, hint: o.hint || '', show: o.show || null, check: type(key) });
+const field = (key, label, type, o = {}) => ({ key, label, group: o.group || 'main', secret: !!o.secret, kind: o.kind || 'text', options: o.options || null, hint: o.hint || '', show: o.show || null, max: o.max || null, check: type(key) });
 
 // GET/PUT /api/platform/<channel>/config. Lưu cần nhập lại mật khẩu admin (người mượn phiên đang mở không đổi được nơi gửi mã OTP).
 function mountConfig(pr, pctx, { channel, fields, S, status, rateLimiter }) {
   const { pdb, fail, audit } = pctx;
-  const pub = (f) => ({ key: f.key, label: f.label, group: f.group, secret: f.secret, kind: f.kind, options: f.options, hint: f.hint, show: f.show, value: f.value, set: f.set, source: f.source });
+  const pub = (f) => ({ key: f.key, label: f.label, group: f.group, secret: f.secret, kind: f.kind, options: f.options, hint: f.hint, show: f.show, max: f.max, value: f.value, set: f.set, source: f.source });
   const rl = rateLimiter({ windowMs: 15 * 60e3 });
   pr.get(`/api/platform/${channel}/config`, 'sysadmin', () => ({ fields: S.view(channel, fields).map(pub) }));
   pr.put(`/api/platform/${channel}/config`, 'sysadmin', (q) => {

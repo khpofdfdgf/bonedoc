@@ -44,12 +44,12 @@ export default function ElevateHost() {
     finally { setBusy(false); }
   };
   const ready = method === 'password' ? pw.length > 0 : code.length === 6;
-  const opts = [acc?.phone_masked && ['phone', 'Mã qua SMS'], acc?.email_masked && ['email', 'Mã qua email'], acc?.has_password && ['password', 'Mật khẩu']].filter(Boolean);
+  const opts = [acc?.phone_masked && ['phone', 'Mã qua tin nhắn'], acc?.email_masked && ['email', 'Mã qua email'], acc?.has_password && ['password', 'Mật khẩu']].filter(Boolean);
   return (
     <Sheet open={open} title="Xác nhận lại" onClose={() => close(false)}
       footer={<><Btn kind="secondary" onClick={() => close(false)}>Hủy</Btn><Btn busy={busy} disabled={!ready} onClick={() => verify()}>Xác nhận</Btn></>}>
       <p className="pa-muted">Việc này cần xác nhận lại để bảo vệ hồ sơ của bạn.
-        {method === 'password' ? ' Nhập mật khẩu của bạn.' : sent ? <> Mã đã gửi tới <b>{sent.id_masked || sent.phone_masked}</b>.</> : ' Đang gửi mã...'}</p>
+        {method === 'password' ? ' Nhập mật khẩu của bạn.' : sent ? <> Mã đã gửi{sent.channel === 'zalo' ? ' qua Zalo' : ''} tới <b>{sent.id_masked || sent.phone_masked}</b>.</> : ' Đang gửi mã...'}</p>
       {opts.length > 1 ? (
         <div className="pa-row-between pa-elevate-opts" role="group" aria-label="Cách xác nhận">
           {opts.map(([k, label]) => <Btn key={k} kind={method === k ? 'primary' : 'secondary'} aria-pressed={method === k} disabled={busy} onClick={() => pick(k)}>{label}</Btn>)}

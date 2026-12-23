@@ -57,7 +57,7 @@ function Form({ cv, org, otpRequired }) {
     try {
       const r = await postJSON('/api/platform/public/trial/otp', { phone: v.phone });
       setErr((o) => ({ ...o, phone: undefined, otp: undefined }));
-      setSent({ masked: r.phone_masked, dev: r.dev_code || null });
+      setSent({ masked: r.phone_masked, dev: r.dev_code || null, zalo: r.channel === 'zalo' });
       setWait(r.resend_in || 60);
       ref.current?.querySelector('#otp')?.focus();
     } catch (x) {
@@ -101,12 +101,12 @@ function Form({ cv, org, otpRequired }) {
         <Field id="phone" label="Số điện thoại" error={err.phone}><input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={v.phone} onChange={set('phone')} {...aria('phone')} /></Field>
       </div>
       {otpRequired && (
-        <Field id="otp" label="Mã xác nhận qua SMS" error={err.otp} hint={sent ? `Đã gửi mã tới ${sent.masked}. Mã có hiệu lực 5 phút.` : 'Bấm Gửi mã, chúng tôi nhắn mã 6 số tới số điện thoại ở trên.'}>
+        <Field id="otp" label="Mã xác nhận" error={err.otp} hint={sent ? `Đã gửi mã${sent.zalo ? ' qua Zalo' : ''} tới ${sent.masked}. Mã có hiệu lực 5 phút.` : 'Bấm Gửi mã, chúng tôi gửi mã 6 số qua Zalo hoặc tin nhắn tới số điện thoại ở trên.'}>
           <div className="sw-otp" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <input id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 số" style={{ maxWidth: 140 }} value={v.otp} onChange={set('otp')} {...aria('otp')} />
             <button type="button" className="sx-btn" id="otp-send" disabled={sending || wait > 0} onClick={sendCode}>{sending ? 'Đang gửi…' : wait > 0 ? `Gửi lại sau ${wait} giây` : sent ? 'Gửi lại mã' : 'Gửi mã'}</button>
           </div>
-          {sent?.dev && <span className="sx-hint" data-sw="dev-code">Chế độ thử (chưa gửi SMS thật): mã là {sent.dev}</span>}
+          {sent?.dev && <span className="sx-hint" data-sw="dev-code">Chế độ thử (chưa gửi tin thật): mã là {sent.dev}</span>}
         </Field>
       )}
       <Field id="email" label="Email" error={err.email}><input id="email" name="email" type="email" autoComplete="email" maxLength={254} value={v.email} onChange={set('email')} {...aria('email')} /></Field>

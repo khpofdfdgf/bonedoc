@@ -16,22 +16,29 @@
 // chỉ giữ trong lúc chờ gửi, gửi xong / lỗi / quá hạn thì xóa.
 const crypto = require('node:crypto');
 const L = require('./sms/lib');
+const Z = require('./sms/zalo');
 const { rateLimiter, PROD } = require('../../core/app');
 const { ipBucket } = require('../../core/ipbucket');
 const C = require('../../core/crypto');
 const G = require('./gateway/store');
 
-// Ô cấu hình trên trang /platform > Gửi SMS (đè biến môi trường cùng tên).
+// Ô cấu hình trên trang /platform > Gửi Zalo / SMS (đè biến môi trường cùng tên). show: chỉ hiện với nhà cung cấp đó (một hoặc danh sách).
+const SMS_ONLY = Object.keys(L.PROVIDERS).filter((k) => k !== 'zalo');   // brandname, dòng từ chối quảng cáo: Zalo không dùng
 const FIELDS = [
   G.field('SMS_PROVIDER', 'Nhà cung cấp', G.pick(Object.keys(L.PROVIDERS)), { kind: 'select', options: Object.entries(L.PROVIDERS).map(([k, p]) => ({ value: k, label: p.label })) }),
-  G.field('SMS_BRANDNAME', 'Tên thương hiệu (brandname)', G.text(20), { hint: 'Tên đã đăng ký với nhà mạng, vd. BONEDOC' }),
+  G.field('ZALO_APP_ID', 'Zalo: App ID', G.text(40), { show: 'zalo', hint: 'Ứng dụng trên developers.zalo.me, đã liên kết với Zalo OA của bạn' }),
+  G.field('ZALO_APP_SECRET', 'Zalo: khóa bí mật của ứng dụng', G.text(200), { secret: true, show: 'zalo' }),
+  G.field('ZALO_REFRESH_TOKEN', 'Zalo: refresh token của OA', G.text(1000), { secret: true, show: 'zalo', max: 1000, hint: 'Lấy một lần ở Zalo API Explorer. Hệ thống tự làm mới và tự lưu token mới.' }),
+  G.field('ZALO_ZNS_TEMPLATES', 'Zalo: mã mẫu ZNS', G.text(1000), { show: 'zalo', max: 1000, hint: 'Dạng khóa=mã, cách nhau dấu phẩy. Vd. otp_login=231234, appt_remind=231235' }),
+  G.field('ZALO_ZNS_DEV', 'Zalo: chế độ thử (chỉ gửi tới số quản trị app Zalo)', G.pick(['0', '1']), { kind: 'bool', show: 'zalo' }),
+  G.field('SMS_BRANDNAME', 'Tên thương hiệu (brandname)', G.text(20), { hint: 'Tên đã đăng ký với nhà mạng, vd. BONEDOC', show: SMS_ONLY }),
   G.field('SMS_ESMS_API_KEY', 'eSMS: ApiKey', G.text(200), { secret: true, show: 'esms' }),
   G.field('SMS_ESMS_SECRET_KEY', 'eSMS: SecretKey', G.text(200), { secret: true, show: 'esms' }),
   G.field('SMS_ESMS_SANDBOX', 'eSMS: chế độ thử', G.pick(['0', '1']), { kind: 'bool', show: 'esms' }),
   G.field('SMS_SPEEDSMS_TOKEN', 'SpeedSMS: access token', G.text(200), { secret: true, show: 'speedsms' }),
   G.field('SMS_HTTP_URL', 'Cổng riêng: địa chỉ https', G.https, { show: 'http' }),
   G.field('SMS_HTTP_SECRET', 'Cổng riêng: khóa ký', G.text(200), { secret: true, show: 'http' }),
-  G.field('SMS_ADS_OPTOUT', 'Dòng từ chối quảng cáo', G.text(80), { hint: 'Do nhà cung cấp cấp, vd. Tu choi QC: soan TC gui 8079' }),
+  G.field('SMS_ADS_OPTOUT', 'Dòng từ chối quảng cáo', G.text(80), { hint: 'Do nhà cung cấp cấp, vd. Tu choi QC: soan TC gui 8079', show: SMS_ONLY }),
   G.field('SMS_DAILY_MAX', 'Tối đa tin thường mỗi ngày (cả hệ thống)', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
   G.field('SMS_OTP_DAILY_MAX', 'Tối đa mã OTP mỗi ngày', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
   G.field('SMS_TENANT_DAILY_MAX', 'Tối đa mỗi phòng khám mỗi ngày', G.int(1, 1000000), { group: 'limits', kind: 'number' }),
@@ -60,6 +67,9 @@ function migrate(pdb) {
     id INTEGER PRIMARY KEY, phone_hash TEXT NOT NULL, purpose TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, used_at TEXT, ip_hash TEXT, created_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS sms_otp_phone ON sms_otp(phone_hash, purpose, created_at);
+  CREATE TABLE IF NOT EXISTS zalo_token(
+    id INTEGER PRIMARY KEY CHECK (id = 1), seed_hash TEXT NOT NULL, refresh_enc TEXT NOT NULL, access_enc TEXT, access_exp TEXT,
+    updated_at TEXT NOT NULL, error TEXT);
   `);
 }
 
@@ -123,6 +133,20 @@ function routes(pr, pctx) {
     return Buffer.concat(parts).toString('utf8').slice(0, max);
   }
 
+  // Gọi nhà cung cấp một lần rồi đọc kết quả.
+  async function call(row, prov, cfg, req) {
+    let status = 0, raw = '', timedOut = false;
+    try {
+      const res = await fetch(req.url, { ...req.init, redirect: 'error', signal: AbortSignal.timeout(cfg.timeout_ms) });
+      status = res.status; raw = await readLimited(res);
+    } catch (e) { status = 0; timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError'; }
+    const who = row.provider === 'zalo' ? 'Zalo' : 'nhà cung cấp SMS';
+    // Hết thời gian chờ: nhà cung cấp có thể đã nhận tin. Chỉ gửi lại khi nhà cung cấp chống trùng theo mã của mình.
+    return status !== 0 ? prov.parse(status, raw)
+      : timedOut && !L.IDEMPOTENT.has(row.provider) ? { ok: false, retry: false, error: 'Không rõ kết quả (hết thời gian chờ); không gửi lại để tránh trùng tin' }
+        : { ok: false, retry: true, error: timedOut ? `Hết thời gian chờ ${who}` : `Không kết nối được ${who}` };
+  }
+
   async function deliver(id) {
     const row = pdb.get('SELECT * FROM sms_log WHERE id = ?', id);
     if (!row || row.status !== 'queued' || !row.payload_enc) return;
@@ -132,16 +156,22 @@ function routes(pr, pctx) {
     if (row.provider === 'http' && !L.httpUrlOk(cfg.http_url, { allowLocal: cfg.allow_local, prod: PROD })) { finish(id, 'failed', 'SMS_HTTP_URL không hợp lệ (cần https)'); return; }
     let msg;
     try { msg = JSON.parse(PC.decrypt(row.payload_enc)); } catch { finish(id, 'failed', 'Không đọc được tin chờ gửi'); return; }
-    const req = prov.request(cfg, { to: msg.to, text: msg.text, unicode: !!row.unicode, ref: 'bd' + id, callback: callbackUrl(row.provider) });
-    let status = 0, raw = '', timedOut = false;
-    try {
-      const res = await fetch(req.url, { ...req.init, redirect: 'error', signal: AbortSignal.timeout(cfg.timeout_ms) });
-      status = res.status; raw = await readLimited(res);
-    } catch (e) { status = 0; timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError'; }
-    // Hết thời gian chờ: nhà cung cấp có thể đã nhận tin. Chỉ gửi lại khi nhà cung cấp chống trùng theo mã của mình.
-    const r = status !== 0 ? prov.parse(status, raw)
-      : timedOut && !L.IDEMPOTENT.has(row.provider) ? { ok: false, retry: false, error: 'Không rõ kết quả (hết thời gian chờ); không gửi lại để tránh trùng tin' }
-        : { ok: false, retry: true, error: timedOut ? 'Hết thời gian chờ nhà cung cấp SMS' : 'Không kết nối được nhà cung cấp SMS' };
+    let r;
+    if (row.provider === 'zalo') {
+      const tplId = cfg.zalo_templates[msg.template];
+      if (!tplId || !msg.data) { finish(id, 'failed', `Chưa khai báo mã mẫu Zalo cho mẫu ${msg.template || '?'}`); return; }
+      const zc = { ...cfg, ...zaloUrls(cfg) };
+      // Access token hết hạn giữa chừng: làm mới một lần rồi gửi lại.
+      for (let pass = 0; pass < 2; pass++) {
+        let token;
+        try { token = await zaloToken(cfg, { force: pass > 0 }); } catch (e) { r = { ok: false, retry: !!e.retry, error: e.message }; break; }
+        r = await call(row, prov, cfg, prov.request(zc, { to: msg.to, template_id: tplId, data: msg.data, ref: 'bd' + id }, token));
+        if (!r.token) break;
+      }
+      if (r.token) r = { ok: false, retry: false, error: r.error + ' (đã làm mới token mà vẫn lỗi)' };
+    } else {
+      r = await call(row, prov, cfg, prov.request(cfg, { to: msg.to, text: msg.text, unicode: !!row.unicode, ref: 'bd' + id, callback: callbackUrl(row.provider) }));
+    }
     const attempts = row.attempts + 1, delays = retryDelays();
     if (r.ok) {
       pdb.run("UPDATE sms_log SET status = 'sent', provider_id = ?, cost = COALESCE(?, cost), attempts = ?, sent_at = ?, error = NULL, payload_enc = NULL WHERE id = ?",
@@ -152,16 +182,61 @@ function routes(pr, pctx) {
     finish(id, 'failed', r.error, attempts);
   }
 
+  // ---------- Token Zalo OA (nhà cung cấp zalo) ----------
+  // Refresh token chỉ dùng được MỘT lần: làm mới tuần tự (một lời gọi một lúc), lưu ngay token mới (mã hóa) rồi mới dùng access token.
+  // Admin nhập refresh token khác (hoặc đổi App ID) thì bắt đầu lại từ giá trị mới; nhập lại đúng giá trị cũ thì giữ token đang dùng.
+  const zaloUrls = (cfg) => (!PROD && cfg.allow_local ? { zalo_api_url: cfg.zalo_api_url_test || null, zalo_oauth_url: cfg.zalo_oauth_url_test || null } : {});
+  const zaloSeed = (cfg) => PC.blindHash(`zalo-seed:${cfg.zalo_app_id}:${cfg.zalo_refresh_token}`);
+  const zaloRow = (cfg) => { const r = pdb.get('SELECT * FROM zalo_token WHERE id = 1'); return r && r.seed_hash === zaloSeed(cfg) ? r : null; };
+  let zaloBusy = null;
+  function zaloToken(cfg, { force = false } = {}) {
+    const r = zaloRow(cfg);
+    if (!force && r?.access_enc && !r.error && Date.parse(r.access_exp) - Date.now() > 5 * 60e3) { try { return Promise.resolve(PC.decrypt(r.access_enc)); } catch { /* khóa khác: làm mới */ } }
+    if (zaloBusy) return zaloBusy;
+    zaloBusy = (async () => {
+      const cur = zaloRow(cfg);
+      let refresh = cfg.zalo_refresh_token;
+      try { if (cur) refresh = PC.decrypt(cur.refresh_enc); } catch { /* khóa khác: dùng giá trị admin nhập */ }
+      const req = Z.tokenRequest({ ...cfg, ...zaloUrls(cfg) }, refresh);
+      let status = 0, raw = '';
+      try { const res = await fetch(req.url, { ...req.init, redirect: 'error', signal: AbortSignal.timeout(cfg.timeout_ms) }); status = res.status; raw = await readLimited(res); }
+      catch { status = 0; }
+      const t = Z.tokenParse(status, raw), at = iso();
+      if (!t.ok) {
+        if (cur) pdb.run('UPDATE zalo_token SET error = ? WHERE id = 1', scrub(t.error));
+        else pdb.run('INSERT OR REPLACE INTO zalo_token(id, seed_hash, refresh_enc, access_enc, access_exp, updated_at, error) VALUES (1,?,?,NULL,NULL,?,?)', zaloSeed(cfg), PC.encrypt(refresh), at, scrub(t.error));
+        throw Object.assign(new Error(t.error), { retry: t.retry });
+      }
+      pdb.run('INSERT OR REPLACE INTO zalo_token(id, seed_hash, refresh_enc, access_enc, access_exp, updated_at, error) VALUES (1,?,?,?,?,?,NULL)',
+        zaloSeed(cfg), PC.encrypt(t.refresh), PC.encrypt(t.access), iso(Date.now() + t.expiresIn * 1000), at);
+      return t.access;
+    })().finally(() => { zaloBusy = null; });
+    return zaloBusy;
+  }
+  function zaloStatus(cfg) {
+    const r = zaloRow(cfg);
+    return { templates: cfg.zalo_templates, bad: cfg.zalo_templates_bad, dev: cfg.zalo_dev,
+      unmapped: Object.keys(L.TEMPLATES).filter((k) => !cfg.zalo_templates[k]),
+      token: r ? { ok: !!r.access_enc && !r.error, access_exp: r.access_exp, rotated_at: r.updated_at, error: r.error } : null };
+  }
+
   // Gửi một tin. Mẫu (template + vars), hoặc quảng cáo tự soạn (text + kind 'ads' + consent). opts: { tenant, ref }
+  // Nhà cung cấp zalo: chỉ tin theo mẫu đã khai báo mã mẫu ZNS; không gửi SMS.
   function send(m = {}, opts = {}) {
     const cfg = getCfg();
-    if (!cfg.live && PROD && !cfg.mock_ok) fail(503, 'Chưa cấu hình nhà cung cấp SMS. Liên hệ quản trị hệ thống.');
+    if (!cfg.live && PROD && !cfg.mock_ok) fail(503, 'Chưa cấu hình nhà cung cấp gửi tin (Zalo hoặc SMS). Liên hệ quản trị hệ thống.');
     const phone = L.normPhone(m.to);
     if (!L.PHONE_RE.test(phone)) fail(400, 'Số điện thoại di động không hợp lệ (10 số, bắt đầu bằng 03, 05, 07, 08, 09)', { field: 'phone' });
-    let kind, text;
+    const zalo = cfg.live && cfg.provider === 'zalo';
+    let kind, text, data = null;
     if (m.template) {
       try { ({ kind, text } = L.render(m.template, m.vars || {})); } catch (e) { fail(400, e.message); }
+      if (zalo) {
+        if (!cfg.zalo_templates[m.template]) fail(503, `Chưa khai báo mẫu Zalo cho "${L.TEMPLATES[m.template].label}" (${m.template}). Liên hệ quản trị hệ thống.`);
+        try { data = L.zaloData(m.template, m.vars || {}); } catch (e) { fail(400, e.message); }
+      }
     } else {
+      if (zalo) fail(400, 'Kênh Zalo chỉ gửi tin theo mẫu đã được Zalo duyệt. Tin quảng cáo tự soạn không gửi được qua Zalo.');
       kind = m.kind;
       // Tin tự soạn chỉ cho quảng cáo (luôn kiểm đồng ý, chữ QC, giờ gửi, 3 tin/ngày). Tin chăm sóc khách hàng phải dùng mẫu đã đăng ký:
       // tránh quảng cáo trá hình qua loại notice, và brandname chăm sóc khách hàng chỉ gửi được đúng mẫu.
@@ -183,13 +258,15 @@ function routes(pr, pctx) {
     const ph = PC.phoneHash(phone);
     limits(cfg, { ph, tenant, kind, ref: opts.ref ? String(opts.ref) : '' });
     const provider = cfg.live ? cfg.provider : 'mock', t = iso();
+    const segs = zalo ? 1 : seg.segments;   // Zalo: một tin một lượt tính phí, không chia đoạn
+    const payload = zalo ? { to: phone, text, template: m.template, data } : { to: phone, text };
     const id = pdb.run(`INSERT INTO sms_log(created_at, tenant_code, kind, template, ref, phone_hash, phone_mask, segments, unicode, provider, status, payload_enc)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, t, tenant, kind, m.template || null, opts.ref ? String(opts.ref).slice(0, 60) : null, ph, L.maskPhone(phone),
-      seg.segments, seg.unicode ? 1 : 0, provider, provider === 'mock' ? 'mock' : 'queued', provider === 'mock' ? null : PC.encrypt(JSON.stringify({ to: phone, text }))).id;
+      segs, seg.unicode && !zalo ? 1 : 0, provider, provider === 'mock' ? 'mock' : 'queued', provider === 'mock' ? null : PC.encrypt(JSON.stringify(payload))).id;
     if (provider === 'mock') {
       if (!PROD) { outbox.push({ id, at: t, to: phone, text, kind, template: m.template || null, tenant }); if (outbox.length > 50) outbox.shift(); }
     } else schedule(id);
-    return { ok: true, id, mock: provider === 'mock', segments: seg.segments };
+    return { ok: true, id, mock: provider === 'mock', segments: segs, channel: provider === 'mock' ? 'mock' : zalo ? 'zalo' : 'sms' };
   }
 
   // ---------- Mã OTP dùng chung ----------
@@ -218,7 +295,7 @@ function routes(pr, pctx) {
     pdb.run('UPDATE sms_otp SET used_at = ? WHERE phone_hash = ? AND purpose = ? AND used_at IS NULL', 'superseded', ph, purpose);
     pdb.run('INSERT INTO sms_otp(phone_hash, purpose, code_hash, expires_at, ip_hash, created_at) VALUES (?,?,?,?,?,?)',
       ph, purpose, otpHash(ph, purpose, code), iso(Date.now() + OTP_TTL * 1000), ip ? PC.blindHash('ip:' + ip) : null, iso());
-    return { ok: true, expires_in: OTP_TTL, resend_in: OTP_RESEND, phone_masked: L.maskPhone(p), ...(r.mock && devOtp() ? { dev_code: code } : {}) };
+    return { ok: true, channel: r.channel, expires_in: OTP_TTL, resend_in: OTP_RESEND, phone_masked: L.maskPhone(p), ...(r.mock && devOtp() ? { dev_code: code } : {}) };
   }
   // Đúng: trả true và mã hết dùng được. Sai: 400 (còn lượt) hoặc 429 (hết lượt).
   function otpVerify({ phone, purpose, code } = {}) {
@@ -245,9 +322,11 @@ function routes(pr, pctx) {
       callback_url: callbackUrl(cfg.provider), dlr_method: L.PROVIDERS[cfg.provider].dlrMethod || null,
       limits: { daily_max: cfg.daily_max, otp_daily_max: cfg.otp_daily_max, tenant_daily_max: cfg.tenant_daily_max, phone_10min_max: cfg.phone_10min_max, phone_day_max: cfg.phone_day_max, ads_phone_day_max: cfg.ads_phone_day_max },
       last_24h: { otp: count("kind = 'otp' AND created_at >= ?", ago(864e5)), other: count("kind <> 'otp' AND created_at >= ?", ago(864e5)) },
-      ads_optout: cfg.ads_optout, ads_blocked: cfg.live && !cfg.ads_optout,
+      // Zalo không gửi tin quảng cáo tự soạn nên không cần dòng từ chối quảng cáo
+      ads_optout: cfg.ads_optout, ads_blocked: cfg.live && cfg.provider !== 'zalo' && !cfg.ads_optout,
+      channel: cfg.provider === 'zalo' ? 'zalo' : 'sms', zalo: cfg.provider === 'zalo' ? zaloStatus(cfg) : null,
       providers: Object.entries(L.PROVIDERS).map(([k, p]) => ({ key: k, label: p.label, env: p.env })),
-      templates: Object.entries(L.TEMPLATES).map(([key, t]) => ({ key, kind: t.kind, label: t.label, text: t.text })),
+      templates: Object.entries(L.TEMPLATES).map(([key, t]) => ({ key, kind: t.kind, label: t.label, text: t.text, zalo_id: cfg.zalo_templates[key] || null })),
     };
   }
 
@@ -272,6 +351,8 @@ function routes(pr, pctx) {
 
   pctx.services.sms = {
     status, live: () => getCfg().live, send, drain, usage,
+    // Kênh tin đang dùng: 'zalo' (Zalo ZNS, không gửi SMS), 'sms', hoặc 'mock' (chưa gửi thật)
+    channel: () => { const c = getCfg(); return !c.live ? 'mock' : c.provider === 'zalo' ? 'zalo' : 'sms'; },
     otp: { send: otpSend, verify: otpVerify },
     mockOutbox: () => (PROD ? [] : outbox.slice()),
     templates: L.TEMPLATES,
@@ -316,6 +397,15 @@ function routes(pr, pctx) {
   });
   // Số tin theo phòng khám trong một tháng (giờ VN). Dùng để đối soát cước / lập hóa đơn dịch vụ SMS.
   pr.get('/api/platform/sms/usage', 'sysadmin', (q) => usage({ month: q.query.month }));
+  // Kiểm tra kết nối Zalo OA: làm mới token ngay (token mới được lưu lại). Lỗi thì trả nguyên văn của Zalo.
+  pr.post('/api/platform/sms/zalo/check', 'sysadmin', async (q) => {
+    const cfg = getCfg();
+    if (cfg.provider !== 'zalo') fail(400, 'Chưa chọn nhà cung cấp Zalo ZNS');
+    if (!cfg.live) fail(400, 'Còn thiếu: ' + cfg.missing.join(', '));
+    try { await zaloToken(cfg, { force: true }); } catch (e) { audit(q.admin, q.ip, 'zalo_token_check', null, { ok: false }); fail(502, e.message); }
+    audit(q.admin, q.ip, 'zalo_token_check', null, { ok: true });
+    return { ok: true, zalo: zaloStatus(cfg) };
+  });
   pr.post('/api/platform/sms/test', 'sysadmin', (q) => {
     const hm = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
     const r = send({ to: q.body.phone, template: 'test', vars: { time: hm } }, { ref: 'test' });
@@ -343,6 +433,9 @@ function routes(pr, pctx) {
       pdb.run("UPDATE sms_log SET payload_enc = NULL WHERE payload_enc IS NOT NULL AND status <> 'queued'");
       // tin kẹt ở hàng chờ (lỗi bất ngờ khi gửi): quá hạn thì bỏ và xóa nội dung
       pdb.run("UPDATE sms_log SET status = 'expired', error = 'Quá hạn chờ gửi', payload_enc = NULL WHERE status = 'queued' AND created_at < ?", ago(QUEUE_MAX_AGE));
+      // Zalo: refresh token sống 3 tháng. Quá 7 ngày chưa làm mới (ít tin) thì làm mới để token không hết hạn.
+      const c = getCfg(), z = c.live && c.provider === 'zalo' ? zaloRow(c) : null;
+      if (z && !z.error && Date.now() - Date.parse(z.updated_at) > 7 * 864e5) zaloToken(c, { force: true }).catch((e) => log('[sms] làm mới token Zalo lỗi:', e.message));
     } catch { /* CSDL đã đóng */ }
   };
   const t1 = setInterval(tidy, 3600e3); t1.unref?.();

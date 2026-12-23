@@ -8,7 +8,11 @@ Mã: `platform/modules/sms.js` (gửi, nhật ký, OTP, API) và `platform/modul
 
 | Biến | Ý nghĩa |
 |---|---|
-| `SMS_PROVIDER` | `mock` (mặc định, không gửi thật), `esms` (eSMS.vn), `speedsms` (SpeedSMS.vn), `http` (cổng riêng) |
+| `SMS_PROVIDER` | `mock` (mặc định, không gửi thật), `zalo` (Zalo ZNS: gửi qua Zalo, KHÔNG gửi SMS), `esms` (eSMS.vn), `speedsms` (SpeedSMS.vn), `http` (cổng riêng) |
+| `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_REFRESH_TOKEN` | Zalo ZNS: ứng dụng Zalo liên kết OA, refresh token OA (lấy một lần ở API Explorer). Cổng tự làm mới token qua OAuth v4 (`oauth.zaloapp.com/v4/oa/access_token`); refresh token chỉ dùng một lần nên token mới được lưu ngay (bảng `zalo_token`, mã hóa). Nhập refresh token khác thì bắt đầu lại từ giá trị mới. Quá 7 ngày chưa làm mới thì tự làm mới (refresh token sống 3 tháng) |
+| `ZALO_ZNS_TEMPLATES` | Mã mẫu ZNS đã duyệt: `khóa=mã`, cách nhau dấu phẩy, vd. `otp_login=231234, appt_remind=231235`. Tham số mẫu ZNS trùng tên chỗ điền của mẫu Bonedoc (bảng dưới). Mẫu chưa có mã: `send()` trả 503, không gửi SMS thay. Tin quảng cáo tự soạn: 400 |
+| `ZALO_ZNS_DEV=1` | Chế độ thử của Zalo (`mode: development`): chỉ gửi tới số quản trị ứng dụng Zalo |
+| `ZALO_API_URL`, `ZALO_OAUTH_URL` | Chỉ kiểm thử (cùng `SMS_ALLOW_LOCAL=1`, không chạy thật): máy giả Zalo |
 | `SMS_BRANDNAME` | Tên thương hiệu đã đăng ký với nhà mạng (bắt buộc với `esms`; `speedsms` không có thì dùng brandname mặc định Verify/Notify) |
 | `SMS_ESMS_API_KEY`, `SMS_ESMS_SECRET_KEY`, `SMS_ESMS_SANDBOX=1` | Khóa eSMS; `SANDBOX=1` gửi thử không trừ tiền, không về máy |
 | `SMS_SPEEDSMS_TOKEN` | Access token SpeedSMS |

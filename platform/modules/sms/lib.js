@@ -1,6 +1,8 @@
 // Phần thuần của cổng SMS (không gọi mạng, không CSDL): chuẩn hóa số di động VN, bỏ dấu, đếm đoạn tin, mẫu tin,
 // luật tin quảng cáo, và cách gọi / đọc kết quả của từng nhà cung cấp. Xem docs/modules/sms.md.
+// Nhà cung cấp "zalo" (Zalo ZNS) gửi qua Zalo thay cho SMS, cùng mẫu tin, cùng giới hạn, cùng nhật ký: ./zalo.js.
 const crypto = require('node:crypto');
+const Z = require('./zalo');
 
 const PHONE_RE = /^0(3|5|7|8|9)\d{8}$/;
 function normPhone(s) {
@@ -169,6 +171,13 @@ const PROVIDERS = {
       return { id: String(b.id), status: b.status, cost: null };
     },
   },
+  // Zalo ZNS: tin theo mẫu Zalo đã duyệt (ZALO_ZNS_TEMPLATES: khóa mẫu Bonedoc = mã mẫu ZNS). Không gửi SMS, không gửi tin tự soạn.
+  // request(cfg, { to, template_id, data, ref }, accessToken); token OA do sms.js giữ và tự làm mới (./zalo.js).
+  zalo: {
+    label: 'Zalo ZNS (gửi qua Zalo, không gửi SMS)', env: ['ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_REFRESH_TOKEN', 'ZALO_ZNS_TEMPLATES'], templateOnly: true,
+    request: (cfg, msg, token) => Z.sendRequest(cfg, msg, token),
+    parse: (status, raw) => Z.sendParse(status, raw),
+  },
 };
 
 // Cấu hình từ biến môi trường (đọc mỗi lần, đổi biến không cần khởi động lại khi thử)
@@ -177,7 +186,13 @@ function config(env = process.env) {
   const p = PROVIDERS[provider] && Object.prototype.hasOwnProperty.call(PROVIDERS, provider) ? provider : 'mock';
   const missing = (PROVIDERS[p].env || []).filter((k) => !String(env[k] || '').trim());
   const num = (k, d, min = 1) => { const n = Number(env[k]); return Number.isInteger(n) && n >= min ? n : d; };
+  const zt = Z.parseTemplates(env.ZALO_ZNS_TEMPLATES, TEMPLATES);
+  if (p === 'zalo' && !Object.keys(zt.map).length && !missing.includes('ZALO_ZNS_TEMPLATES')) missing.push('ZALO_ZNS_TEMPLATES');
   return {
+    zalo_app_id: String(env.ZALO_APP_ID || '').trim(), zalo_app_secret: String(env.ZALO_APP_SECRET || '').trim(), zalo_refresh_token: String(env.ZALO_REFRESH_TOKEN || '').trim(),
+    zalo_templates: zt.map, zalo_templates_bad: zt.bad, zalo_dev: env.ZALO_ZNS_DEV === '1',
+    // Địa chỉ API Zalo khác (máy giả lập khi kiểm thử). sms.js chỉ dùng khi SMS_ALLOW_LOCAL=1 và không chạy thật.
+    zalo_api_url_test: String(env.ZALO_API_URL || '').trim(), zalo_oauth_url_test: String(env.ZALO_OAUTH_URL || '').trim(),
     provider: p, unknown: p !== provider ? provider : null, missing, live: p !== 'mock' && missing.length === 0,
     brandname: String(env.SMS_BRANDNAME || '').trim() || null, sandbox: env.SMS_ESMS_SANDBOX === '1',
     esms_api_key: env.SMS_ESMS_API_KEY || '', esms_secret_key: env.SMS_ESMS_SECRET_KEY || '', speedsms_token: env.SMS_SPEEDSMS_TOKEN || '',
@@ -201,4 +216,7 @@ function httpUrlOk(u, { allowLocal, prod }) {
   return x.protocol === 'http:' && allowLocal && !prod && ['127.0.0.1', 'localhost'].includes(x.hostname);
 }
 
-module.exports = { PHONE_RE, normPhone, intlPhone, maskPhone, noAccent, clean, segments, MAX_CHARS, TEMPLATES, KINDS, render, vnParts, adsText, PROVIDERS, config, httpUrlOk, IDEMPOTENT };
+// template_data của Zalo ZNS cho một mẫu Bonedoc (giữ dấu tiếng Việt cho chữ; số, giờ, ngày như SMS).
+const zaloData = (key, vars) => Z.templateData(key, vars, TEMPLATES, varValue);
+
+module.exports = { PHONE_RE, normPhone, intlPhone, maskPhone, noAccent, clean, segments, MAX_CHARS, TEMPLATES, KINDS, render, vnParts, adsText, PROVIDERS, config, httpUrlOk, IDEMPOTENT, zaloData };

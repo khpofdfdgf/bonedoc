@@ -56,7 +56,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
   });
   await step('mục Gửi email riêng: trạng thái (mô phỏng), địa chỉ gửi, giới hạn, mẫu thư', async () => {
     const nav = await B.text('#nav button[data-k="sms"]') + ' | ' + await B.text('#nav button[data-k="email"]');
-    if (!/Gửi SMS/.test(nav) || !/Gửi email/.test(nav)) throw new Error('nhãn menu: ' + nav);
+    if (!/Gửi Zalo \/ SMS/.test(nav) || !/Gửi email/.test(nav)) throw new Error('nhãn menu: ' + nav);
     await B.click('#nav button[data-k="email"]');
     if (!(await B.waitFor("document.querySelector('#em-status [data-em=mode]')"))) throw new Error('không thấy thẻ trạng thái email');
     const mode = await B.text('#em-status [data-em=mode]');

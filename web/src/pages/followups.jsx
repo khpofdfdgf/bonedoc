@@ -92,7 +92,7 @@ export default function Followups() {
       {isMgr && cfg.data?.patient_channel === 'app_only' && (
         <p className="muted" role="alert">Người chưa dùng app và khách đặt online lần đầu sẽ không nhận được nhắc lịch. Mã nhận thuốc vẫn gửi SMS.</p>
       )}
-      <p className="muted">Thông báo qua app (hộp thư trong app + thông báo đẩy không có nội dung) gửi trước; người bệnh chưa có app mới dùng SMS. Gửi SMS/Zalo đang ở chế độ mô phỏng: cần đăng ký nhà cung cấp trước khi dùng thật.</p>
+      <p className="muted">Thông báo qua app (hộp thư trong app + thông báo đẩy không có nội dung) gửi trước; người bệnh chưa có app mới dùng tin nhắn (Zalo hoặc SMS, do quản trị hệ thống chọn). Chưa cấu hình nơi gửi thì chỉ chạy mô phỏng.</p>
       {rems.data && rems.data.length > 0 && (
         <Card title="Nhắc gần đây">
           <Table rows={rems.data.slice(0, 20)} columns={[

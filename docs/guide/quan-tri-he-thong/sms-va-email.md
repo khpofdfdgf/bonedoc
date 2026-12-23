@@ -1,14 +1,31 @@
 ---
-title: Gửi SMS và gửi email: cấu hình, trạng thái, mẫu tin, gửi thử, nhật ký
-description: Điền nhà cung cấp SMS và máy chủ thư ngay trên giao diện, xem cổng đang chạy thật hay mô phỏng, giới hạn chống lạm dụng, mẫu tin, gửi thử và đọc nhật ký.
+title: Gửi Zalo / SMS và email: cấu hình, mẫu tin, gửi thử, nhật ký
+description: Gửi tin qua Zalo ZNS hoặc SMS, điền máy chủ thư trên giao diện, xem trạng thái, giới hạn, mẫu tin, gửi thử và nhật ký.
 roles: [sysadmin]
 apps: [platform]
 order: 50
 ---
-Cổng `/platform` có hai mục riêng: **Gửi SMS** và **Gửi email**. Mỗi mục có khung **Cấu hình** để điền mọi thứ trên giao diện, không cần sửa tệp hay khởi động lại máy chủ. Không bao giờ hiện lại mật khẩu hay khóa đã lưu.
+Cổng `/platform` có hai mục riêng: **Gửi Zalo / SMS** và **Gửi email**. Mỗi mục có khung **Cấu hình** để điền mọi thứ trên giao diện, không cần sửa tệp hay khởi động lại máy chủ. Không bao giờ hiện lại mật khẩu hay khóa đã lưu.
+
+## Gửi qua Zalo (không gửi SMS)
+Chọn **Zalo ZNS** thì mọi tin (mã đăng nhập, nhắc lịch, mã nhận hàng...) đi qua Zalo tới tài khoản Zalo của số điện thoại. Không gửi SMS. Zalo ZNS tính phí theo tin (trả trước vào tài khoản Zalo của bạn) và chỉ gửi theo mẫu đã được Zalo duyệt.
+
+Việc cần làm một lần (trên Zalo):
+1. Có **Zalo Official Account** (OA) đã xác thực của phòng khám hoặc công ty.
+2. Tạo **ứng dụng** ở [developers.zalo.me](https://developers.zalo.me), liên kết với OA. Ghi lại **App ID** và **khóa bí mật** (secret key).
+3. Lấy **refresh token của OA** ở công cụ **API Explorer** của Zalo (chọn loại OA Access Token). Chỉ cần lấy một lần.
+4. Tạo **mẫu ZNS** cho từng tin cần gửi. Tham số trong mẫu phải trùng tên chỗ điền ở bảng **Mẫu tin** (vd. mẫu mã đăng nhập có `code` và `minutes`). Chờ Zalo duyệt, ghi lại mã mẫu.
+
+Điền trên Bonedoc:
+1. Mở **Gửi Zalo / SMS**, khung **Cấu hình**, chọn **Nhà cung cấp: Zalo ZNS**.
+2. Điền **App ID**, **khóa bí mật**, **refresh token**.
+3. Điền **mã mẫu ZNS** dạng `khóa=mã`, cách nhau dấu phẩy. Ví dụ: `otp_login=231234, otp_elevate=231235, appt_remind=231236`.
+4. Nhập **Mật khẩu của bạn**, bấm **Lưu cấu hình**. Bấm **Kiểm tra kết nối Zalo** ở khung **Kết nối Zalo**.
+
+Hệ thống tự làm mới token (access token sống 25 giờ, refresh token chỉ dùng được một lần) và tự lưu token mới, mã hóa. Mẫu nào chưa có mã Zalo thì tin đó báo lỗi, không chuyển sang SMS. Tin quảng cáo tự soạn không gửi được qua Zalo. Muốn thử trước: bật **chế độ thử** (Zalo chỉ gửi tới số quản trị ứng dụng).
 
 ## Cấu hình SMS
-1. Mở **Gửi SMS**, tới khung **Cấu hình**.
+1. Mở **Gửi Zalo / SMS**, tới khung **Cấu hình**.
 2. Chọn **Nhà cung cấp** (eSMS, SpeedSMS hoặc cổng riêng). Các ô của nhà cung cấp đó hiện ra.
 3. Điền **Tên thương hiệu (brandname)**, khóa của nhà cung cấp, **Dòng từ chối quảng cáo**.
 4. Mở **Giới hạn gửi** nếu muốn đổi số tin tối đa. Để trống là dùng mặc định. Quảng cáo tối đa 3 tin mỗi người mỗi ngày (luật).

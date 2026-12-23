@@ -115,8 +115,8 @@ function evaluate(env, deps) {
       'Đặt PUSH_SUBJECT dạng mailto:email-that@ten-mien.vn hoặc một địa chỉ https.', ['PUSH_SUBJECT']));
 
   for (const [key, label, svc, vars, hint] of [
-    ['sms', 'Gửi SMS', deps.sms, ['SMS_PROVIDER', 'SMS_BRANDNAME', 'SMS_ESMS_API_KEY', 'SMS_ESMS_SECRET_KEY', 'SMS_SPEEDSMS_TOKEN', 'SMS_HTTP_URL', 'SMS_HTTP_SECRET', 'SMS_ADS_OPTOUT'],
-      'Chọn nhà cung cấp SMS, đăng ký brandname và mẫu tin, rồi điền ở mục Gửi SMS > Cấu hình (hoặc biến SMS_*).'],
+    ['sms', 'Gửi tin (Zalo / SMS)', deps.sms, ['SMS_PROVIDER', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_REFRESH_TOKEN', 'ZALO_ZNS_TEMPLATES', 'SMS_BRANDNAME', 'SMS_ESMS_API_KEY', 'SMS_ESMS_SECRET_KEY', 'SMS_SPEEDSMS_TOKEN', 'SMS_HTTP_URL', 'SMS_HTTP_SECRET', 'SMS_ADS_OPTOUT'],
+      'Chọn Zalo ZNS (khai báo ứng dụng Zalo, refresh token, mã mẫu) hoặc nhà cung cấp SMS (brandname, mẫu tin), rồi điền ở mục Gửi Zalo / SMS > Cấu hình (hoặc biến SMS_*, ZALO_*).'],
     ['email', 'Gửi email', deps.email, ['EMAIL_PROVIDER', 'EMAIL_FROM', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'EMAIL_HTTP_URL', 'EMAIL_HTTP_SECRET'],
       'Có tài khoản SMTP hoặc dịch vụ gửi thư, tên miền có SPF, DKIM, DMARC, rồi điền ở mục Gửi email > Cấu hình (hoặc biến EMAIL_* / SMTP_*).'],
   ]) {

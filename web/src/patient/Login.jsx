@@ -80,7 +80,7 @@ export default function Login({ onDone }) {
       )}
       {step === 'code' && (
         <form className="pa-login-box" onSubmit={(e) => { e.preventDefault(); verify(); }}>
-          <p className="pa-muted">Mã 6 số đã gửi {sent?.kind === 'email' ? 'qua thư tới' : 'tới'} <b>{sent?.id_masked || sent?.phone_masked}</b>. Mã hết hạn sau {Math.round((sent?.expires_in || 300) / 60)} phút.</p>
+          <p className="pa-muted">Mã 6 số đã gửi {sent?.kind === 'email' ? 'qua thư tới' : sent?.channel === 'zalo' ? 'qua Zalo tới' : 'tới'} <b>{sent?.id_masked || sent?.phone_masked}</b>. Mã hết hạn sau {Math.round((sent?.expires_in || 300) / 60)} phút.</p>
           {sent?.dev_code ? <p className="pa-devcode" data-dev-code={sent.dev_code}>Chế độ thử: mã là <b>{sent.dev_code}</b> (khi chạy thật mã chỉ gửi qua tin nhắn hoặc thư)</p> : null}
           <Field label="Mã xác thực" error={err}>
             <OtpInput value={code} onChange={setCode} onDone={(v) => verify(v)} />

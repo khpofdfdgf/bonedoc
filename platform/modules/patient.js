@@ -143,10 +143,11 @@ function routes(pr, pctx) {
   // 'sms': qua cổng SMS dùng chung (pctx.services.sms), mẫu otp_login (đăng nhập) / otp_elevate (xác nhận lại và mục đích khác). Lỗi cổng (400/429/503) ném nguyên ra cho người dùng.
   // Mặc định (chưa đặt pa_config.otp_provider): 'sms' khi cổng đang chạy thật, không thì 'mock'.
   const providers = { mock: { label: 'Mô phỏng (không gửi thật)', send: () => ({ ok: true, channel: 'mock' }) },
-    sms: { label: 'SMS (cổng dùng chung)', send: ({ phone, code, purpose }) => {
-      const g = pctx.services.sms; if (!g) fail(503, 'Chưa có cổng SMS. Liên hệ quản trị hệ thống.');
-      g.send({ to: phone, template: purpose === 'login' ? 'otp_login' : 'otp_elevate', vars: { code, minutes: OTP_TTL / 60 } }, { ref: 'otp:patient' });
-      return { ok: true, channel: 'sms' };
+    // Cổng dùng chung gửi qua Zalo ZNS hoặc SMS tùy cấu hình của admin hệ thống; channel cho app biết để báo "đã gửi qua Zalo".
+    sms: { label: 'Tin nhắn (cổng dùng chung: Zalo hoặc SMS)', send: ({ phone, code, purpose }) => {
+      const g = pctx.services.sms; if (!g) fail(503, 'Chưa có cổng gửi tin. Liên hệ quản trị hệ thống.');
+      const r = g.send({ to: phone, template: purpose === 'login' ? 'otp_login' : 'otp_elevate', vars: { code, minutes: OTP_TTL / 60 } }, { ref: 'otp:patient' });
+      return { ok: true, channel: r?.channel === 'zalo' ? 'zalo' : 'sms' };
     } } };
   const cfg = (k, d) => pdb.get('SELECT value FROM pa_config WHERE key = ?', k)?.value ?? d;
   const otpHash = (ph, purpose, code) => PC.blindHash(`otp:${ph}:${purpose}:${code}`);

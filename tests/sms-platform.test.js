@@ -204,5 +204,5 @@ test('trang SMS của admin hệ thống: chỉ sysadmin; có menu và trang gia
   assert.ok(fs.existsSync(path.join(root, 'pages', 'sms.jsx')));
   assert.ok(fs.existsSync(path.join(root, 'pages', 'email.jsx')));
   const nav = fs.readFileSync(path.join(root, 'ctx.js'), 'utf8');
-  assert.match(nav, /\['sms', 'Gửi SMS', /); assert.match(nav, /\['email', 'Gửi email', /);   // hai mục riêng, cấu hình trên giao diện
+  assert.match(nav, /\['sms', 'Gửi Zalo \/ SMS', /); assert.match(nav, /\['email', 'Gửi email', /);   // hai mục riêng, cấu hình trên giao diện
 });

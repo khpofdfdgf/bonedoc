@@ -31,7 +31,7 @@ function Form({ channel, fields, onSaved }) {
     toast(r.changed.length ? `Đã lưu ${r.changed.length} mục. Có hiệu lực ngay.` : 'Không có gì thay đổi');
     onSaved();
   });
-  const shown = (f) => !f.show || f.show === provider;
+  const shown = (f) => !f.show || (Array.isArray(f.show) ? f.show.includes(provider) : f.show === provider);
   const input = (f) => {
     if (f.kind === 'select') return (
       <select name={f.key} value={vals[f.key] || (f.key === providerKey ? 'mock' : '')} onChange={(e) => set(f.key, e.target.value)}>
@@ -46,12 +46,12 @@ function Form({ channel, fields, onSaved }) {
     );
     if (f.secret) return (
       <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <input name={f.key} type="password" autoComplete="new-password" maxLength={200} disabled={!!clear[f.key]}
+        <input name={f.key} type="password" autoComplete="new-password" maxLength={f.max || 200} disabled={!!clear[f.key]}
           placeholder={f.set ? '•••••• đã đặt, để trống = giữ nguyên' : 'Chưa đặt'} value={vals[f.key]} onChange={(e) => set(f.key, e.target.value)} />
         {f.source === 'ui' && <Button type="button" variant="ghost" data-a={`clear-${f.key}`} onClick={(e) => { e.preventDefault(); setClear((o) => ({ ...o, [f.key]: !o[f.key] })); }}>{clear[f.key] ? 'Giữ lại' : 'Xóa'}</Button>}
       </span>
     );
-    return <input name={f.key} type={f.kind === 'number' ? 'number' : 'text'} maxLength={200} value={vals[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />;
+    return <input name={f.key} type={f.kind === 'number' ? 'number' : 'text'} maxLength={f.max || 200} value={vals[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />;
   };
   const group = (g) => fields.filter((f) => f.group === g && shown(f)).map((f) => (
     <Field key={f.key} label={<>{f.label} {f.source && <Tag tone={f.source === 'ui' ? 'ok' : undefined}>{SOURCE[f.source]}</Tag>}</>} error={err[f.key]} hint={f.hint || undefined}>

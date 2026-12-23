@@ -15,9 +15,31 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Đã chép'); } catch { toast('Không chép được, hãy chọn và chép tay', true); }
 }
 
+// Kênh Zalo ZNS: token OA (tự làm mới), mẫu chưa khai báo mã Zalo, nút kiểm tra kết nối.
+function ZaloCard({ z, onChecked }) {
+  const [check, busy] = useAction(() => api('/api/platform/sms/zalo/check', 'POST', {}), { ok: () => 'Kết nối Zalo được. Đã làm mới token.', after: onChecked });
+  const t = z.token;
+  return (
+    <Card title="Kết nối Zalo" icon="message" id="zalo-status">
+      <p>
+        Token Zalo OA:{' '}
+        {t ? (t.ok ? <Tag tone="ok" data-zalo="token">Dùng được</Tag> : <Tag tone="bad" data-zalo="token">Lỗi</Tag>) : <Tag tone="warn" data-zalo="token">Chưa lấy</Tag>}
+        {t?.ok && t.access_exp && <span className="muted"> Hết hạn lúc {date(t.access_exp)}, hệ thống tự làm mới.</span>}
+      </p>
+      {t?.error && <p className="warn" role="alert" data-zalo="error">{t.error}</p>}
+      {z.dev && <p><Tag>Chế độ thử của Zalo: chỉ gửi tới số quản trị app Zalo</Tag></p>}
+      {z.bad?.length > 0 && <p className="warn" role="alert">Mã mẫu không đọc được: {z.bad.map((b) => <code key={b}>{b} </code>)}</p>}
+      <p className="muted" data-zalo="unmapped">
+        Mẫu chưa có mã Zalo thì không gửi được (báo lỗi, không chuyển sang SMS): {z.unmapped.length ? z.unmapped.map((k) => <code key={k}>{k} </code>) : 'không có'}.
+      </p>
+      <Button variant="ghost" icon="refresh" id="zalo-check" busy={busy} onClick={() => check()}>Kiểm tra kết nối Zalo</Button>
+    </Card>
+  );
+}
+
 function StatusCard({ s }) {
   return (
-    <Card title="Trạng thái cổng SMS" icon="message" id="sms-status">
+    <Card title="Trạng thái cổng gửi tin" icon="message" id="sms-status">
       <p>
         Nhà cung cấp: <b data-sms="provider">{s.label}</b>{' '}
         {s.live ? <Tag tone="ok" data-sms="mode">Đang chạy thật</Tag> : <Tag tone="warn" data-sms="mode">Mô phỏng (không gửi thật)</Tag>}
@@ -26,17 +48,23 @@ function StatusCard({ s }) {
       {s.unknown_provider && <p className="warn" role="alert">Giá trị SMS_PROVIDER không đúng. Chọn một trong: {s.providers.map((p) => p.key).join(', ')}.</p>}
       {s.blocked && <p className="warn" role="alert">Đang chạy thật mà chưa cấu hình nhà cung cấp: mọi tin sẽ bị từ chối (503).</p>}
       {s.missing?.length > 0 && <p data-sms="missing">Còn thiếu (điền ở khung Cấu hình): {s.missing.map((m) => <code key={m}>{m} </code>)}</p>}
-      <p>Brandname: <b>{s.brandname || 'chưa đặt'}</b></p>
-      <p>
-        Địa chỉ nhận trạng thái tin (DLR):{' '}
-        {s.callback_url ? (
-          <>
-            <code data-sms="callback" style={{ wordBreak: 'break-all' }}>{s.callback_url}</code>{' '}
-            <Button variant="ghost" icon="clipboard-list" id="sms-copy" onClick={() => copy(s.callback_url)}>Chép</Button>
-            <br /><span className="muted">Nhà cung cấp gọi bằng {s.dlr_method || '?'}. Dán vào cấu hình nhà cung cấp.</span>
-          </>
-        ) : <span className="muted">Chưa có. {s.provider === 'mock' ? 'Chỉ cần khi chạy thật.' : 'Đặt biến PUBLIC_URL (địa chỉ gốc của máy chủ, https) để có địa chỉ này.'}</span>}
-      </p>
+      {s.channel === 'zalo' ? (
+        <p data-sms="channel">Tin gửi qua <b>Zalo</b> tới tài khoản Zalo của số điện thoại. Không gửi SMS.</p>
+      ) : (
+        <>
+          <p>Brandname: <b>{s.brandname || 'chưa đặt'}</b></p>
+          <p>
+            Địa chỉ nhận trạng thái tin (DLR):{' '}
+            {s.callback_url ? (
+              <>
+                <code data-sms="callback" style={{ wordBreak: 'break-all' }}>{s.callback_url}</code>{' '}
+                <Button variant="ghost" icon="clipboard-list" id="sms-copy" onClick={() => copy(s.callback_url)}>Chép</Button>
+                <br /><span className="muted">Nhà cung cấp gọi bằng {s.dlr_method || '?'}. Dán vào cấu hình nhà cung cấp.</span>
+              </>
+            ) : <span className="muted">Chưa có. {s.provider === 'mock' ? 'Chỉ cần khi chạy thật.' : 'Đặt biến PUBLIC_URL (địa chỉ gốc của máy chủ, https) để có địa chỉ này.'}</span>}
+          </p>
+        </>
+      )}
       <p className="muted">Nhà cung cấp có thể chọn: {s.providers.map((p) => `${p.key} (${p.label})`).join('; ')}. Khóa điền ở khung Cấu hình, lưu mã hóa.</p>
     </Card>
   );
@@ -56,15 +84,20 @@ function Limits({ l }) {
   );
 }
 
-function Templates({ list }) {
+function Templates({ list, zalo }) {
   return (
     <Card title="Mẫu tin" icon="invoice" id="sms-templates">
-      <Muted>Khi dùng brandname chăm sóc khách hàng, nhà mạng yêu cầu đăng ký đúng nội dung từng mẫu. {'{code}'}, {'{minutes}'}... là chỗ điền giá trị.</Muted>
+      {zalo ? (
+        <Muted>Zalo: tạo mẫu ZNS trên tài khoản Zalo của bạn, đặt tham số đúng tên trong ngoặc (vd. {'{code}'}, {'{minutes}'}), chờ Zalo duyệt. Rồi ghi khóa=mã mẫu vào ô "Zalo: mã mẫu ZNS".</Muted>
+      ) : (
+        <Muted>Khi dùng brandname chăm sóc khách hàng, nhà mạng yêu cầu đăng ký đúng nội dung từng mẫu. {'{code}'}, {'{minutes}'}... là chỗ điền giá trị.</Muted>
+      )}
       <Table rows={list} rowKey="key" columns={[
         { key: 'key', label: 'Khóa', render: (t) => <code>{t.key}</code> },
         { key: 'kind', label: 'Loại', render: (t) => KIND[t.kind] || t.kind },
         { key: 'label', label: 'Dùng cho' },
-        { key: 'text', label: 'Nội dung để đăng ký', render: (t) => <code style={{ whiteSpace: 'pre-wrap' }}>{t.text}</code> },
+        { key: 'text', label: zalo ? 'Nội dung mẫu (tham số trong ngoặc)' : 'Nội dung để đăng ký', render: (t) => <code style={{ whiteSpace: 'pre-wrap' }}>{t.text}</code> },
+        ...(zalo ? [{ key: 'zalo_id', label: 'Mã mẫu Zalo', render: (t) => (t.zalo_id ? <code data-zalo-id={t.key}>{t.zalo_id}</code> : <Tag tone="warn">chưa có</Tag>) }] : []),
       ]} />
     </Card>
   );
@@ -147,9 +180,10 @@ export default function Sms() {
       <Async state={st}>{(s) => (
         <>
           <StatusCard s={s} />
+          {s.zalo && <ZaloCard z={s.zalo} onChecked={st.reload} />}
           <GatewayConfig channel="sms" onSaved={st.reload} />
           <Limits l={s.limits} />
-          <Templates list={s.templates} />
+          <Templates list={s.templates} zalo={s.channel === 'zalo'} />
         </>
       )}</Async>
       <TestSend onSent={() => setTick((n) => n + 1)} />
