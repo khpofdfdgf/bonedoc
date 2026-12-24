@@ -6,7 +6,8 @@
 //   send({ to, template, vars }, { tenant, ref }) -> { ok, id, mock }     CHỈ theo mẫu (email/lib.js TEMPLATES). Ghi nhật ký rồi gửi ngầm.
 //   otp.send({ email, purpose, ip, template }) / otp.verify({ email, purpose, code })   mã 6 số, 5 phút, gửi lại sau 60 giây, 5 lần thử
 //   mockOutbox() (chỉ khi không chạy thật), drain() (kiểm thử)
-// Cấu hình: trang /platform > Gửi email (lưu mã hóa trong platform.db) đè biến môi trường cùng tên: EMAIL_PROVIDER = mock | smtp | http, EMAIL_FROM, SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS,
+//   sender(code) / setSender(code, { from_name, reply_to })   tên người gửi của từng phòng khám (cùng địa chỉ gửi)
+// Cấu hình: trang /platform > Gửi email (lưu mã hóa trong platform.db) đè biến môi trường cùng tên: EMAIL_PROVIDER = mock | smtp | http, EMAIL_FROM, EMAIL_FROM_NAME, EMAIL_CLINIC_FROM_NAME, SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS,
 // EMAIL_HTTP_URL / EMAIL_HTTP_SECRET. Chạy thật mà chưa cấu hình: send() trả 503 (trừ EMAIL_MOCK_OK=1).
 // Nhật ký email_log không lưu địa chỉ rõ và nội dung: chỉ mã băm, địa chỉ che, trạng thái. Nội dung mã hóa chỉ giữ lúc chờ gửi.
 const runtime = require('../../core/runtime');
@@ -26,11 +27,21 @@ const emailAddr = (key) => (v) => {
   throw e;
 };
 
+// Mẫu tên người gửi cho thư của phòng khám: phải có {clinic}, không có ký tự dễ giả địa chỉ.
+const clinicFrom = (key) => (v) => {
+  const bad = (m) => { const e = new Error(m); e.status = 400; e.field = key; throw e; };
+  if (!v.includes('{clinic}')) bad('Cần có {clinic} (chỗ điền tên phòng khám), vd. {clinic} qua Bonedoc');
+  if (/[<>"\\@\r\n]/.test(v)) bad('Không dùng các ký tự < > " \\ @');
+  if (v.length > 60) bad('Tối đa 60 ký tự');
+  return v;
+};
+
 // Ô cấu hình trên trang /platform > Gửi email (đè biến môi trường cùng tên).
 const FIELDS = [
   G.field('EMAIL_PROVIDER', 'Cách gửi', G.pick(Object.keys(L.PROVIDERS)), { kind: 'select', options: Object.entries(L.PROVIDERS).map(([k, p]) => ({ value: k, label: p.label })) }),
   G.field('EMAIL_FROM', 'Địa chỉ gửi', emailAddr, { hint: 'vd. khongtraloi@ten-mien.vn (tên miền có SPF, DKIM, DMARC)' }),
-  G.field('EMAIL_FROM_NAME', 'Tên người gửi', G.text(60), { hint: 'vd. Bonedoc' }),
+  G.field('EMAIL_FROM_NAME', 'Tên người gửi', G.text(60), { hint: 'vd. Bonedoc (thư của hệ thống, app người bệnh)' }),
+  G.field('EMAIL_CLINIC_FROM_NAME', 'Tên người gửi thư của phòng khám', clinicFrom, { hint: 'Mọi phòng khám gửi từ cùng địa chỉ trên, mỗi phòng khám một tên. {clinic} = tên phòng khám. Để trống = {clinic}. vd. {clinic} qua Bonedoc' }),
   G.field('SMTP_HOST', 'SMTP: máy chủ', G.text(200), { show: 'smtp', hint: 'vd. smtp.gmail.com' }),
   G.field('SMTP_PORT', 'SMTP: cổng', G.int(1, 65535), { show: 'smtp', kind: 'number', hint: '465 (TLS) hoặc 587 (STARTTLS)' }),
   G.field('SMTP_SECURE', 'SMTP: mã hóa', G.pick(['tls', 'starttls', 'none']), { show: 'smtp', kind: 'select', options: [{ value: 'tls', label: 'TLS (cổng 465)' }, { value: 'starttls', label: 'STARTTLS (cổng 587)' }, { value: 'none', label: 'Không (chỉ máy thử)' }] }),
@@ -68,6 +79,9 @@ function migrate(pdb) {
   // ck_hash: khóa ĐẾM giới hạn (bỏ +tag, gộp dấu chấm gmail); addr_hash vẫn là địa chỉ nguyên để so mã.
   if (!pdb.all('PRAGMA table_info(email_otp)').some((c) => c.name === 'ck_hash')) pdb.exec('ALTER TABLE email_otp ADD COLUMN ck_hash TEXT');
   pdb.exec('CREATE INDEX IF NOT EXISTS email_otp_ck ON email_otp(ck_hash, purpose, created_at)');
+  // Tên người gửi riêng của phòng khám (trống = tên phòng khám) và email nhận thư trả lời (Reply-To; trống = không đặt).
+  const tcols = pdb.all('PRAGMA table_info(tenants)').map((c) => c.name);
+  for (const c of ['email_from_name', 'email_reply_to']) if (!tcols.includes(c)) pdb.exec(`ALTER TABLE tenants ADD COLUMN ${c} TEXT`);
 }
 
 function routes(pr, pctx) {
@@ -126,12 +140,14 @@ function routes(pr, pctx) {
     try {
       if (row.provider === 'smtp') {
         if (!L.smtpOk(cfg.smtp, { allowLocal: cfg.allow_local, prod: PROD })) throw Object.assign(new Error('SMTP_HOST / SMTP_SECURE không hợp lệ (cần TLS)'), { retry: false });
-        const m = L.buildMessage({ from: cfg.from, fromName: cfg.from_name, to: msg.to, subject: msg.subject, text: msg.text, messageId: `bd${id}.${crypto.randomBytes(6).toString('hex')}@${cfg.from.split('@')[1]}` });
+        // thư của phòng khám: tên người gửi + Reply-To theo phòng khám (lưu trong thư chờ gửi lúc send); thư hệ thống: tên chung
+        const m = L.buildMessage({ from: cfg.from, fromName: msg.from_name || cfg.from_name, to: msg.to, replyTo: msg.reply_to || null, replyName: msg.from_name || null,
+          subject: msg.subject, text: msg.text, messageId: `bd${id}.${crypto.randomBytes(6).toString('hex')}@${cfg.from.split('@')[1]}` });
         const res = await smtpSend({ ...cfg.smtp, from: cfg.from, to: msg.to, data: m.data, timeoutMs: cfg.timeout_ms });
         r = { ok: true, id: res.id || m.id };
       } else {
         if (!L.httpUrlOk(cfg.http_url, { allowLocal: cfg.allow_local, prod: PROD })) throw Object.assign(new Error('EMAIL_HTTP_URL không hợp lệ (cần https)'), { retry: false });
-        const body = JSON.stringify({ id: 'bd' + id, from: cfg.from, from_name: cfg.from_name, to: msg.to, subject: msg.subject, text: msg.text });
+        const body = JSON.stringify({ id: 'bd' + id, from: cfg.from, from_name: msg.from_name || cfg.from_name, ...(msg.reply_to ? { reply_to: msg.reply_to } : {}), to: msg.to, subject: msg.subject, text: msg.text });
         const ts = String(Math.floor(Date.now() / 1000));
         const sig = crypto.createHmac('sha256', cfg.http_secret).update(ts + '.' + body).digest('hex');
         const res = await fetch(cfg.http_url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bonedoc-Timestamp': ts, 'X-Bonedoc-Signature': sig }, body, redirect: 'error', signal: AbortSignal.timeout(cfg.timeout_ms) });
@@ -148,6 +164,44 @@ function routes(pr, pctx) {
     pdb.run("UPDATE email_log SET status = 'sent', provider_id = ?, sent_at = ?, error = NULL, payload_enc = NULL WHERE id = ?", r.id, iso(), id);
   }
 
+  // ---------- Tên người gửi theo phòng khám ----------
+  // Mọi phòng khám gửi từ CÙNG địa chỉ gửi của hệ thống (EMAIL_FROM), nhưng tên người gửi là tên phòng khám (hoặc tên riêng phòng khám đặt),
+  // theo mẫu EMAIL_CLINIC_FROM_NAME ({clinic}). Reply-To: email phòng khám muốn nhận thư trả lời (không đặt thì không có).
+  const tenantRow = (code) => pdb.get('SELECT code, name, email_from_name, email_reply_to FROM tenants WHERE code = ?', String(code || '').toUpperCase().slice(0, 12));
+  function senderFor(code, cfg = getCfg()) {
+    const t = code ? tenantRow(code) : null;
+    if (!t) return { name: cfg.from_name, reply_to: null, clinic: false };
+    return { name: L.senderName(cfg.clinic_from, t.email_from_name || t.name) || cfg.from_name, reply_to: L.isEmail(t.email_reply_to) ? L.normEmail(t.email_reply_to) : null, clinic: true };
+  }
+  function senderView(code) {
+    const t = tenantRow(code) || fail(404, 'Không thấy phòng khám');
+    const cfg = getCfg(), s = senderFor(t.code, cfg);
+    return { code: t.code, clinic_name: t.name, custom_name: t.email_from_name || null, reply_to: t.email_reply_to || null,
+      from_name: s.name, from_address: cfg.from || null, format: cfg.clinic_from, live: cfg.live,
+      preview: cfg.from ? `${s.name} <${cfg.from}>` : s.name };
+  }
+  // Đổi tên người gửi / Reply-To của một phòng khám. b: { from_name?, reply_to? } ('' hoặc null = bỏ). Trả { view, changed }.
+  function setSender(code, b = {}) {
+    const t = tenantRow(code) || fail(404, 'Không thấy phòng khám');
+    const sets = {};
+    if (b.from_name !== undefined) {
+      const raw = L.oneLine(b.from_name ?? '');
+      if (/[<>"\\@]/.test(raw)) fail(400, 'Tên người gửi không dùng các ký tự < > " \\ @', { field: 'from_name' });
+      if (raw.length > 60) fail(400, 'Tên người gửi tối đa 60 ký tự', { field: 'from_name' });
+      sets.email_from_name = L.displayName(raw) || null;
+    }
+    if (b.reply_to !== undefined) {
+      const e = L.normEmail(b.reply_to ?? '');
+      if (e && !L.isEmail(e)) fail(400, e.includes(',') ? 'Địa chỉ email có dấu phẩy. Đổi thành dấu chấm, vd. ten@gmail.com' : 'Email nhận thư trả lời chưa đúng, vd. lienhe@phongkham.vn', { field: 'reply_to' });
+      sets.email_reply_to = e || null;
+    }
+    const ks = Object.keys(sets).filter((k) => (sets[k] ?? null) !== (t[k] ?? null));
+    if (ks.length) pdb.run(`UPDATE tenants SET ${ks.map((k) => k + ' = ?').join(', ')} WHERE code = ?`, ...ks.map((k) => sets[k]), t.code);
+    return { view: senderView(t.code), changed: Object.fromEntries(ks.map((k) => [k, sets[k]])) };
+  }
+  // Nhật ký: không ghi email rõ (chỉ che), tên người gửi ghi rõ.
+  const maskSender = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, k === 'email_reply_to' && v ? L.maskEmail(v) : v]));
+
   // Gửi một thư theo mẫu. opts: { tenant, ref }
   function send(m = {}, opts = {}) {
     const cfg = getCfg();
@@ -160,10 +214,11 @@ function routes(pr, pctx) {
     limits(cfg, { ah, tenant, kind: r.kind, template: m.template });
     if (r.kind === 'otp') warnNear(cfg);
     const provider = cfg.live ? cfg.provider : 'mock', t = iso();
+    const who = senderFor(tenant, cfg), extra = who.clinic ? { from_name: who.name, ...(who.reply_to ? { reply_to: who.reply_to } : {}) } : {};
     const id = pdb.run(`INSERT INTO email_log(created_at, tenant_code, kind, template, ref, addr_hash, addr_mask, provider, status, payload_enc) VALUES (?,?,?,?,?,?,?,?,?,?)`,
       t, tenant, r.kind, m.template, opts.ref ? String(opts.ref).slice(0, 60) : null, ah, L.maskEmail(to), provider, provider === 'mock' ? 'mock' : 'queued',
-      provider === 'mock' ? null : PC.encrypt(JSON.stringify({ to, subject: r.subject, text: r.text }))).id;
-    if (provider === 'mock') { if (!PROD) { outbox.push({ id, at: t, to, subject: r.subject, text: r.text, template: m.template, tenant }); if (outbox.length > 50) outbox.shift(); } }
+      provider === 'mock' ? null : PC.encrypt(JSON.stringify({ to, subject: r.subject, text: r.text, ...extra }))).id;
+    if (provider === 'mock') { if (!PROD) { outbox.push({ id, at: t, to, subject: r.subject, text: r.text, template: m.template, tenant, from_name: who.name, reply_to: who.reply_to }); if (outbox.length > 50) outbox.shift(); } }
     else schedule(id);
     return { ok: true, id, mock: provider === 'mock' };
   }
@@ -231,7 +286,7 @@ function routes(pr, pctx) {
     const cfg = getCfg();
     return {
       provider: cfg.provider, label: L.PROVIDERS[cfg.provider].label, live: cfg.live, missing: cfg.missing, unknown_provider: cfg.unknown,
-      from: cfg.from || null, from_name: cfg.from_name, prod: PROD, mock_ok: cfg.mock_ok, blocked: !cfg.live && PROD && !cfg.mock_ok,
+      from: cfg.from || null, from_name: cfg.from_name, clinic_from: cfg.clinic_from, prod: PROD, mock_ok: cfg.mock_ok, blocked: !cfg.live && PROD && !cfg.mock_ok,
       smtp: cfg.provider === 'smtp' ? { host: cfg.smtp.host, port: cfg.smtp.port, secure: cfg.smtp.secure, auth: !!cfg.smtp.user } : null,
       limits: { daily_max: cfg.daily_max, otp_daily_max: cfg.otp_daily_max, tenant_daily_max: cfg.tenant_daily_max, addr_10min_max: cfg.addr_10min_max, addr_day_max: cfg.addr_day_max },
       otp_today: count("kind = 'otp' AND created_at >= ?", ago(864e5)), otp_daily_max: cfg.otp_daily_max, near_limit: nearLimit(cfg),
@@ -245,7 +300,8 @@ function routes(pr, pctx) {
   // AU14: hai cấu hình dễ nhầm khi triển khai thật (chỉ cảnh báo, không đổi hành vi)
   if (process.env.DEV_OTP === '1' && getCfg().live) log('[email] CẢNH BÁO: DEV_OTP=1 đang bật cùng cổng email thật. Mã thử chỉ trả khi gửi mô phỏng, nhưng hãy bỏ DEV_OTP khi chạy thật.');
   if (PROD && getCfg().mock_ok && !getCfg().live) log('[email] CẢNH BÁO: EMAIL_MOCK_OK=1 trong khi chạy thật: thư KHÔNG được gửi (mô phỏng), người dùng sẽ không nhận được mã. Chỉ dùng khi thử.');
-  pctx.services.email = { status, live: () => getCfg().live, send, drain, otp: { send: otpSend, verify: otpVerify }, mockOutbox: () => (PROD ? [] : outbox.slice()), templates: L.TEMPLATES };
+  pctx.services.email = { status, live: () => getCfg().live, send, drain, otp: { send: otpSend, verify: otpVerify }, mockOutbox: () => (PROD ? [] : outbox.slice()), templates: L.TEMPLATES,
+    sender: senderView, setSender };   // tên người gửi / Reply-To theo phòng khám (phòng khám gọi qua ctx.platform.services.email)
 
   // ---------- Admin hệ thống ----------
   const outRow = (r) => ({ id: r.id, created_at: r.created_at, tenant_code: r.tenant_code, kind: r.kind, template: r.template, ref: r.ref, email: r.addr_mask,
@@ -258,6 +314,13 @@ function routes(pr, pctx) {
     if (q.query.kind) { w.push('kind = ?'); a.push(String(q.query.kind)); }
     const lim = Math.min(Math.max(Math.floor(Number(q.query.limit)) || 200, 1), 500);
     return { items: pdb.all(`SELECT * FROM email_log ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY id DESC LIMIT ${lim}`, ...a).map(outRow) };
+  });
+  // Tên người gửi / Reply-To của một phòng khám (admin hệ thống sửa giúp; phòng khám tự sửa ở Cấu hình > Email gửi khách).
+  pr.get('/api/platform/tenants/:code/email-sender', 'sysadmin', (q) => senderView(q.params.code));
+  pr.put('/api/platform/tenants/:code/email-sender', 'sysadmin', (q) => {
+    const r = setSender(q.params.code, { from_name: q.body.from_name, reply_to: q.body.reply_to });
+    if (Object.keys(r.changed).length) audit(q.admin, q.ip, 'email_sender', r.view.code, maskSender(r.changed));
+    return r.view;
   });
   pr.post('/api/platform/email/test', 'sysadmin', (q) => {
     const t = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(new Date());

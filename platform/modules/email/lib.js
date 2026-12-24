@@ -86,16 +86,34 @@ function encodeHeader(v) {
   if (cur) chunks.push(cur);
   return chunks.map((c) => `=?UTF-8?B?${b64(c)}?=`).join('\r\n ');
 }
-const addr = (e, name) => (name ? `${encodeHeader(name)} <${e}>` : `<${e}>`);
+// Tên người gửi (phần chữ của From / Reply-To): một dòng, bỏ ký tự dễ dùng để giả địa chỉ hoặc phá tiêu đề (< > " \ @), tối đa 78 ký tự.
+const displayName = (s) => oneLine(s).replace(/[<>"\\@]/g, '').replace(/\s+/g, ' ').trim().slice(0, 78);
+// Tên có dấu: encoded-word. Tên không dấu có dấu phẩy, chấm, ngoặc...: đặt trong ngoặc kép (RFC 5322), nếu không "A, B <x@y>" bị hiểu thành hai địa chỉ.
+const phrase = (name) => {
+  const n = displayName(name);
+  if (!n) return '';
+  if (!/^[\x20-\x7e]*$/.test(n)) return encodeHeader(n);
+  return /[()<>[\]:;@\\,."]/.test(n) ? `"${n}"` : n;
+};
+const addr = (e, name) => { const p = name ? phrase(name) : ''; return p ? `${p} <${e}>` : `<${e}>`; };
+// Thư của phòng khám: cùng địa chỉ gửi của hệ thống, tên người gửi theo phòng khám. format có {clinic} (vd. '{clinic}', '{clinic} qua Bonedoc').
+const CLINIC_FROM_DEFAULT = '{clinic}';
+function senderName(format, clinic) {
+  const f = String(format || '').includes('{clinic}') ? String(format) : CLINIC_FROM_DEFAULT;
+  return displayName(f.split('{clinic}').join(displayName(clinic)));
+}
 // Ngày theo RFC 5322
 const rfcDate = (d = new Date()) => d.toUTCString().replace('GMT', '+0000');
-function buildMessage({ from, fromName, to, subject, text, messageId, date = new Date() }) {
+// replyTo: thư trả lời của người nhận đi về đây (vd. email của phòng khám), không về hộp thư gửi chung của hệ thống.
+function buildMessage({ from, fromName, to, replyTo = null, replyName = null, subject, text, messageId, date = new Date() }) {
   if (!isEmail(from) || !isEmail(to)) throw new Error('Địa chỉ email không hợp lệ');
   const domain = from.split('@')[1];
   const id = messageId || `${crypto.randomBytes(12).toString('hex')}@${domain}`;
   const body = clean(text).replace(/\r?\n/g, '\r\n');
   const head = [
-    `From: ${addr(normEmail(from), fromName)}`, `To: ${addr(normEmail(to))}`, `Subject: ${encodeHeader(subject)}`, `Date: ${rfcDate(date)}`,
+    `From: ${addr(normEmail(from), fromName)}`, `To: ${addr(normEmail(to))}`,
+    ...(replyTo && isEmail(replyTo) ? [`Reply-To: ${addr(normEmail(replyTo), replyName)}`] : []),
+    `Subject: ${encodeHeader(subject)}`, `Date: ${rfcDate(date)}`,
     `Message-ID: <${id}>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', 'Auto-Submitted: auto-generated',
   ];
   return { id, data: head.join('\r\n') + '\r\n\r\n' + wrap76(b64(body)) + '\r\n' };
@@ -120,6 +138,8 @@ function config(env = process.env) {
   return {
     provider: p, unknown: p !== provider ? provider : null, missing, live: p !== 'mock' && missing.length === 0,
     from, from_name: oneLine(env.EMAIL_FROM_NAME || 'Bonedoc').slice(0, 60),
+    // tên người gửi cho thư của từng phòng khám (cùng địa chỉ gửi): {clinic} = tên phòng khám
+    clinic_from: String(env.EMAIL_CLINIC_FROM_NAME || '').includes('{clinic}') ? oneLine(env.EMAIL_CLINIC_FROM_NAME).slice(0, 60) : CLINIC_FROM_DEFAULT,
     smtp: { host: String(env.SMTP_HOST || '').trim(), port, secure, user: env.SMTP_USER || '', pass: env.SMTP_PASS || '' },
     http_url: String(env.EMAIL_HTTP_URL || '').trim(), http_secret: env.EMAIL_HTTP_SECRET || '',
     daily_max: num('EMAIL_DAILY_MAX', 2000), otp_daily_max: num('EMAIL_OTP_DAILY_MAX', 1000), tenant_daily_max: num('EMAIL_TENANT_DAILY_MAX', 500),
@@ -140,4 +160,5 @@ function smtpOk(s, opts) {
   return s.secure !== 'none' || localOk(s.host, opts);
 }
 
-module.exports = { EMAIL_RE, normEmail, limitKey, isEmail, SECURITY_CHANGES, BACKUP_PROBLEMS, maskEmail, oneLine, TEMPLATES, render, encodeHeader, buildMessage, PROVIDERS, config, httpUrlOk, smtpOk };
+module.exports = { EMAIL_RE, normEmail, limitKey, isEmail, SECURITY_CHANGES, BACKUP_PROBLEMS, maskEmail, oneLine, TEMPLATES, render, encodeHeader, buildMessage, PROVIDERS, config, httpUrlOk, smtpOk,
+  displayName, senderName, CLINIC_FROM_DEFAULT };

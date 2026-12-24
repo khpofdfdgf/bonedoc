@@ -8,6 +8,7 @@ import { Async, Button, Card, confirmBox, Field, FormGrid, Icon, Muted, Select, 
 import { go, usePlatform } from '../ctx.js';
 import { INVOICE_KIND, StatusTag } from '../common.jsx';
 import Domains from './Domains.jsx';
+import EmailSender from './EmailSender.jsx';
 import Support from './Support.jsx';
 import Termination from './Termination.jsx';
 
@@ -52,6 +53,7 @@ function Body({ code, base, t, plans, sub, invs, refresh }) {
       <SubscriptionCard t={t} plans={plans} sub={sub} invs={invs} code={code} refresh={refresh} />
       <OwnerCard owner={u?.owner} base={base} />
       <Domains code={code} />
+      <EmailSender code={code} />
       <Support base={base} />
       <ServiceInvoice code={code} refresh={refresh} />
       <Dpa base={base} />

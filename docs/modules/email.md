@@ -10,8 +10,9 @@ Một cổng gửi email cho cả hệ thống, cùng cấu trúc với cổng S
 |---|---|
 | `EMAIL_PROVIDER` | `mock` (mặc định, không gửi thật), `smtp`, `http` (cổng riêng) |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | Địa chỉ gửi (vd. `noreply@bonedoc.vn`), tên hiện (mặc định `Bonedoc`) |
+| `EMAIL_CLINIC_FROM_NAME` | Tên người gửi thư của từng phòng khám, mặc định `{clinic}` (vd. `{clinic} qua Bonedoc`). Mọi phòng khám dùng chung `EMAIL_FROM`; tên riêng từng phòng khám đặt ở **Cấu hình > Tên email gửi khách** (hoặc `/platform` > chi tiết phòng khám) |
 | `SMTP_HOST`, `SMTP_PORT` (465), `SMTP_SECURE` (`tls` khi 465, `starttls` khi cổng khác), `SMTP_USER`, `SMTP_PASS` | Máy chủ thư (Gmail / Google Workspace, Zoho, Amazon SES SMTP, máy chủ riêng...). Bắt buộc mã hóa (TLS / STARTTLS) |
-| `EMAIL_HTTP_URL`, `EMAIL_HTTP_SECRET` | Cổng riêng: POST JSON `{ id, from, from_name, to, subject, text }`, ký HMAC-SHA256 như cổng SMS riêng (`X-Bonedoc-Timestamp`, `X-Bonedoc-Signature`); chỉ `https://` |
+| `EMAIL_HTTP_URL`, `EMAIL_HTTP_SECRET` | Cổng riêng: POST JSON `{ id, from, from_name, reply_to?, to, subject, text }`, ký HMAC-SHA256 như cổng SMS riêng (`X-Bonedoc-Timestamp`, `X-Bonedoc-Signature`); chỉ `https://` |
 | `EMAIL_DAILY_MAX` (2000), `EMAIL_OTP_DAILY_MAX` (1000), `EMAIL_TENANT_DAILY_MAX` (500), `EMAIL_ADDR_10MIN_MAX` (5), `EMAIL_ADDR_DAY_MAX` (20) | Giới hạn chống lạm dụng |
 | `EMAIL_TIMEOUT_MS` (15000), `EMAIL_RETRY_MS` (`5000,30000`) | Thời gian chờ, giãn cách thử lại |
 | `EMAIL_MOCK_OK=1` | Chỉ để thử: cho phép mô phỏng khi chạy thật (mặc định chạy thật chưa cấu hình thì 503) |
@@ -28,6 +29,21 @@ email.otp.send({ email: 'an@x.vn', purpose: 'login', ip, template: 'otp_login' }
 email.otp.verify({ email: 'an@x.vn', purpose: 'login', code });                      // đúng: true; sai: HttpError 400 / 429
 email.send({ to, template: 'otp_verify', vars: { code, minutes: 5 } }, { tenant, ref });
 ```
+
+### Tên người gửi theo phòng khám
+
+Thư của phòng khám (truyền `tenant`) gửi từ **cùng `EMAIL_FROM`** với hệ thống, nhưng tên người gửi khác nhau:
+
+- Mặc định: tên phòng khám trong bảng `tenants` (`EMAIL_CLINIC_FROM_NAME='{clinic}'`).
+- Đặt mẫu chung có `{clinic}` ở `/platform` > **Gửi email** (vd. `{clinic} qua Bonedoc`).
+- Phòng khám tự đặt tên riêng / email trả lời ở **Cấu hình > Tên email gửi khách**; quản trị hệ thống đặt hộ ở `/platform` > **Phòng khám > chi tiết**.
+- Tên ghép từ mẫu và tên riêng: bỏ ký tự dễ giả địa chỉ (`< > " \ @`, xuống dòng), cắt 60-78 ký tự; tên có dấu được mã hóa UTF-8, tên có dấu phẩy đặt trong ngoặc kép.
+- `Reply-To` (nếu phòng khám đặt) để thư trả lời về email của phòng khám thay vì hộp thư gửi chung. Cổng HTTP riêng nhận thêm `reply_to`.
+
+API:
+
+- Phòng khám: `GET /api/adm/email-sender` (admin / quản lý), `PUT /api/adm/email-sender { from_name?, reply_to? }` (chủ / admin).
+- Nền tảng: `GET|PUT /api/platform/tenants/:code/email-sender` (sysadmin). Trả `{ from_name, from_address, preview, format, custom_name, reply_to, live }`.
 
 Thư CHỈ theo mẫu: `otp_login`, `otp_verify`, `otp_reset`, `otp_elevate`, `test` và các mẫu thông báo (không mã) `security_notice`, `login_alert` (cảnh báo đăng nhập thiết bị mới, core/sessions.js), `report_ready`, `payslip_ready`, `backup_alert`. Không ghi thông tin sức khỏe vào thư.
 Biến mẫu được lọc: `change` (`security_notice`: 'đặt mật khẩu', 'đổi mật khẩu', 'bỏ mật khẩu', 'thêm / đổi / bỏ số điện thoại', 'thêm / đổi / bỏ email') và `problem` (`backup_alert`: 'sao lưu lỗi', 'quá hạn sao lưu', 'kiểm tra bản sao lưu lỗi') chỉ nhận đúng giá trị trong danh sách; `period` dạng MM/YYYY; `report` ≤ 80 ký tự; `link` chỉ đường dẫn https hoặc bắt đầu bằng '/' (không '//', không khoảng trắng); sai thì 400. Mẫu `report_ready` / `payslip_ready` / `backup_alert` dành cho Đợt 9: chỉ báo có việc, không kèm số liệu.

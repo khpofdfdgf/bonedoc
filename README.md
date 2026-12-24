@@ -258,7 +258,7 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `PUBLIC_URL` | Địa chỉ gốc công khai, vd. `https://bonedoc.vn` (canonical, sitemap, mã QR tải app, địa chỉ nhận trạng thái SMS). Chạy thật phải đặt: không có thì trang công khai bỏ canonical và `/sitemap.xml` trả 404 |
 | `SMS_PROVIDER` + `SMS_BRANDNAME`, `SMS_ESMS_API_KEY`, `SMS_ESMS_SECRET_KEY`, `SMS_SPEEDSMS_TOKEN`, `SMS_HTTP_URL`, `SMS_HTTP_SECRET` | Nhà cung cấp SMS (`esms`, `speedsms`, `http`; mặc định `mock` không gửi thật). Chi tiết, giới hạn, mẫu tin cần đăng ký: `docs/modules/sms.md` |
 | `SMS_ADS_OPTOUT` | Dòng từ chối nhận quảng cáo do nhà cung cấp cấp (vd. `Tu choi QC: soan TC gui 8079`). Gửi quảng cáo thật bắt buộc có |
-| `EMAIL_PROVIDER` + `EMAIL_FROM`, `EMAIL_FROM_NAME` | Cách gửi email: `smtp`, `http` (mặc định `mock` không gửi thật); địa chỉ và tên người gửi. Chi tiết: `docs/modules/email.md` |
+| `EMAIL_PROVIDER` + `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_CLINIC_FROM_NAME` | Cách gửi email: `smtp`, `http` (mặc định `mock` không gửi thật); địa chỉ và tên người gửi. `EMAIL_CLINIC_FROM_NAME` (mặc định `{clinic}`) là tên thư của từng phòng khám, cùng địa chỉ gửi. Chi tiết: `docs/modules/email.md` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Máy chủ SMTP. `SMTP_SECURE`: `tls` (mặc định, cổng 465), `starttls` (cổng 587), `none` (chỉ máy thử) |
 | `EMAIL_HTTP_URL`, `EMAIL_HTTP_SECRET` | Gửi qua dịch vụ HTTP (ký HMAC) thay cho SMTP |
 | `EMAIL_DAILY_MAX`, `EMAIL_OTP_DAILY_MAX`, `EMAIL_TENANT_DAILY_MAX`, `EMAIL_ADDR_10MIN_MAX`, `EMAIL_ADDR_DAY_MAX` | Giới hạn gửi (mặc định 2000 / ngày, 1000 mã / ngày, 500 / phòng khám / ngày, 5 / địa chỉ / 10 phút, 20 / địa chỉ / ngày) |

@@ -76,6 +76,20 @@ module.exports = async ({ B, base, pw, step, shot, login, sleep }) => {
     await B.waitFor("document.querySelector('[data-task=clinic_info]')");
     return ok && (await taskStatus('clinic_info')) === 'done' && (await taskStatus('hours')) === 'done' ? 'đã lưu, SĐT ' + c.clinic_phone : false;
   });
+  await step('tên email gửi khách: cùng địa chỉ, đổi tên và email trả lời', async () => {
+    await open('adm_settings');
+    if (!(await B.waitFor("document.querySelector('[data-card=email-sender] [data-form=clinic-email-sender]')", 10000))) return false;
+    const from = await B.text('[data-card=email-sender] [data-f=from]');
+    await B.type('[data-card=email-sender] input[name=from_name]', 'Nha khoa Thử');
+    await B.type('[data-card=email-sender] input[name=reply_to]', 'lienhe@pkthu.vn');
+    await B.click('[data-card=email-sender] button[type=submit]');
+    const preview = await B.waitFor("(() => { const p = document.querySelector('[data-card=email-sender] [data-f=preview]'); return p && /Nha khoa Thử/.test(p.textContent) ? p.textContent : null; })()", 10000);
+    const after = (await call('GET', '/api/adm/email-sender')).data;
+    const out = preview && after.custom_name === 'Nha khoa Thử' && after.reply_to === 'lienhe@pkthu.vn' ? `${from} -> ${preview}` : false;
+    await open('adm_setup');
+    await B.waitFor("document.querySelector('[data-task]')");
+    return out;
+  });
   await step('ẩn một việc rồi hiện lại: số "còn phải làm" đổi theo', async () => {
     const n0 = await B.ev("document.querySelectorAll('[data-task][data-status=todo]:not([data-hidden])').length");
     const key = await B.ev("document.querySelector('[data-task][data-status=todo]').dataset.task");

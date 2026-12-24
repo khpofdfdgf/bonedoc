@@ -375,6 +375,32 @@ module.exports = {
       q.audit('update', 'config', null, { before, after }); return { ok: true };
     });
 
+    // ================= Tên email gửi khách của phòng khám =================
+    // Mọi phòng khám gửi từ cùng địa chỉ EMAIL_FROM của hệ thống; tên người gửi là tên phòng khám (hoặc tên riêng ở đây).
+    // Lưu ở nền tảng (bảng tenants) nên đổi tên phòng khám là thư sau dùng tên mới, không cần sửa ở từng phòng khám.
+    const emailSenderSvc = () => {
+      const e = ctx.platform?.services?.email;
+      if (!e?.sender || !e?.setSender) fail(503, 'Chưa có cổng email. Liên hệ quản trị hệ thống.');
+      const code = ctx.tenant?.code;
+      if (!code) fail(409, 'Chỉ dùng được ở chế độ nhiều phòng khám.');
+      return { e, code };
+    };
+    r.get('/api/adm/email-sender', MGR, () => {
+      const { e, code } = emailSenderSvc();
+      return e.sender(code);
+    });
+    r.put('/api/adm/email-sender', ['owner', 'admin'], (q) => {
+      const { e, code } = emailSenderSvc();
+      const b = q.body || {};
+      const out = e.setSender(code, { from_name: b.from_name, reply_to: b.reply_to });
+      if (Object.keys(out.changed).length) {
+        const detail = { from_name: out.view.custom_name };
+        if (out.changed.email_reply_to !== undefined) detail.reply_to = out.view.reply_to;
+        q.audit('update', 'email_sender', code, detail);
+      }
+      return out.view;
+    });
+
     // ================= Bảo vệ dữ liệu cá nhân =================
     const patientBrief = (id) => db.get('SELECT id, code, full_name FROM patients WHERE id = ?', id);
     const cancelMarketing = (patientId) => {

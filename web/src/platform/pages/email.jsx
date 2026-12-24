@@ -27,6 +27,7 @@ function EmailStatus({ s }) {
       {s.blocked && <p className="warn" role="alert">Đang chạy thật mà chưa cấu hình nhà cung cấp: mọi thư sẽ bị từ chối (503).</p>}
       {s.missing?.length > 0 && <p data-em="missing">Còn thiếu (điền ở khung Cấu hình): {s.missing.map((m) => <code key={m}>{m} </code>)}</p>}
       <p>Địa chỉ gửi: <b data-em="from">{s.from ? `${s.from_name} <${s.from}>` : 'chưa đặt (EMAIL_FROM)'}</b></p>
+      <p data-em="clinic-from">Thư của phòng khám: <b>{s.clinic_from}</b> <span className="muted">({'{clinic}'} = tên phòng khám; mỗi phòng khám một tên, cùng địa chỉ trên)</span></p>
       {s.smtp && (
         <p data-em="smtp">
           Máy chủ thư (SMTP): <code>{s.smtp.host || 'chưa đặt'}</code> cổng <code>{s.smtp.port}</code>, mã hóa {SMTP_SECURE[s.smtp.secure] || s.smtp.secure}, {s.smtp.auth ? 'có' : 'không'} tài khoản đăng nhập.

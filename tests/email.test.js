@@ -17,7 +17,7 @@ const L = require('../platform/modules/email/lib');
 const { smtpSend } = require('../platform/modules/email/smtp');
 const { createPlatform } = require('../core/platform');
 
-const ENV = ['EMAIL_PROVIDER', 'EMAIL_FROM', 'EMAIL_FROM_NAME', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'EMAIL_HTTP_URL', 'EMAIL_HTTP_SECRET',
+const ENV = ['EMAIL_PROVIDER', 'EMAIL_FROM', 'EMAIL_FROM_NAME', 'EMAIL_CLINIC_FROM_NAME', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'EMAIL_HTTP_URL', 'EMAIL_HTTP_SECRET',
   'EMAIL_ALLOW_LOCAL', 'EMAIL_RETRY_MS', 'EMAIL_ADDR_10MIN_MAX', 'EMAIL_OTP_DAILY_MAX'];
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
 const resetEnv = () => { for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } };
@@ -84,6 +84,16 @@ test('email lib: địa chỉ, mẫu thư, tiêu đề có dấu, thư MIME', ()
   assert.ok(!L.smtpOk({ host: 'smtp.x.vn', secure: 'none' }, { allowLocal: true, prod: false }), 'không mã hóa chỉ với máy cục bộ');
   assert.ok(L.smtpOk({ host: '127.0.0.1', secure: 'none' }, { allowLocal: true, prod: false }));
   assert.ok(!L.smtpOk({ host: '127.0.0.1', secure: 'none' }, { allowLocal: true, prod: true }));
+  // Tên người gửi theo phòng khám: bỏ ký tự dễ giả địa chỉ, tên có dấu / có dấu phẩy vẫn đúng cú pháp; Reply-To.
+  assert.equal(L.senderName('{clinic} qua Bonedoc', 'Nha khoa E'), 'Nha khoa E qua Bonedoc');
+  assert.equal(L.senderName('{clinic}', 'Nha khoa E'), 'Nha khoa E');
+  assert.equal(L.senderName('khong-co-cho-dien', 'Nha khoa E'), 'Nha khoa E', 'mẫu sai quay về {clinic}');
+  assert.equal(L.displayName(' A <x@y> "B"\\\r\nBcc: z@y '), 'A xy B Bcc: zy');
+  const mm = L.buildMessage({ from: 'noreply@bonedoc.vn', fromName: 'Nha khoa E, Ánh Dương', to: 'an@x.vn', replyTo: 'lienhe@pke.vn', replyName: 'Nha khoa E', subject: 's', text: 't' });
+  assert.match(mm.data, /^From: =\?UTF-8\?B\?/, 'tên có dấu được mã hóa');
+  assert.match(mm.data, /\r\nReply-To: Nha khoa E <lienhe@pke\.vn>\r\n/);
+  const mc = L.buildMessage({ from: 'a@x.vn', fromName: 'PK A, B', to: 'b@x.vn', subject: 's', text: 't' });
+  assert.match(mc.data, /^From: "PK A, B" <a@x\.vn>/, 'tên có dấu phẩy phải đặt trong ngoặc kép');
 });
 
 test('smtp: gửi thư qua máy chủ giả (EHLO, AUTH PLAIN, dot-stuffing), lỗi 5xx không thử lại, lỗi 4xx thử lại được, lời lỗi không có mật khẩu', async () => {
@@ -231,5 +241,47 @@ test('email: mẫu security_notice / report_ready / payslip_ready / backup_alert
     assert.throws(() => s.email.send({ to: 'an.b+9@gmail.com', template: 'test', vars: { time: '1' } }), (e) => e.status === 429);
     s.email.send({ to: 'khac@gmail.com', template: 'test', vars: { time: '1' } });
     assert.equal(s.email.status().near_limit, false);
+  } finally { await s.stop(); resetEnv(); }
+});
+
+// Mỗi phòng khám một tên người gửi, cùng địa chỉ gửi của hệ thống; quản trị nền tảng sửa được và nhật ký không ghi rõ email trả lời.
+test('email: tên người gửi riêng từng phòng khám (cùng địa chỉ), Reply-To, API nền tảng', async () => {
+  resetEnv();
+  process.env.EMAIL_CLINIC_FROM_NAME = '{clinic} qua Bonedoc';
+  const s = await start();
+  try {
+    const v0 = s.email.sender('PKE');
+    assert.equal(v0.from_name, 'PK E qua Bonedoc');
+    assert.equal(v0.custom_name, null);
+    assert.equal(v0.format, '{clinic} qua Bonedoc');
+    const set = s.email.setSender('PKE', { from_name: 'Nha khoa E', reply_to: ' LienHe@PKE.vn ' });
+    assert.deepEqual(set.changed, { email_from_name: 'Nha khoa E', email_reply_to: 'lienhe@pke.vn' });
+    assert.equal(set.view.from_name, 'Nha khoa E qua Bonedoc');
+    assert.equal(set.view.reply_to, 'lienhe@pke.vn');
+    assert.ok(set.view.preview.includes('Nha khoa E qua Bonedoc'));
+    s.email.send({ to: 'bn@x.vn', template: 'test', vars: { time: '1' } }, { tenant: 'pke' });
+    let ob = s.email.mockOutbox().at(-1);
+    assert.equal(ob.from_name, 'Nha khoa E qua Bonedoc');
+    assert.equal(ob.reply_to, 'lienhe@pke.vn');
+    // Phòng khám khác vẫn dùng tên của họ, không dính tên / email trả lời của PK E.
+    s.p.createTenant({ code: 'PKF', name: 'PK F', plan_code: 'standard', owner_username: 'chu_f' }, null, '127.0.0.1');
+    s.email.send({ to: 'bn2@x.vn', template: 'test', vars: { time: '1' } }, { tenant: 'PKF' });
+    ob = s.email.mockOutbox().at(-1);
+    assert.equal(ob.from_name, 'PK F qua Bonedoc');
+    assert.equal(ob.reply_to, null);
+    // API nền tảng: cần đăng nhập; sửa được; sai ô báo đúng ô; nhật ký che email trả lời.
+    assert.equal((await s.call('GET', '/api/platform/tenants/PKE/email-sender')).status, 401);
+    assert.equal((await s.call('POST', '/api/platform/login', { username: 'sysadmin', password: process.env.PLATFORM_ADMIN_PASSWORD })).status, 200);
+    const g = await s.call('GET', '/api/platform/tenants/PKE/email-sender');
+    assert.equal(g.status, 200); assert.equal(g.data.from_name, 'Nha khoa E qua Bonedoc');
+    const bad = await s.call('PUT', '/api/platform/tenants/PKE/email-sender', { from_name: 'A <B>' });
+    assert.equal(bad.status, 400); assert.equal(bad.data.field, 'from_name');
+    const bad2 = await s.call('PUT', '/api/platform/tenants/PKE/email-sender', { reply_to: 'khong-phai' });
+    assert.equal(bad2.status, 400); assert.equal(bad2.data.field, 'reply_to');
+    const ok = await s.call('PUT', '/api/platform/tenants/PKE/email-sender', { from_name: 'Nha khoa E (mới)', reply_to: 'lienhe2@pke.vn' });
+    assert.equal(ok.status, 200); assert.equal(ok.data.reply_to, 'lienhe2@pke.vn');
+    const au = s.p.pdb.all("SELECT * FROM platform_audit WHERE action = 'email_sender'");
+    assert.ok(au.length >= 1);
+    assert.ok(!JSON.stringify(au).includes('lienhe2@pke.vn'), 'nhật ký không ghi rõ email trả lời');
   } finally { await s.stop(); resetEnv(); }
 });

@@ -63,6 +63,8 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     if (!/Mô phỏng/.test(mode)) throw new Error('chế độ: ' + mode);
     const t = await B.text('#em-status');
     if (!/Địa chỉ gửi/.test(t)) throw new Error('thiếu địa chỉ gửi: ' + t.slice(0, 200));
+    const cf = await B.text('#em-status [data-em=clinic-from]');
+    if (!cf.includes('{clinic}')) throw new Error('thiếu mẫu tên thư phòng khám: ' + cf);
     if (!(await B.exists('#em-limits table'))) throw new Error('thiếu bảng giới hạn email');
     const tpl = await B.text('#em-templates');
     for (const k of ['otp_login', 'otp_reset', 'test']) if (!tpl.includes(k)) throw new Error('thiếu mẫu thư ' + k);
@@ -88,6 +90,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     await B.select('[data-form=email-config] select[name=EMAIL_PROVIDER]', 'smtp');
     if (!(await B.waitFor("document.querySelector('[data-form=email-config] [name=SMTP_HOST]')"))) throw new Error('chọn SMTP không hiện ô máy chủ');
     await B.type('[data-form=email-config] [name=EMAIL_FROM]', 'khongtraloi@bonedoc.vn');
+    await B.type('[data-form=email-config] [name=EMAIL_CLINIC_FROM_NAME]', '{clinic} qua Bonedoc');
     await B.type('[data-form=email-config] [name=SMTP_HOST]', 'smtp.bonedoc.vn');
     await B.type('[data-form=email-config] [name=SMTP_PASS]', 'MatKhauSmtp#1');
     await B.type('[data-form=email-config] [name=password]', 'SaiMatKhau123');
@@ -99,6 +102,8 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     if (!(await B.waitFor("/Đang chạy thật/.test((document.querySelector('#em-status [data-em=mode]') || {}).textContent || '')", 10000))) throw new Error('trạng thái không đổi sang chạy thật: ' + (await B.text('#em-status')).slice(0, 200));
     const html = await B.ev("document.querySelector('[data-form=email-config]').outerHTML + JSON.stringify([...document.querySelectorAll('[data-form=email-config] input')].map((i) => i.value))");
     if (html.includes('MatKhauSmtp#1')) throw new Error('mật khẩu SMTP hiện lại trên trang');
+    const cf = await B.ev("document.querySelector('[data-form=email-config] [name=EMAIL_CLINIC_FROM_NAME]').value");
+    if (cf !== '{clinic} qua Bonedoc') throw new Error('không lưu mẫu tên thư phòng khám: ' + cf);
     await shot('email-cau-hinh');
     await B.select('[data-form=email-config] select[name=EMAIL_PROVIDER]', 'mock');
     await B.type('[data-form=email-config] [name=password]', pw);

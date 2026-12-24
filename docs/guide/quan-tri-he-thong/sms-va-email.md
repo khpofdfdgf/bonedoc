@@ -37,6 +37,15 @@ Hệ thống tự làm mới token (access token sống 25 giờ, refresh token 
 3. Điền **Địa chỉ gửi**, **Tên người gửi**. Với SMTP: máy chủ, cổng (465 hoặc 587), mã hóa, tài khoản, mật khẩu.
 4. Nhập **Mật khẩu của bạn**, bấm **Lưu cấu hình**.
 
+## Tên email của từng phòng khám
+Mọi phòng khám dùng chung **Địa chỉ gửi** ở trên, nhưng mỗi phòng khám có một tên người gửi riêng.
+
+- Ở khung **Cấu hình**, ô **Tên người gửi thư của phòng khám** đặt mẫu chung. Mặc định `{clinic}` = tên phòng khám. Ví dụ `{clinic} qua Bonedoc`.
+- Muốn một phòng khám dùng tên riêng: mở **Phòng khám**, bấm vào phòng khám, tới khung **Email gửi khách**, điền **Tên người gửi riêng** và (nếu cần) **Email nhận thư trả lời**. Bấm **Lưu tên email**.
+- Phòng khám cũng tự đặt được ở **Cấu hình > Tên email gửi khách**. Chỉ chủ phòng khám hoặc quản trị sửa; quản lý chỉ xem.
+- Dòng **Người nhận thấy** là bản xem trước. Tên có dấu vẫn hiện đúng trong hộp thư.
+- Địa chỉ gửi không đổi, nên không cần đăng ký thêm tên miền hay SPF/DKIM/DMARC cho từng phòng khám.
+
 ## Ô bí mật và nguồn giá trị
 - Ô bí mật (khóa, mật khẩu SMTP) chỉ báo "đã đặt". Để trống là giữ nguyên. Bấm **Xóa** để bỏ giá trị đã lưu.
 - Nhãn **Đã lưu ở đây**: giá trị điền trên giao diện, lưu mã hóa trong `platform.db`.

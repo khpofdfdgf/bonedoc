@@ -14,6 +14,14 @@ Trang **Cấu hình** (chỉ chủ phòng khám) gom các cài đặt chung. M�
 3. Bấm **Lưu cấu hình**. Nếu có ô sai, phần mềm không lưu gì và báo lỗi ngay dưới ô sai (ví dụ "Email không đúng"). Sửa rồi lưu lại.
 4. Muốn một chi nhánh khác giá trị chung, mở thẻ **Theo chi nhánh và mẫu in**, đổi ô cần khác rồi bấm **Lưu ghi đè**. Xóa trắng ô để quay về giá trị chung.
 
+## Tên email gửi khách
+Ngay dưới thẻ **Cấu hình chung** là thẻ **Tên email gửi khách**.
+
+- Thư của phòng khám gửi từ địa chỉ chung của hệ thống. Chỉ phần tên trước địa chỉ là của phòng khám.
+- **Tên người gửi**: để trống thì dùng tên phòng khám. Gõ tên khác nếu muốn, ví dụ `Nha khoa Ánh Dương`.
+- **Email nhận thư trả lời**: không bắt buộc. Điền để thư người nhận bấm trả lời về email này.
+- Dòng **Người nhận sẽ thấy** là bản xem trước. Bấm **Lưu tên email** là áp dụng cho các thư sau.
+
 ## Quy tắc từng kiểu ô
 | Kiểu | Cách nhập |
 |---|---|

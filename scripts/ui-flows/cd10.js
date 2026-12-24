@@ -38,4 +38,17 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const gone = await B.waitFor("!document.querySelector('[data-card=domains] [data-domain=\"phongkhamabc.vn\"]')", 10000);
     return gone ? 'đã gỡ' : false;
   });
+
+  await step('khung Email gửi khách: cùng địa chỉ, đổi tên người gửi và email trả lời', async () => {
+    if (!(await B.waitFor("document.querySelector('[data-card=email-sender] [data-form=email-sender]')", 10000))) throw new Error('không thấy khung Email gửi khách');
+    await B.type('[data-card=email-sender] input[name=from_name]', 'Nha khoa PK001');
+    await B.type('[data-card=email-sender] input[name=reply_to]', 'lienhe@pk001.vn');
+    await B.click('[data-card=email-sender] button[type=submit]');
+    const preview = await B.waitFor("(() => { const p = document.querySelector('[data-card=email-sender] [data-f=preview]'); return p && /Nha khoa PK001/.test(p.textContent) ? p.textContent : null; })()", 10000);
+    if (!preview) throw new Error('không thấy tên mới ở phần xem trước');
+    const reply = await B.ev("document.querySelector('[data-card=email-sender] input[name=reply_to]').value");
+    if (reply !== 'lienhe@pk001.vn') throw new Error('không giữ email trả lời: ' + reply);
+    await shot('email-nguoi-gui');
+    return preview;
+  });
 };

@@ -64,6 +64,34 @@ test('cấu hình email trên giao diện: cần mật khẩu, lưu mã hóa, kh
   } finally { await s.stop(); resetEnv(); }
 });
 
+test('phòng khám tự đặt tên email gửi khách (cùng địa chỉ, khác tên), chỉ chủ / quản trị sửa', async () => {
+  const s = await startPA({ clinics: ['PKA'] });
+  try {
+    const chu = await s.staff('PKA', 'chu'), ql = await s.staff('PKA', 'quanly'), bs = await s.staff('PKA', 'bacsi');
+    const g = await chu.get('/api/adm/email-sender');
+    assert.equal(g.status, 200, JSON.stringify(g.data));
+    assert.equal(g.data.from_name, 'Phòng khám PKA');
+    assert.equal(g.data.custom_name, null);
+    assert.equal((await bs.get('/api/adm/email-sender')).status, 403, 'bác sĩ không xem được');
+    assert.equal((await ql.get('/api/adm/email-sender')).status, 200, 'quản lý xem được');
+    assert.equal((await ql.put('/api/adm/email-sender', { from_name: 'X' })).status, 403, 'quản lý không sửa được');
+    const bad = await chu.put('/api/adm/email-sender', { from_name: 'A <B>' });
+    assert.equal(bad.status, 400); assert.equal(bad.data.field, 'from_name');
+    const ok = await chu.put('/api/adm/email-sender', { from_name: 'Nha khoa A', reply_to: ' LienHe@PKA.vn ' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal(ok.data.from_name, 'Nha khoa A');
+    assert.equal(ok.data.reply_to, 'lienhe@pka.vn');
+    const svc = s.emailSvc('PKA');
+    svc.send({ to: 'bn@x.vn', template: 'test', vars: { time: '1' } }, { tenant: 'PKA' });
+    const ob = svc.mockOutbox().at(-1);
+    assert.equal(ob.from_name, 'Nha khoa A');
+    assert.equal(ob.reply_to, 'lienhe@pka.vn');
+    // Ghi nhật ký ở phòng khám.
+    const au = s.inClinic('PKA', (svc, db) => db.all("SELECT * FROM audit_log WHERE action = 'update' AND entity = 'email_sender'"));
+    assert.ok(au.length >= 1);
+  } finally { await s.stop(); }
+});
+
 test('cấu hình SMS trên giao diện đè biến môi trường; giới hạn quảng cáo tối đa 3', async () => {
   for (const k of ENV) delete process.env[k];
   process.env.SMS_BRANDNAME = 'TUENV';
