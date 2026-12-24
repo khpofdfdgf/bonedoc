@@ -266,7 +266,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     pdb.run('INSERT INTO platform_sessions(token_hash, admin_id, created_at, expires_at, ip, last_seen, ua, device) VALUES (?,?,?,?,?,?,?,?)',
       C.sha256(token), adminId, now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3600e3).toISOString(), q.ip, now.toISOString(), ua, dev.label);
     q.setCookie(token);
-    if (opts.login) psess.afterLogin(q, adminId, dev);
+    if (opts.login) psess.afterLogin(q, adminId, dev, C.sha256(token));
   };
   const secretOf = (a) => (a.totp_secret_enc ? C.decrypt(a.totp_secret_enc) : null);
   function verifySecond(a, code) {
@@ -298,7 +298,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     challenges.delete(id); return finish(q, a, via);
   });
   pr.post('/api/platform/logout', 'sysadmin', (q) => { pdb.run('DELETE FROM platform_sessions WHERE token_hash = ?', q.tokenHash); q.setCookie(''); return { ok: true }; });
-  pr.get('/api/platform/me', 'sysadmin', (q) => ({ admin: q.admin, login_alerts: pdb.get('SELECT COUNT(*) n FROM platform_login_alerts WHERE admin_id = ? AND read_at IS NULL', q.admin.id).n, must_setup_2fa: require2fa() && !q.admin.totp_enabled, features: FEATURES, statuses: STATUSES, admin_roles: ADMIN_ROLES }));
+  pr.get('/api/platform/me', 'sysadmin', (q) => ({ admin: q.admin, login_alerts: psess.unreadFor(q.admin.id, q.tokenHash), must_setup_2fa: require2fa() && !q.admin.totp_enabled, features: FEATURES, statuses: STATUSES, admin_roles: ADMIN_ROLES }));
   pr.post('/api/platform/password', 'sysadmin', (q) => {
     const a = pdb.get('SELECT * FROM platform_admins WHERE id = ?', q.admin.id), np = q.body.new_password, k = `c:${a.id}`;
     if (rl.count(k) >= rl.MAX_PAIR) fail(429, 'Nhập sai quá nhiều lần. Thử lại sau 15 phút.');

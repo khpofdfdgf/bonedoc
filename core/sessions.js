@@ -36,7 +36,13 @@ function createSessions({ db, C, fail, ANY, PUBLIC, audit, getTenant, getPlatfor
       ip TEXT, ua TEXT, device TEXT, status TEXT NOT NULL DEFAULT 'pending', user_id INTEGER, scanned_at TEXT, decided_at TEXT, used_at TEXT);
     CREATE INDEX IF NOT EXISTS ix_qr_logins_ip ON qr_logins(ip, created_at);
     `);
+    // session_hash: phiên vừa đăng nhập gây ra cảnh báo. Chính phiên đó không hiện cảnh báo (người dùng vừa tự đăng nhập ở đây);
+    // các phiên khác (máy cũ) mới hiện, để chủ tài khoản thấy có người vào từ thiết bị lạ.
+    if (!db.hasColumn('login_alerts', 'session_hash')) db.exec('ALTER TABLE login_alerts ADD COLUMN session_hash TEXT');
   }
+  // Số cảnh báo chưa xem, không tính cảnh báo do chính phiên này gây ra.
+  const unreadFor = (userId, tokenHash) => db.get('SELECT COUNT(*) n FROM login_alerts WHERE user_id = ? AND read_at IS NULL AND (session_hash IS NULL OR session_hash <> ?)',
+    userId, tokenHash || '').n;
   const setting = (k) => db.get('SELECT value FROM settings WHERE key = ?', k)?.value;
   const settingOn = (k) => setting(k) !== '0';   // mặc định bật
 
@@ -63,7 +69,7 @@ function createSessions({ db, C, fail, ANY, PUBLIC, audit, getTenant, getPlatfor
     return `${origin}/quan-ly#phien-dang-nhap`;
   };
   // Gọi sau khi cấp phiên đăng nhập. dev = describeUa(UA). Không ném lỗi: đăng nhập không bao giờ hỏng vì cảnh báo.
-  function afterLogin(q, userId, dev, via = 'password') {
+  function afterLogin(q, userId, dev, via = 'password', sessionHash = null) {
     try {
       const now = new Date(), nowIso = now.toISOString();
       const dh = C.blindHash(`dev|${userId}|${dev.family}|${netOf(q.ip)}`);
@@ -86,7 +92,7 @@ function createSessions({ db, C, fail, ANY, PUBLIC, audit, getTenant, getPlatfor
           emailed = 1;
         } catch { /* cổng email chưa cấu hình / quá hạn mức: vẫn có cảnh báo trong phần mềm */ }
       }
-      const { id } = db.run('INSERT INTO login_alerts(user_id, at, device, network, via, emailed) VALUES (?,?,?,?,?,?)', userId, nowIso, dev.label, network, via, emailed);
+      const { id } = db.run('INSERT INTO login_alerts(user_id, at, device, network, via, emailed, session_hash) VALUES (?,?,?,?,?,?,?)', userId, nowIso, dev.label, network, via, emailed, sessionHash);
       audit(u, q.ip)('login_new_device', 'user', userId, { device: dev.label, network, via, emailed: !!emailed });
       try { Promise.resolve(getServices().push?.toUsers?.([userId], { kind: 'login_alert', title: 'Đăng nhập từ thiết bị mới', body: `${dev.label}, mạng ${network}`, ref: '#me_sessions' })).catch(() => {}); } catch { /* không có thông báo đẩy */ }
       return id;
@@ -98,7 +104,7 @@ function createSessions({ db, C, fail, ANY, PUBLIC, audit, getTenant, getPlatfor
     // Phiên của chính mình + cảnh báo đăng nhập gần đây.
     r.get('/api/auth/sessions', ANY, (q) => {
       const rows = sessionsOf(q.user.id);
-      return { sessions: rows.map((s) => view(s, q.tokenHash)), alerts: alertsOf(q.user.id), unread: db.get('SELECT COUNT(*) n FROM login_alerts WHERE user_id = ? AND read_at IS NULL', q.user.id).n,
+      return { sessions: rows.map((s) => view(s, q.tokenHash)), alerts: alertsOf(q.user.id), unread: unreadFor(q.user.id, q.tokenHash),
         alert_setting: settingOn('security.login_alert') };
     });
     r.post('/api/auth/sessions/revoke', ANY, (q) => {
@@ -209,7 +215,7 @@ function createSessions({ db, C, fail, ANY, PUBLIC, audit, getTenant, getPlatfor
     });
   }
 
-  return { migrate, registerRoutes, afterLogin, countByUser, sessionsOf, view, settingOn };
+  return { migrate, registerRoutes, afterLogin, countByUser, sessionsOf, view, settingOn, unreadFor };
 }
 
 module.exports = { createSessions, SESSION_PATHS, QR_PREFIX, QR_TTL_SEC };

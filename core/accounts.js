@@ -250,7 +250,8 @@ function registerAccountRoutes(r, env) {
       menu: menus.filter(m => visibleMenu(m, q.user)),
       tenant: t ? { code: t.code, name: t.name, status: t.status, plan_code: t.plan_code, plan_name: t.plan_name, features: t.features, limits: t.limits } : null,
       must_setup_2fa: require2fa(q.user) && !q.user.totp_enabled,
-      login_alerts: db.get('SELECT COUNT(*) n FROM login_alerts WHERE user_id = ? AND read_at IS NULL', q.user.id).n,   // cảnh báo đăng nhập thiết bị lạ chưa xem
+      // cảnh báo đăng nhập thiết bị lạ chưa xem (không tính cảnh báo do chính phiên này gây ra: người dùng vừa tự đăng nhập ở đây)
+      login_alerts: db.get('SELECT COUNT(*) n FROM login_alerts WHERE user_id = ? AND read_at IS NULL AND (session_hash IS NULL OR session_hash <> ?)', q.user.id, q.tokenHash || '').n,
       scope: q.scope.summary(),
     };
   });

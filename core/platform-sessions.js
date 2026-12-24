@@ -14,7 +14,11 @@ function createPlatformSessions({ pdb, PC, fail, paudit, getServices, idleMin, l
     CREATE TABLE IF NOT EXISTS platform_login_alerts(
       id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, at TEXT NOT NULL, device TEXT, network TEXT, emailed INTEGER DEFAULT 0, read_at TEXT);
     `);
+    // session_hash: phiên gây ra cảnh báo; chính phiên đó không hiện cảnh báo, các phiên khác mới hiện (giống core/sessions.js).
+    if (!pdb.hasColumn('platform_login_alerts', 'session_hash')) pdb.exec('ALTER TABLE platform_login_alerts ADD COLUMN session_hash TEXT');
   }
+  const unreadFor = (adminId, tokenHash) => pdb.get('SELECT COUNT(*) n FROM platform_login_alerts WHERE admin_id = ? AND read_at IS NULL AND (session_hash IS NULL OR session_hash <> ?)',
+    adminId, tokenHash || '').n;
   const LIVE = 'expires_at > ? AND (last_seen IS NULL OR last_seen > ?)';
   const liveArgs = () => { const now = new Date(); return [now.toISOString(), new Date(now - idleMin * 60e3).toISOString()]; };
   const sessionsOf = (adminId) => pdb.all(`SELECT token_hash, created_at, expires_at, ip, last_seen, ua, device FROM platform_sessions WHERE admin_id = ? AND ${LIVE}
@@ -23,7 +27,7 @@ function createPlatformSessions({ pdb, PC, fail, paudit, getServices, idleMin, l
   const deviceOf = (s) => s.device || describeUa(s.ua).label;
   const view = (s, cur) => ({ id: s.token_hash.slice(0, 16), device: deviceOf(s), ip: maskIp(s.ip), created_at: toIso(s.created_at), last_seen: toIso(s.last_seen || s.created_at), current: s.token_hash === cur });
 
-  function afterLogin(q, adminId, dev) {
+  function afterLogin(q, adminId, dev, sessionHash = null) {
     try {
       const now = new Date(), nowIso = now.toISOString();
       const dh = PC.blindHash(`pdev|${adminId}|${dev.family}|${netOf(q.ip)}`);
@@ -43,7 +47,7 @@ function createPlatformSessions({ pdb, PC, fail, paudit, getServices, idleMin, l
           emailed = 1;
         } catch { /* cổng email chưa cấu hình / quá hạn mức: vẫn có cảnh báo trong cổng */ }
       }
-      pdb.run('INSERT INTO platform_login_alerts(admin_id, at, device, network, emailed) VALUES (?,?,?,?,?)', adminId, nowIso, dev.label, network, emailed);
+      pdb.run('INSERT INTO platform_login_alerts(admin_id, at, device, network, emailed, session_hash) VALUES (?,?,?,?,?,?)', adminId, nowIso, dev.label, network, emailed, sessionHash);
       paudit(a, q.ip, 'login_new_device', null, { device: dev.label, network, emailed: !!emailed });
       return true;
     } catch (e) { log('[phiên nền tảng] cảnh báo thiết bị lạ lỗi:', e.message); return null; }
@@ -53,7 +57,7 @@ function createPlatformSessions({ pdb, PC, fail, paudit, getServices, idleMin, l
     pr.get('/api/platform/sessions', 'sysadmin', (q) => ({
       sessions: sessionsOf(q.admin.id).map((s) => view(s, q.tokenHash)),
       alerts: pdb.all('SELECT id, at, device, network, emailed, read_at FROM platform_login_alerts WHERE admin_id = ? ORDER BY id DESC LIMIT 10', q.admin.id),
-      unread: pdb.get('SELECT COUNT(*) n FROM platform_login_alerts WHERE admin_id = ? AND read_at IS NULL', q.admin.id).n,
+      unread: unreadFor(q.admin.id, q.tokenHash),
     }));
     pr.post('/api/platform/sessions/revoke', 'sysadmin', (q) => {
       const id = String(q.body.id || '').slice(0, 16);
@@ -73,7 +77,7 @@ function createPlatformSessions({ pdb, PC, fail, paudit, getServices, idleMin, l
     });
     pr.post('/api/platform/sessions/alerts/read', 'sysadmin', (q) => ({ ok: true, count: pdb.run('UPDATE platform_login_alerts SET read_at = ? WHERE admin_id = ? AND read_at IS NULL', new Date().toISOString(), q.admin.id).changes }));
   }
-  return { migrate, afterLogin, registerRoutes, countByAdmin };
+  return { migrate, afterLogin, registerRoutes, countByAdmin, unreadFor };
 }
 
 module.exports = { createPlatformSessions };

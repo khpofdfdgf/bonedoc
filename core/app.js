@@ -207,7 +207,7 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     db.run('INSERT INTO sessions(token_hash, user_id, created_at, expires_at, ip, last_seen, ua, device, via) VALUES (?,?,?,?,?,?,?,?,?)',
       C.sha256(token), userId, now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3600e3).toISOString(), q.ip, now.toISOString(), ua, dev.label, opts.via || 'password');
     q.setCookie(token);
-    if (opts.login) sess.afterLogin(q, userId, dev, opts.via || 'password');
+    if (opts.login) sess.afterLogin(q, userId, dev, opts.via || 'password', C.sha256(token));
   };
   // Phiên đăng nhập, cảnh báo thiết bị lạ, đăng nhập bằng mã QR: toàn bộ trạng thái trong CSDL (core/sessions.js).
   const sess = createSessions({ db, C: Cx, fail, ANY, PUBLIC, audit, getTenant, getPlatform: () => platform, getServices: () => ctxRef?.services || {},
