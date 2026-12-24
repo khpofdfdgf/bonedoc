@@ -59,3 +59,16 @@
 .sw-pager { align-items: center; justify-content: space-between; }
 .sw-feat h3 a { color: inherit; text-decoration: none; }
 .sw-feat h3 a:hover { text-decoration: underline; }
+
+/* Hình ảnh (hero, biểu tượng, ảnh chụp màn hình) */
+.sw-hero-in { display: grid; gap: 28px; align-items: center; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .sw-hero-in { grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); } }
+.sw-hero-img { width: 100%; height: auto; max-width: 560px; justify-self: center; }
+.sw-ico { display: grid; place-items: center; border-radius: 12px; background: var(--sx-brand-soft); color: var(--sx-brand); margin-bottom: 10px; }
+.sw-gallery { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.sw-fig { align-self: start; margin: 0; background: #fff; border: 1px solid var(--sx-border-soft); border-radius: var(--sx-radius); box-shadow: var(--sx-shadow); overflow: hidden; }
+.sw-fig figcaption { padding: 10px 14px; font-weight: 600; font-size: 15px; border-top: 1px solid var(--sx-border-soft); }
+.sw-shot { display: block; width: 100%; height: auto; background: var(--sx-bg-soft); }
+.sw-shot-phone { max-width: 190px; margin: 12px auto 12px; border-radius: 14px; }
+.sw-fig-lead { max-width: 720px; margin-bottom: 24px; }
+.sw-aside-img { width: 100%; height: auto; margin-bottom: 8px; }

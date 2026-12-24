@@ -3,6 +3,7 @@ import { ErrorBox, NotFound, PageLoading } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
 import { softwarePath } from '../common/route.js';
 import { Frame } from './frame.jsx';
+import { Icon } from './art.jsx';
 import { H1Section as Section, Md, ErrorOr } from './content.jsx';
 
 export function SolutionsIndex() {
@@ -16,7 +17,7 @@ export function SolutionsIndex() {
           <div className="sx-grid">
             {data.items.map((s) => (
               <article key={s.slug} className="sx-card sw-feat" data-solution={s.slug}>
-                <h3><a href={softwarePath('giai-phap', s.slug)}>{s.name}</a></h3>
+                <Icon name={s.slug} /><h3><a href={softwarePath('giai-phap', s.slug)}>{s.name}</a></h3>
                 <p>{s.description}</p>
               </article>
             ))}
@@ -34,6 +35,7 @@ export function Solution({ slug }) {
   return (
     <Frame current="giai-phap" title={data?.title}>
       <Section id="giai-phap" title={data?.name}>
+        {data && <Icon name={slug} size={56} />}
         <ErrorOr error={error} onRetry={reload} />
         {data && (
           <>

@@ -345,7 +345,7 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
 function safeDecode(s) { try { return decodeURIComponent(s); } catch { return null; } }
 
 // Tệp tĩnh: tìm lần lượt trong các thư mục (bản dựng React web/dist trước, rồi public/ nếu có).
-// Tệp có mã băm trong tên ở /assets/ (Vite tạo) được lưu đệm lâu; còn lại trình duyệt hỏi lại mỗi lần (no-cache + Last-Modified).
+// Tệp có mã băm trong tên ở /assets/ (Vite tạo) được lưu đệm lâu; ảnh của trang web công khai /site/img, /site/og (tên cố định, tạo bằng scripts/build-site-images.js) lưu 1 ngày; còn lại trình duyệt hỏi lại mỗi lần (no-cache + Last-Modified).
 function serveStatic(p, res, dirs, req) {
   const rel = safeDecode(p);
   if (rel === null || rel.includes('\0')) { res.writeHead(400, SEC); return res.end('400'); }
@@ -358,7 +358,7 @@ function serveStatic(p, res, dirs, req) {
     if (st.isDirectory()) continue;
     const immutable = rel.startsWith('/assets/') && /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/i.test(rel);
     const h = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', ...SEC,
-      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache', 'Last-Modified': st.mtime.toUTCString() };
+      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : /^\/site\/(img|og)\//.test(rel) ? 'public, max-age=86400' : 'no-cache', 'Last-Modified': st.mtime.toUTCString() };
     // Khung ứng dụng (phần mềm nhân viên /, app /app, /m, cổng /platform): không cho máy tìm kiếm lập chỉ mục (Đợt 9). Trang công khai do core/site-html.js trả.
     if (/^(index|patient|staff|platform|app-offline|m-offline)\.html$/.test(path.basename(file))) h['X-Robots-Tag'] = 'noindex, nofollow';
     const ims = req && Date.parse(req.headers['if-modified-since'] || '');

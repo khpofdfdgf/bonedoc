@@ -2,22 +2,23 @@
 import { Section } from '../common/Layout.jsx';
 import { softwarePath, GETAPP_PATH, APP_PATH } from '../common/route.js';
 import { Frame, SAMPLE_CLINIC } from './frame.jsx';
+import { Icon, Hero, Shot, SHOTS } from './art.jsx';
 
 const FEATURES = [
-  ['Tiếp đón và đặt lịch', 'Đăng ký người bệnh, hàng chờ, đặt lịch khám trực tuyến, nhắc lịch hẹn.'],
-  ['Khám bệnh và kê đơn', 'Hồ sơ khám, chẩn đoán, đơn thuốc, in phiếu cho từng cơ sở.'],
-  ['Xét nghiệm (LIS)', 'Chỉ định, nhận mẫu, nhập và duyệt kết quả, trả kết quả cho người bệnh.'],
-  ['Chẩn đoán hình ảnh', 'Chỉ định chụp, quản lý ca, gửi đối tác đọc phim và nhận kết quả đọc.'],
-  ['Nhà thuốc và giao thuốc', 'Kho thuốc, bán thuốc theo đơn, giao thuốc tận nơi.'],
-  ['Thu ngân, BHYT, hóa đơn điện tử', 'Thu phí, công nợ, hồ sơ BHYT, lập hóa đơn điện tử.'],
-  ['Chăm sóc khách hàng (CRM)', 'Lịch sử liên hệ, nhắc tái khám, chiến dịch gửi tin cho nhóm người bệnh.'],
-  ['Nhân sự', 'Chấm công, ca làm, bảng lương.'],
-  ['Báo cáo', 'Doanh thu, lượt khám, thuốc, theo từng cơ sở hoặc toàn hệ thống.'],
+  ['Tiếp đón và đặt lịch', 'Đăng ký người bệnh, hàng chờ, đặt lịch khám trực tuyến, nhắc lịch hẹn.', 'tiep-don'],
+  ['Khám bệnh và kê đơn', 'Hồ sơ khám, chẩn đoán, đơn thuốc, in phiếu cho từng cơ sở.', 'kham-benh'],
+  ['Xét nghiệm (LIS)', 'Chỉ định, nhận mẫu, nhập và duyệt kết quả, trả kết quả cho người bệnh.', 'xet-nghiem-cdha'],
+  ['Chẩn đoán hình ảnh', 'Chỉ định chụp, quản lý ca, gửi đối tác đọc phim và nhận kết quả đọc.', 'chan-doan-hinh-anh'],
+  ['Nhà thuốc và giao thuốc', 'Kho thuốc, bán thuốc theo đơn, giao thuốc tận nơi.', 'nha-thuoc'],
+  ['Thu ngân, BHYT, hóa đơn điện tử', 'Thu phí, công nợ, hồ sơ BHYT, lập hóa đơn điện tử.', 'tai-chinh'],
+  ['Chăm sóc khách hàng (CRM)', 'Lịch sử liên hệ, nhắc tái khám, chiến dịch gửi tin cho nhóm người bệnh.', 'cham-soc-khach-hang'],
+  ['Nhân sự', 'Chấm công, ca làm, bảng lương.', 'nhan-su-luong'],
+  ['Báo cáo', 'Doanh thu, lượt khám, thuốc, theo từng cơ sở hoặc toàn hệ thống.', 'bao-cao'],
 ];
 const APPS = [
-  ['App cho người bệnh', 'Đặt khám, xem kết quả và đơn thuốc, nhắc tái khám. Cài từ trình duyệt, không cần cửa hàng ứng dụng.'],
-  ['App cho nhân viên trên điện thoại', 'Bác sĩ, lễ tân, giao hàng và các vai trò khác dùng đúng phần việc của mình.'],
-  ['App cho đối tác', 'Phòng đọc phim, nhà thuốc đối tác, đơn vị vận chuyển nhận việc và trả kết quả.'],
+  ['App cho người bệnh', 'Đặt khám, xem kết quả và đơn thuốc, nhắc tái khám. Cài từ trình duyệt, không cần cửa hàng ứng dụng.', 'app-nguoi-benh'],
+  ['App cho nhân viên trên điện thoại', 'Bác sĩ, lễ tân, giao hàng và các vai trò khác dùng đúng phần việc của mình.', 'app-nhan-vien'],
+  ['App cho đối tác', 'Phòng đọc phim, nhà thuốc đối tác, đơn vị vận chuyển nhận việc và trả kết quả.', 'doi-tac'],
 ];
 const SAFE = [
   'Nhiều khu vực, nhiều chi nhánh trong một hệ thống; mỗi phòng khám là một vùng dữ liệu riêng.',
@@ -30,26 +31,35 @@ export default function Home() {
   return (
     <Frame current="" title="Bonedoc - Phần mềm quản lý phòng khám nhiều cơ sở">
       <section className="sw-hero">
-        <div className="sx-wrap">
-          <span className="sw-tag">Dành cho phòng khám và chuỗi phòng khám</span>
-          <h1>Phần mềm quản lý phòng khám nhiều cơ sở</h1>
-          <p className="sx-lead">Từ lúc người bệnh đặt lịch đến khi thu tiền, giao thuốc và nhắc tái khám, cả phòng khám làm việc trên một hệ thống.</p>
-          <div className="sw-cta">
-            <a className="sx-btn sx-btn-pri" href={softwarePath('dung-thu')}>Đăng ký dùng thử 30 ngày</a>
-            <a className="sx-btn" href={softwarePath('bang-gia')}>Xem bảng giá</a>
+        <div className="sx-wrap sw-hero-in">
+          <div className="sw-hero-text">
+            <span className="sw-tag">Dành cho phòng khám và chuỗi phòng khám</span>
+            <h1>Phần mềm quản lý phòng khám nhiều cơ sở</h1>
+            <p className="sx-lead">Từ lúc người bệnh đặt lịch đến khi thu tiền, giao thuốc và nhắc tái khám, cả phòng khám làm việc trên một hệ thống.</p>
+            <div className="sw-cta">
+              <a className="sx-btn sx-btn-pri" href={softwarePath('dung-thu')}>Đăng ký dùng thử 30 ngày</a>
+              <a className="sx-btn" href={softwarePath('bang-gia')}>Xem bảng giá</a>
+            </div>
           </div>
+          <Hero />
         </div>
       </section>
 
+      <Section id="xem-phan-mem" title="Xem phần mềm làm việc" lead="Ảnh chụp từ bản dùng thử, dữ liệu mẫu (không có người bệnh thật).">
+        <div className="sw-gallery">
+          {SHOTS.map((s) => <figure key={s.id} className="sw-fig" data-shot={s.id}><Shot id={s.id} /><figcaption>{s.title}</figcaption></figure>)}
+        </div>
+      </Section>
+
       <Section id="tinh-nang" title="Phần mềm có những gì" lead="Các phần việc chính của một phòng khám, dùng chung dữ liệu.">
         <div className="sx-grid">
-          {FEATURES.map(([t, d]) => <article key={t} className="sx-card sw-feat"><h3>{t}</h3><p>{d}</p></article>)}
+          {FEATURES.map(([t, d, ic]) => <article key={t} className="sx-card sw-feat"><Icon name={ic} /><h3>{t}</h3><p>{d}</p></article>)}
         </div>
       </Section>
 
       <Section id="app" title="App cho từng nhóm người dùng" tone="soft">
         <div className="sx-grid">
-          {APPS.map(([t, d]) => <article key={t} className="sx-card sw-feat"><h3>{t}</h3><p>{d}</p></article>)}
+          {APPS.map(([t, d, ic]) => <article key={t} className="sx-card sw-feat"><Icon name={ic} /><h3>{t}</h3><p>{d}</p></article>)}
         </div>
         <p className="sx-row" style={{ marginTop: 20 }}>
           <a className="sx-btn sx-btn-pri" href={APP_PATH} data-a="patient-login">Bệnh nhân đăng nhập</a>

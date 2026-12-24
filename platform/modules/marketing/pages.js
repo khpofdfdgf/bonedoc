@@ -33,6 +33,18 @@ const PAGES = {
   'dieu-khoan': { title: 'Điều khoản sử dụng - Bonedoc', description: 'Điều khoản sử dụng trang web và dịch vụ dùng thử Bonedoc. Bản nháp, chờ luật sư duyệt.' },
 };
 
+// Ảnh chia sẻ (og:image) tự dựng: /site/og/<tên>.png (scripts/build-site-images.js, chữ trên ảnh ở OG). Bài viết không có ảnh bìa dùng ảnh 'bai-viet'.
+const OG_FILE = { '': 'trang-chu', 'tinh-nang': 'tinh-nang', 'giai-phap': 'giai-phap', 'bang-gia': 'bang-gia', 'dung-thu': 'dung-thu', 'hoi-dap': 'hoi-dap', 'bai-viet': 'bai-viet', 'bao-mat': 'phap-ly', 'dieu-khoan': 'phap-ly' };
+const ogOf = (key) => `/site/og/${OG_FILE[key] || 'trang-chu'}.png`;
+// Ảnh chụp màn hình thật (dữ liệu mẫu) ở trang chủ: [tệp, tên, chữ thay thế]. Khớp web/src/site/software/art.jsx (SHOTS).
+const SHOTS = [
+  ['tiep-don', 'Tiếp đón', 'Màn hình tiếp đón của Bonedoc: danh sách lịch hẹn và hàng chờ trong ngày của phòng khám'],
+  ['kham-benh', 'Khám bệnh', 'Màn hình khám bệnh của bác sĩ trên Bonedoc: hàng chờ khám, hồ sơ bệnh án và đơn thuốc'],
+  ['thu-ngan', 'Thu ngân', 'Màn hình thu ngân của Bonedoc: phiếu thu, dịch vụ đã dùng và các hình thức thanh toán'],
+  ['kho-thuoc', 'Kho thuốc', 'Màn hình kho thuốc của Bonedoc: tồn kho, hạn dùng và cảnh báo sắp hết thuốc'],
+  ['bao-cao', 'Báo cáo', 'Màn hình báo cáo của Bonedoc: doanh thu, lượt khám và biểu đồ theo thời gian'],
+];
+
 const link = (href, label) => `<a href="${esc(href)}">${esc(label)}</a>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const vnDate = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
@@ -66,16 +78,23 @@ function createPages(deps) {
   };
   // Mọi trang: BreadcrumbList + (nếu có) Organization
   const ld = (origin, crumbs, extra = []) => [crumbsLd(origin, [['Bonedoc', HOME], ...crumbs]), ...extra].filter(Boolean);
-  const out = (key, origin, crumbs, body, extra = {}, extraLd = []) => ({ ...PAGES[key], ...extra, body, jsonld: ld(origin, crumbs, extraLd) });
+  const out = (key, origin, crumbs, body, extra = {}, extraLd = []) => ({ ...PAGES[key], image: ogOf(key), ...extra, body, jsonld: ld(origin, crumbs, extraLd) });
 
   function home(origin) {
     const groups = spec.GROUPS.map((g) => link(`${BASE}/tinh-nang/${g.slug}`, g.name));
     const sols = solutions.map((s) => link(`${BASE}/giai-phap/${s.slug}`, s.name));
-    const html = `<h2>Phần mềm có những gì</h2><p>Các phần việc chính của một phòng khám, dùng chung dữ liệu. Xem chi tiết từng nhóm:</p>${ul(groups)}`
+    const pics = `<p><img src="/site/img/hero.svg" width="640" height="400" fetchpriority="high" decoding="async" alt="Bonedoc trên máy tính và điện thoại: bảng điều khiển phòng khám cho nhân viên và app đặt khám cho người bệnh"></p>`;
+    const shots = `<h2>Xem phần mềm làm việc</h2><p>Ảnh chụp từ bản dùng thử, dữ liệu mẫu.</p>` + SHOTS.map(([id, name, alt]) => `<figure><img src="/site/img/${id}-640.webp" srcset="/site/img/${id}-640.webp 640w, /site/img/${id}-1280.webp 1280w" sizes="(min-width: 900px) 360px, 100vw" width="640" height="400" loading="lazy" decoding="async" alt="${esc(alt)}"><figcaption>${esc(name)}</figcaption></figure>`).join('');
+    const html = pics + shots + `<h2>Phần mềm có những gì</h2><p>Các phần việc chính của một phòng khám, dùng chung dữ liệu. Xem chi tiết từng nhóm:</p>${ul(groups)}`
       + `<h2>Giải pháp theo loại phòng khám</h2>${ul(sols)}`
       + `<h2>Bắt đầu</h2><p>${link(BASE + '/dung-thu', 'Đăng ký dùng thử 30 ngày')}, không cần thẻ thanh toán. Xem ${link(BASE + '/bang-gia', 'bảng giá')}, ${link(BASE + '/hoi-dap', 'hỏi đáp')} hoặc ${link('/huong-dan', 'hướng dẫn sử dụng')}.</p>`
       + `<p>Phần cần đăng ký với nhà cung cấp bên ngoài (SMS brandname, hóa đơn điện tử, cổng giám định BHYT, chữ ký số...) được ghi rõ ở từng nhóm tính năng.</p>`;
-    const app = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Bonedoc', applicationCategory: 'HealthApplication', operatingSystem: 'Web, Android, iOS (PWA)', description: PAGES[''].description };
+    // Giá các gói đang bán (nếu có) -> offers; ảnh chụp màn hình và ảnh chia sẻ là ảnh tự dựng
+    let plans = [];
+    try { plans = deps.publicPlans().plans.filter((p) => Number(p.price_month) > 0); } catch { plans = []; }
+    const app = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Bonedoc', applicationCategory: 'HealthApplication', operatingSystem: 'Web, Android, iOS (PWA)', description: PAGES[''].description, inLanguage: 'vi',
+      ...(origin ? { url: origin + HOME, image: origin + ogOf(''), screenshot: SHOTS.map(([id, , alt]) => ({ '@type': 'ImageObject', contentUrl: `${origin}/site/img/${id}-1280.webp`, caption: alt, width: 1280, height: 800 })) } : {}),
+      ...(plans.length ? { offers: plans.map((p) => ({ '@type': 'Offer', name: p.name, price: String(Math.round(Number(p.price_month))), priceCurrency: 'VND', ...(origin ? { url: origin + BASE + '/bang-gia' } : {}) })) } : {}) };
     return out('', origin, [], wrap({ h1: 'Phần mềm quản lý phòng khám nhiều cơ sở', lead: SITE_DESC, html }), {}, [app, orgLd()]);
   }
 
@@ -97,7 +116,7 @@ function createPages(deps) {
       + (c.partial ? '<p><em>Ghi chú:</em> tính năng ghi "Một phần" hoặc "Lưu ý" chạy được ở chế độ mô phỏng hoặc đang hoàn thiện; kết nối thật cần đăng ký với nhà cung cấp hoặc cơ quan liên quan.</p>' : '')
       + `<h2>Xem thêm</h2>${ul([...rel, link(BASE + '/bang-gia', 'Bảng giá'), link(BASE + '/dung-thu', 'Đăng ký dùng thử'), link(BASE + '/tinh-nang', 'Tất cả nhóm tính năng')])}`;
     const crumbs = [['Tính năng', BASE + '/tinh-nang'], [g.name, pg]];
-    return { title: t?.title || `${g.name} - Bonedoc`, description: t?.description || `${g.name} trong phần mềm quản lý phòng khám Bonedoc.`,
+    return { title: t?.title || `${g.name} - Bonedoc`, description: t?.description || `${g.name} trong phần mềm quản lý phòng khám Bonedoc.`, image: ogOf('tinh-nang'),
       body: wrap({ crumbs, h1: g.name, html }), jsonld: ld(origin, crumbs) };
   }
 
@@ -115,7 +134,7 @@ function createPages(deps) {
       + `<h2>Nhóm tính năng liên quan</h2>${ul(groups.map((g) => link(`${BASE}/tinh-nang/${g.slug}`, g.name)))}`
       + `<p>${link(BASE + '/bang-gia', 'Bảng giá')} · ${link(BASE + '/dung-thu', 'Đăng ký dùng thử')} · ${link(BASE + '/giai-phap', 'Các giải pháp khác')}</p>`;
     const crumbs = [['Giải pháp', BASE + '/giai-phap'], [s.name, `${BASE}/giai-phap/${s.slug}`]];
-    return { title: s.title, description: s.description, body: wrap({ crumbs, h1: s.name, html }), jsonld: ld(origin, crumbs) };
+    return { title: s.title, description: s.description, image: ogOf('giai-phap'), body: wrap({ crumbs, h1: s.name, html }), jsonld: ld(origin, crumbs) };
   }
 
   function faqPage(origin) {
@@ -182,8 +201,8 @@ function createPages(deps) {
     const company = deps.company();
     const publisher = { '@type': 'Organization', name: company.name || 'Bonedoc' };
     const bp = { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: clip(p.title, 110), description: p.description, datePublished: p.published_at, dateModified: p.modified_at || p.published_at,
-      author: publisher, publisher, inLanguage: 'vi', ...(origin ? { mainEntityOfPage: origin + pg } : {}), ...(origin && p.cover_url ? { image: origin + p.cover_url } : {}) };
-    return { title: clip(p.seo_title || `${p.title} - Bonedoc`, 120), description: p.description, image: p.cover_url || undefined, ogType: 'article', published: p.published_at, modified: p.modified_at || p.published_at,
+      author: publisher, publisher, inLanguage: 'vi', ...(origin ? { mainEntityOfPage: origin + pg } : {}), ...(origin ? { image: origin + (p.cover_url || ogOf('bai-viet')) } : {}) };
+    return { title: clip(p.seo_title || `${p.title} - Bonedoc`, 120), description: p.description, image: p.cover_url || ogOf('bai-viet'), ogType: 'article', published: p.published_at, modified: p.modified_at || p.published_at,
       body: wrap({ crumbs, h1: p.title, html }), jsonld: ld(origin, crumbs, [bp]) };
   }
 
@@ -203,9 +222,10 @@ function createPages(deps) {
   }
 
   function urls() {
-    const u = [HOME, ...Object.keys(PAGES).filter(Boolean).map((k) => `${BASE}/${k}`)];
-    for (const g of spec.GROUPS) u.push(`${BASE}/tinh-nang/${g.slug}`);
-    for (const s of solutions) u.push(`${BASE}/giai-phap/${s.slug}`);
+    // Mỗi trang kèm ảnh chia sẻ (sitemap ảnh); trang chủ thêm ảnh chụp màn hình
+    const u = [{ loc: HOME, image: ogOf('') }, ...Object.keys(PAGES).filter(Boolean).map((k) => ({ loc: `${BASE}/${k}`, image: ogOf(k) }))];
+    for (const g of spec.GROUPS) u.push({ loc: `${BASE}/tinh-nang/${g.slug}`, image: ogOf('tinh-nang') });
+    for (const s of solutions) u.push({ loc: `${BASE}/giai-phap/${s.slug}`, image: ogOf('giai-phap') });
     for (const p of blog()?.sitemap() || []) u.push({ loc: `${BASE}/bai-viet/${p.slug}`, lastmod: p.lastmod });
     return u;
   }

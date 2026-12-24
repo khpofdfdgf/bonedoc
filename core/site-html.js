@@ -82,7 +82,15 @@ function headTags(meta, { url, origin } = {}) {
   t.push(`<meta property="og:type" content="${article ? 'article' : 'website'}">`, '<meta property="og:locale" content="vi_VN">', `<meta property="og:title" content="${esc(title)}">`);
   if (desc) t.push(`<meta property="og:description" content="${esc(desc)}">`);
   if (url) t.push(`<meta property="og:url" content="${esc(url)}">`);
-  if (origin && typeof meta.image === 'string' && /^\/[A-Za-z0-9/_.?=&%-]{1,300}$/.test(meta.image)) t.push(`<meta property="og:image" content="${esc(origin + meta.image)}">`);
+  const hasImg = !!origin && typeof meta.image === 'string' && /^\/[A-Za-z0-9/_.?=&%-]{1,300}$/.test(meta.image);
+  if (hasImg) {
+    t.push(`<meta property="og:image" content="${esc(origin + meta.image)}">`);
+    // Ảnh chia sẻ tự dựng (/site/og/*.png, scripts/build-site-images.js) luôn 1200x630
+    if (/^\/site\/og\/[a-z0-9-]+\.png$/.test(meta.image)) t.push('<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">');
+  }
+  t.push(`<meta name="twitter:card" content="${hasImg ? 'summary_large_image' : 'summary'}">`, `<meta name="twitter:title" content="${esc(title)}">`);
+  if (desc) t.push(`<meta name="twitter:description" content="${esc(desc)}">`);
+  if (hasImg) t.push(`<meta name="twitter:image" content="${esc(origin + meta.image)}">`);
   // Mã xác minh chủ sở hữu trang với Google Search Console / Bing Webmaster (trang chủ phòng khám, trang phần mềm)
   if (meta.verify && typeof meta.verify === 'object') {
     if (/^[A-Za-z0-9_-]{10,100}$/.test(String(meta.verify.google || ''))) t.push(`<meta name="google-site-verification" content="${esc(meta.verify.google)}">`);
@@ -266,7 +274,7 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null, doma
   function robots(req, res) {
     const origin = originOf(req);
     // Ảnh chia sẻ (og:image) nằm dưới /api/...: cho robot tải được (rà soát Đợt 9, A-10).
-    const lines = ['User-agent: *', 'Allow: /$', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /favicon.svg',
+    const lines = ['User-agent: *', 'Allow: /$', 'Allow: /pk/', 'Allow: /phan-mem', 'Allow: /huong-dan', 'Allow: /tai-app', 'Allow: /assets/', 'Allow: /site/', 'Allow: /favicon.svg',
       'Allow: /api/public/site/media/', 'Allow: /api/platform/public/posts/media/', 'Disallow: /'];
     if (origin) lines.push('', `Sitemap: ${origin}/sitemap.xml`);
     return sendText(res, req, 200, 'text/plain; charset=utf-8', lines.join('\n') + '\n', 'public, max-age=3600');
@@ -286,14 +294,16 @@ function createSite({ dirs, tenants, SEC = {}, log = () => {}, ipOf = null, doma
             const mm = loc && matchSite(loc);
             if (!mm || mm.section === 'survey') continue;
             const lastmod = typeof u === 'object' && ISO.test(String(u.lastmod || '')) ? String(u.lastmod) : null;
-            if (!seen.has(loc) || (lastmod && !seen.get(loc))) seen.set(loc, lastmod);
+            // image: đường dẫn ảnh cùng gốc (vd. /site/og/trang-chu.png) -> thẻ image:image trong sitemap
+            const image = typeof u === 'object' && typeof u.image === 'string' && /^\/[A-Za-z0-9/_.-]{1,200}$/.test(u.image) ? u.image : null;
+            if (!seen.has(loc) || (lastmod && !seen.get(loc)?.lastmod)) seen.set(loc, { lastmod, image });
           }
         } catch (e) { log('[trang web] sitemap', section, e.message); }
       }
-      smCache = { at: Date.now(), urls: [...seen].map(([loc, lastmod]) => ({ loc, lastmod })) };
+      smCache = { at: Date.now(), urls: [...seen].map(([loc, v]) => ({ loc, lastmod: v.lastmod, image: v.image })) };
     }
-    const body = smCache.urls.map((u) => `  <url><loc>${esc(origin + u.loc)}</loc>${u.lastmod ? `<lastmod>${esc(u.lastmod)}</lastmod>` : ''}</url>`).join('\n');
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+    const body = smCache.urls.map((u) => `  <url><loc>${esc(origin + u.loc)}</loc>${u.lastmod ? `<lastmod>${esc(u.lastmod)}</lastmod>` : ''}${u.image ? `<image:image><image:loc>${esc(origin + u.image)}</image:loc></image:image>` : ''}</url>`).join('\n');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${body}\n</urlset>\n`;
     return sendText(res, req, 200, 'application/xml; charset=utf-8', xml, 'public, max-age=600');
   }
 

@@ -378,3 +378,65 @@ test('sitemap có trang tính năng, giải pháp, hỏi đáp, danh sách bài 
     for (const u of ['/phan-mem/tinh-nang', '/phan-mem/giai-phap', '/phan-mem/hoi-dap', '/phan-mem/bai-viet', ...GROUP_URLS, ...SOL_URLS]) assert.ok(sm.includes(`<loc>${t.base}${u}</loc>`), 'sitemap thiếu ' + u);
   } finally { await t.stop(); }
 });
+test('ảnh trang giới thiệu: og:image tuyệt đối 1200x630, twitter card, JSON-LD hợp lệ, sitemap có ảnh', async () => {
+  const t = await start();
+  try {
+    const metaOf = (html, prop) => (new RegExp(`<meta (?:property|name)="${prop}" content="([^"]*)"`).exec(html) || [])[1];
+    const pages = { '/': 'trang-chu', '/phan-mem/bang-gia': 'bang-gia', '/phan-mem/tinh-nang': 'tinh-nang', '/phan-mem/tinh-nang/kham-benh': 'tinh-nang', '/phan-mem/giai-phap': 'giai-phap',
+      '/phan-mem/dung-thu': 'dung-thu', '/phan-mem/hoi-dap': 'hoi-dap', '/phan-mem/bai-viet': 'bai-viet', '/phan-mem/bao-mat': 'phap-ly', '/phan-mem/dieu-khoan': 'phap-ly' };
+    for (const [url, og] of Object.entries(pages)) {
+      const html = (await t.pub.get(url)).data;
+      assert.equal(metaOf(html, 'og:image'), `${t.base}/site/og/${og}.png`, url + ' og:image');
+      assert.equal(metaOf(html, 'twitter:image'), `${t.base}/site/og/${og}.png`, url + ' twitter:image');
+      assert.equal(metaOf(html, 'twitter:card'), 'summary_large_image', url);
+      assert.equal(metaOf(html, 'og:image:width'), '1200'); assert.equal(metaOf(html, 'og:image:height'), '630');
+      // ảnh có thật trong web/public/site/og (dựng bằng scripts/build-site-images.js)
+      const f = path.join(__dirname, '..', 'web', 'public', 'site', 'og', og + '.png');
+      assert.ok(fs.existsSync(f), 'thiếu ảnh ' + f);
+    }
+    // JSON-LD của trang chủ: parse được, SoftwareApplication có ảnh, ảnh chụp màn hình và giá từ các gói đang bán
+    const home = (await t.pub.get('/')).data;
+    const blocks = [...home.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((m) => JSON.parse(m[1]));
+    const app = blocks.flat().find((x) => x['@type'] === 'SoftwareApplication');
+    assert.ok(app, 'thiếu SoftwareApplication');
+    assert.equal(app.image, `${t.base}/site/og/trang-chu.png`);
+    assert.ok(app.screenshot.length >= 3 && app.screenshot.every((s) => s.contentUrl.startsWith(t.base + '/site/img/') && s.caption));
+    assert.ok(app.offers.length >= 1 && app.offers.every((o) => o.priceCurrency === 'VND' && Number(o.price) > 0));
+    // nội dung dựng sẵn: ảnh có alt, width, height; ảnh đầu trang không tải lười, ảnh chụp màn hình tải lười
+    const imgs = [...home.matchAll(/<img [^>]*>/g)].map((m) => m[0]);
+    assert.ok(imgs.length >= 6);
+    for (const i of imgs) assert.match(i, /alt="[^"]{10,}"/), assert.match(i, /width="\d+"/), assert.match(i, /height="\d+"/);
+    assert.match(imgs[0], /fetchpriority="high"/); assert.ok(!/loading="lazy"/.test(imgs[0]));
+    assert.ok(imgs.slice(1).every((i) => /loading="lazy"/.test(i)));
+    // sitemap có thẻ ảnh
+    const sm = (await t.pub.get('/sitemap.xml')).data;
+    assert.ok(sm.includes('xmlns:image=') && sm.includes(`<image:loc>${t.base}/site/og/trang-chu.png</image:loc>`));
+    // robots cho robot đọc ảnh
+    assert.ok((await t.pub.get('/robots.txt')).data.includes('Allow: /site/'));
+  } finally { await t.stop(); }
+});
+
+test('ảnh tĩnh /site/img và /site/og: đúng content-type, lưu đệm 1 ngày, kích thước ảnh chia sẻ 1200x630, ngân sách ảnh trang chủ', async () => {
+  const web = path.join(__dirname, '..', 'web', 'public');
+  const p = createPlatform({ dataDir: tmp('sw-data-'), modulesDir: tmp('sw-mods-'), webDir: web, log: () => {} });
+  await new Promise((r) => p.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${p.server.address().port}`;
+  try {
+    const get = async (u) => { const r = await fetch(base + u); return { r, buf: Buffer.from(await r.arrayBuffer()) }; };
+    const og = await get('/site/og/trang-chu.png');
+    assert.equal(og.r.status, 200); assert.equal(og.r.headers.get('content-type'), 'image/png');
+    assert.equal(og.r.headers.get('cache-control'), 'public, max-age=86400');
+    assert.equal(og.buf.readUInt32BE(16), 1200); assert.equal(og.buf.readUInt32BE(20), 630);   // IHDR
+    assert.ok(og.buf.length < 300 * 1024, 'ảnh chia sẻ quá nặng (>300 KB)');
+    const svg = await get('/site/img/hero.svg');
+    assert.equal(svg.r.status, 200); assert.equal(svg.r.headers.get('content-type'), 'image/svg+xml');
+    const wp = await get('/site/img/tiep-don-640.webp');
+    assert.equal(wp.r.status, 200); assert.equal(wp.r.headers.get('content-type'), 'image/webp');
+    assert.equal(wp.buf.subarray(0, 4).toString(), 'RIFF'); assert.equal(wp.buf.subarray(8, 12).toString(), 'WEBP');
+    // ngân sách ảnh trang chủ (máy tính, srcset chọn bản 640): hero + 5 ảnh màn hình + ảnh điện thoại <= 500 KB
+    const sz = (n) => fs.statSync(path.join(web, 'site', 'img', n)).size;
+    const total = sz('hero.svg') + ['tiep-don', 'kham-benh', 'thu-ngan', 'kho-thuoc', 'bao-cao'].reduce((a, id) => a + sz(id + '-640.webp'), 0);
+    assert.ok(total < 500 * 1024, 'ảnh trang chủ ' + total + ' byte');
+    assert.equal((await fetch(base + '/site/img/khong-co.webp')).status, 404);
+  } finally { await new Promise((r) => { p.server.close(() => { p.close(); r(); }); p.server.closeAllConnections?.(); }); }
+});

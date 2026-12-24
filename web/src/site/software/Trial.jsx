@@ -143,6 +143,7 @@ export default function Trial() {
             {data && <Form cv={data.consent_version} org={data.name} otpRequired={!!data.otp_required} />}
           </div>
           <aside className="sx-card" aria-label="Điều cần biết">
+            <img className="sw-aside-img" src="/site/img/hero.svg" width="640" height="400" loading="lazy" decoding="async" alt="Bonedoc trên máy tính và điện thoại" />
             <h3>Điều cần biết</h3>
             <ul className="sw-list">
               <li>Dùng thử 30 ngày, miễn phí.</li>

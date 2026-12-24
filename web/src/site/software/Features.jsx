@@ -4,7 +4,11 @@ import { ErrorBox, NotFound, PageLoading } from '../common/Layout.jsx';
 import { useJSON } from '../common/api.js';
 import { softwarePath } from '../common/route.js';
 import { Frame } from './frame.jsx';
+import { Icon, Shot } from './art.jsx';
 import { H1Section as Section, Md, ErrorOr } from './content.jsx';
+
+// Nhóm tính năng -> ảnh chụp màn hình tương ứng (art.jsx SHOTS)
+const SHOT_OF = { 'tiep-don': 'tiep-don', 'kham-benh': 'kham-benh', 'tai-chinh': 'thu-ngan', 'nha-thuoc': 'kho-thuoc', 'app-nguoi-benh': 'app-benh-nhan', 'quan-tri': 'bao-cao' };
 
 export function FeaturesIndex() {
   const { data, error, loading, reload } = useJSON('/api/platform/public/software/features');
@@ -17,7 +21,7 @@ export function FeaturesIndex() {
           <div className="sx-grid">
             {data.groups.map((g) => (
               <article key={g.slug} className="sx-card sw-feat" data-group={g.slug}>
-                <h3><a href={softwarePath('tinh-nang', g.slug)}>{g.name}</a></h3>
+                <Icon name={g.slug} /><h3><a href={softwarePath('tinh-nang', g.slug)}>{g.name}</a></h3>
                 <p>{g.description}</p>
               </article>
             ))}
@@ -42,6 +46,7 @@ export function FeatureGroup({ slug }) {
         <ErrorOr error={error} onRetry={reload} />
         {data && (
           <>
+            {SHOT_OF[slug] && <figure className="sw-fig sw-fig-lead"><Shot id={SHOT_OF[slug]} sizes="(min-width: 900px) 720px, 100vw" /><figcaption>Ảnh chụp từ bản dùng thử, dữ liệu mẫu</figcaption></figure>}
             <Md html={data.html} />
             <h2 className="sx-sec-title" style={{ marginTop: 28 }}>Tính năng trong nhóm</h2>
             <ul className="sw-list" aria-label="Tính năng trong nhóm">
