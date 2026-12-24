@@ -16,3 +16,6 @@ Mở **Tài khoản**, mục **Ưu đãi**, chọn **Trợ lý AI**. Hoặc bấ
 AI sẽ hỏi lại trước khi thực hiện. Kiểm tra nội dung rồi bấm **Xác nhận**. Không xác nhận thì không có thay đổi.
 
 Không nhập số điện thoại, CCCD, địa chỉ hoặc mã bệnh nhân. AI không thay bác sĩ.
+
+## Nói và nghe
+Bấm **Nói** để hỏi bằng giọng nói. Bấm **Đọc** để nghe câu trả lời. Cho phép micro khi trình duyệt hỏi.

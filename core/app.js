@@ -81,7 +81,7 @@ const WEB_DIST = process.env.WEB_DIST ? path.resolve(process.env.WEB_DIST) : pat
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8' };
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'",
-  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=()' };
+  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=(self)' };
 // Chạy thật (NODE_ENV=production) hoặc sau proxy HTTPS: cookie Secure + HSTS. Bắt buộc dùng TLS khi triển khai.
 const PROD = process.env.NODE_ENV === 'production' || !!process.env.HTTPS;
 if (PROD) SEC['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';

@@ -521,18 +521,23 @@ function routes(pr, pctx) {
     if (p.action === 'book_appointment') {
       const a = p.args;
       const link = patientLinks(profile.account_id, profile.id).find((l) => l.tenant_code === a.clinic_code);
-      const out = pctx.patient.callTenant(a.clinic_code, (s) => {
-        if (!s.pa_booking) fail(503, 'Phòng khám chưa sẵn sàng nhận đặt lịch');
-        const consentVersion = q.body?.consent_version || s.pa_booking.info?.()?.consent?.version;
-        return s.pa_booking.book({ accountId: profile.account_id, profileId: profile.id, profile: { full_name: profile.full_name, dob: profile.dob }, phone: q.patient.phone,
-          patientId: link?.patient_id, doctor_id: a.doctor_id, start_at: a.start_at, reason: a.reason, symptoms: a.symptoms, consent_version: consentVersion, ip: q.ip });
-      }, { write: true });
+      let out;
+      try {
+        out = pctx.patient.callTenant(a.clinic_code, (s) => {
+          if (!s.pa_booking) fail(503, 'Phòng khám chưa sẵn sàng nhận đặt lịch');
+          const consentVersion = q.body?.consent_version || s.pa_booking.info?.()?.consent?.version;
+          return s.pa_booking.book({ accountId: profile.account_id, profileId: profile.id, profile: { full_name: profile.full_name, dob: profile.dob }, phone: q.patient.phone,
+            patientId: link?.patient_id, doctor_id: a.doctor_id, start_at: a.start_at, reason: a.reason, symptoms: a.symptoms, consent_version: consentVersion, ip: q.ip });
+        }, { write: true });
+      } catch (e) { fail(e.status && e.status < 500 ? e.status : 400, e.message || 'Không đặt được lịch'); }
       pctx.patient.audit?.(q, 'ai_book', { clinic: a.clinic_code, code: out.code }, profile.account_id, a.clinic_code);
       return { ok: true, appointment: out };
     }
     if (p.action === 'cancel_appointment') {
       const a = p.args;
-      const out = pctx.patient.callTenant(a.clinic_code, (s) => s.pa_booking.cancel({ accountId: profile.account_id, profileId: profile.id, code: a.code, ip: q.ip }), { write: true });
+      let out;
+      try { out = pctx.patient.callTenant(a.clinic_code, (s) => s.pa_booking.cancel({ accountId: profile.account_id, profileId: profile.id, code: a.code, ip: q.ip }), { write: true }); }
+      catch (e) { fail(e.status && e.status < 500 ? e.status : 400, e.message || 'Không hủy được lịch'); }
       return { ok: true, cancelled: out };
     }
     fail(400, 'Việc này không hỗ trợ');

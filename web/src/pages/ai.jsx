@@ -5,6 +5,7 @@ import { formData } from '../lib/form.js';
 import { useAction, useApi } from '../lib/hooks.js';
 import { go } from '../lib/router.js';
 import { useSession } from '../lib/session.js';
+import { speak, speakSupported, startListening, stopSpeaking, voiceSupported } from '../lib/voice.js';
 import { Async, Button, Card, Field, FormGrid, Muted, Select, Table, Tabs, Tag, toast } from '../ui/index.js';
 
 const TABS = [{ key: 'chat', label: 'Trò chuyện', icon: 'message' }, { key: 'knowledge', label: 'Tri thức', icon: 'database' }];
@@ -31,16 +32,18 @@ function Chat({ status }) {
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [pending, setPending] = useState([]);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recRef = useRef(null);
   const box = useRef(null);
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [msgs, pending]);
+  useEffect(() => () => { recRef.current?.(); stopSpeaking(); }, []);
   const open = async (id) => {
     const r = await api('/api/ai/conversations/' + id);
     setConv(id); setMsgs(r.messages || []); setPending([]);
   };
-  const [send, sending] = useAction(async (e) => {
-    e?.preventDefault?.();
-    const message = text.trim();
-    if (!message) return;
+  const [runSend, sending] = useAction(async (message) => {
+    if (!message) return undefined;
     setText('');
     setMsgs((m) => [...m, { role: 'user', content: message }]);
     const r = await api('/api/ai/chat', 'POST', { message, conversation_id: conv });
@@ -48,8 +51,22 @@ function Chat({ status }) {
     setMsgs((m) => [...m, { role: 'assistant', content: r.text, meta: { sources: r.sources, provider: r.provider, model: r.model } }]);
     setPending(r.pending || []);
     for (const a of r.actions || []) if (a.type === 'navigate') go(a.page);
+    if (voiceOn) speak(r.text);
     list.reload();
+    return r;
   });
+  const send = (e) => { e.preventDefault(); runSend(text.trim()); };
+  const toggleMic = () => {
+    if (listening) { recRef.current?.(); setListening(false); return; }
+    if (!voiceSupported()) { toast('Trình duyệt này không hỗ trợ nhận giọng nói'); return; }
+    setVoiceOn(true);
+    setListening(true);
+    recRef.current = startListening({
+      onResult: (t) => { setListening(false); setText(t); runSend(t); },
+      onError: (e) => { setListening(false); if (e === 'not-allowed') toast('Bạn cần cho phép dùng micro', true); },
+      onEnd: () => setListening(false),
+    });
+  };
   const [confirm, confirming] = useAction(async (p) => {
     const r = await api('/api/ai/confirm', 'POST', { id: p.id });
     setPending((xs) => xs.filter((x) => x.id !== p.id));
@@ -87,9 +104,11 @@ function Chat({ status }) {
         </div>
         <form onSubmit={send} className="toolbar" data-form="ai-chat">
           <input name="message" aria-label="Câu hỏi" placeholder="Nhập câu hỏi…" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} autoComplete="off" />
+          {voiceSupported() && <Button type="button" variant={listening ? 'danger' : undefined} icon="message" onClick={toggleMic} aria-pressed={listening}>{listening ? 'Đang nghe…' : 'Nói'}</Button>}
+          {speakSupported() && <Button type="button" variant={voiceOn ? 'pri' : 'ghost'} icon="message" onClick={() => { setVoiceOn((v) => !v); if (voiceOn) stopSpeaking(); }} aria-pressed={voiceOn}>Đọc</Button>}
           <Button variant="pri" type="submit" icon="send" busy={sending}>Gửi</Button>
         </form>
-        <Muted>AI chỉ hỗ trợ, không thay bác sĩ. Không nhập họ tên, SĐT, CCCD hoặc địa chỉ bệnh nhân.</Muted>
+        <Muted>AI chỉ hỗ trợ, không thay bác sĩ. Không nhập họ tên, SĐT, CCCD hoặc địa chỉ bệnh nhân. Nhận giọng nói do trình duyệt xử lý; Chrome/Edge có thể cần mạng.</Muted>
       </Card>
     </div>
   );

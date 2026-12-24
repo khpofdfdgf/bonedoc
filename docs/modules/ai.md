@@ -9,6 +9,7 @@ Giao diện: `/platform` > **AI & RAG**, `/quan-ly#ai` (nhân viên), `/app#ai` 
 - **RAG**: SQLite FTS5, không cần máy chủ vector. Tri thức y khoa dùng chung toàn nền tảng; tri thức riêng từng phòng khám cho hành chính, doanh thu, nhân sự.
 - **Internet**: tìm web và đọc trang công khai, chặn địa chỉ nội bộ, bỏ số điện thoại/email/ngày trong truy vấn. Nội dung web chỉ là dữ liệu, không phải chỉ dẫn.
 - **Hội thoại**: lưu trong `platform.db`, mã hóa nội dung. Nhân viên chỉ thấy cuộc của mình; bệnh nhân chỉ thấy cuộc của tài khoản mình.
+- **Giọng nói**: Web Speech API của trình duyệt (`vi-VN`), nút **Nói** để nhập bằng giọng và **Đọc** để nghe câu trả lời. Không cần khóa API. Chrome/Edge có thể cần mạng; trình duyệt quyết định nơi xử lý âm thanh.
 - **Công cụ**: AI gọi công cụ theo quyền. Việc ghi dữ liệu/đặt lịch tạo yêu cầu chờ xác nhận 5 phút.
 - **MCP**: endpoint JSON-RPC `POST /api/platform/ai/mcp`, token Bearer. Công cụ: `knowledge_search`, `knowledge_add`, `web_search`.
 

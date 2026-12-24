@@ -16,6 +16,11 @@ Mở menu **Trợ lý AI**. Mỗi vai trò chỉ thấy dữ liệu trong quyề
 
 Không nhập họ tên, số điện thoại, CCCD, địa chỉ hoặc ngày sinh của bệnh nhân.
 
+## Nói và nghe
+- Bấm **Nói**, cho phép micro rồi nói câu hỏi.
+- Bấm **Đọc** để AI đọc câu trả lời.
+- Trình duyệt không hỗ trợ thì hai nút này không hiện.
+
 ## Thêm tri thức
 Vào thẻ **Tri thức**.
 
