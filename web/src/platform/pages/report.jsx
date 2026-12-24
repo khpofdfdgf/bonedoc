@@ -16,6 +16,12 @@ export default function Report() {
       const total = Object.values(r.by_status).reduce((a, b) => a + b, 0);
       return (
         <>
+          {r.zero_price?.length > 0 && (
+            <p className="warn" role="alert" data-r="zero-price">
+              {r.zero_price.map((z) => `Gói ${z.plan_name} đang để giá 0 ₫ nhưng có ${z.tenants} phòng khám trả phí`).join('; ')}.
+              {' '}Doanh thu của các phòng khám này đang tính là 0. Sửa giá ở mục Gói cước.
+            </p>
+          )}
           <Stats>
             <Stat label="MRR (doanh thu định kỳ/tháng)" value={money(r.mrr)} />
             <Stat label="ARR (quy năm)" value={money(r.arr)} />
@@ -31,7 +37,10 @@ export default function Report() {
             <Table rows={r.by_plan} rowKey="plan_name" columns={[
               { key: 'plan_name', label: 'Gói' }, { key: 'tenants', label: 'Phòng khám', num: true }, { key: 'mrr', label: 'MRR', num: true, render: (x) => money(x.mrr) },
             ]} />
-            <p className="muted">Theo trạng thái: {Object.entries(r.by_status).map(([k, v]) => `${meta.statuses[k] || k}: ${v}`).join(' · ')}. MRR chỉ tính phòng khám đã trả phí (không tính dùng thử, tạm khóa).</p>
+            <p className="muted" data-r="by-status">
+              {total ? `Theo trạng thái: ${Object.entries(r.by_status).map(([k, v]) => `${meta.statuses[k] || k}: ${v}`).join(' · ')}.` : 'Chưa có phòng khám nào.'}
+              {' '}MRR chỉ tính phòng khám đã trả phí (không tính dùng thử, tạm khóa).
+            </p>
           </Card>
           <Card title="Hóa đơn quá hạn">
             <Table rows={r.overdue.items} rowKey="number" empty={<Empty text="Không có hóa đơn quá hạn" icon="circle-check" />} columns={[

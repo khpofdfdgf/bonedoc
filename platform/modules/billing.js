@@ -436,18 +436,22 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
 
   // ---------- Báo cáo doanh thu ----------
   function report(t0 = L.today()) {
-    const c = cfg(), live = ['active', 'grace', 'restricted', 'read_only'], byPlan = {}, byStatus = {};
+    const c = cfg(), live = ['active', 'grace', 'restricted', 'read_only'], byPlan = {}, byStatus = {}, zero = {};
     let mrr = 0;
     for (const t of tenants.list()) {
       if (t.status === 'closed') continue;
       byStatus[t.status] = (byStatus[t.status] || 0) + 1;
       const plan = planOf(t.plan_code); if (!plan) continue;
       const row = (byPlan[plan.code] ??= { plan_code: plan.code, plan_name: plan.name, tenants: 0, mrr: 0 }); row.tenants++;
-      if (live.includes(t.status) && t.plan_code !== 'trial') { const m = L.monthly(plan, ensureSub(t.code).cycle, exOf(t), c); row.mrr += m; mrr += m; }
+      if (live.includes(t.status) && t.plan_code !== 'trial') {
+        const m = L.monthly(plan, ensureSub(t.code).cycle, exOf(t), c); row.mrr += m; mrr += m;
+        // Phòng khám trả phí mà tính ra 0 ₫ (gói bị để giá 0): báo cho admin, không lặng lẽ cộng 0.
+        if (m === 0) (zero[plan.code] ??= { plan_code: plan.code, plan_name: plan.name, tenants: 0 }).tenants++;
+      }
     }
     const month = t0.slice(0, 7);
     const overdue = pdb.all("SELECT number, tenant_code, total, due_date FROM bill_invoices WHERE status = 'unpaid' AND due_date < ? ORDER BY due_date", t0).map(x => ({ ...x, days: L.diffDays(t0, x.due_date) }));
-    return { date: t0, mrr, arr: mrr * 12, by_plan: Object.values(byPlan), by_status: byStatus,
+    return { date: t0, mrr, arr: mrr * 12, by_plan: Object.values(byPlan), by_status: byStatus, zero_price: Object.values(zero),
       overdue: { count: overdue.length, total: overdue.reduce((a, x) => a + x.total, 0), items: overdue },
       month: { month, invoiced: pdb.get("SELECT COALESCE(SUM(total), 0) n FROM bill_invoices WHERE status <> 'void' AND substr(issue_date, 1, 7) = ?", month).n,
         collected: pdb.get('SELECT COALESCE(SUM(amount), 0) n FROM bill_payments WHERE substr(paid_at, 1, 7) = ?', month).n },

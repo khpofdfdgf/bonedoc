@@ -220,6 +220,29 @@ test('báo cáo doanh thu: MRR/ARR theo gói, mua thêm, trả năm; xuất CSV'
   } finally { await s.stop(); }
 });
 
+// Lỗi đã gặp: xóa trống ô giá ở Gói cước rồi lưu thì gói Chuyên nghiệp thành 0 ₫, báo cáo doanh thu tính phòng khám trả phí là 0.
+test('báo cáo doanh thu: ô giá để trống không thành 0 ₫; gói trả phí bị để giá 0 thì báo cáo cảnh báo (zero_price)', async () => {
+  const s = await startPlatform();
+  try {
+    let rep = (await s.sys.get('/api/platform/billing/report')).data;
+    assert.deepStrictEqual([rep.mrr, rep.by_plan, rep.by_status, rep.zero_price], [0, [], {}, []], 'chưa có phòng khám: báo cáo trống, không lỗi');
+    await s.mk('ZP1', 'pro');
+    for (const v of ['', null, '  ']) {
+      const r = await s.sys.put('/api/platform/plans/pro', { price_month: v });
+      assert.equal(r.status, 400, JSON.stringify(v)); assert.equal(r.data.field, 'price_month');
+    }
+    assert.equal((await s.sys.put('/api/platform/plans/pro', { price_year: '' })).status, 400);
+    const plan = (await s.sys.get('/api/platform/plans')).data.find((p) => p.code === 'pro');
+    assert.ok(plan.price_month > 0 && plan.price_year > 0, 'giá giữ nguyên');
+    rep = (await s.sys.get('/api/platform/billing/report')).data;
+    assert.equal(rep.mrr, plan.price_month); assert.deepStrictEqual(rep.zero_price, []);
+    // Gõ rõ 0 (miễn phí) vẫn được, nhưng báo cáo cảnh báo phòng khám trả phí tính ra 0 ₫.
+    assert.equal((await s.sys.put('/api/platform/plans/pro', { price_month: 0, price_year: 0 })).status, 200);
+    rep = (await s.sys.get('/api/platform/billing/report')).data;
+    assert.equal(rep.mrr, 0); assert.deepStrictEqual(rep.zero_price, [{ plan_code: 'pro', plan_name: plan.name, tenants: 1 }]);
+  } finally { await s.stop(); }
+});
+
 test('truy cập hỗ trợ: chỉ khi chủ cấp quyền còn hạn; chỉ cấu hình; ghi nhật ký hai phía; thu hồi', async () => {
   const s = await startPlatform();
   try {

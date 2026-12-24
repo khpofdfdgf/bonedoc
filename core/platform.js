@@ -317,7 +317,11 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     const p = planOf(q.params.code); if (!p) fail(404, 'Không thấy gói');
     const b = q.body, sets = {};
     for (const k of ['name']) if (b[k] !== undefined) sets[k] = String(b[k]).trim() || fail(400, 'Thiếu tên gói');
-    for (const k of ['price_month', 'price_year']) if (b[k] !== undefined) { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giá phải là số nguyên không âm', { field: k }); sets[k] = n; }
+    // Ô giá để trống KHÔNG được thành 0 (gói trả phí thành miễn phí, báo cáo doanh thu tính 0). Miễn phí thì gõ rõ 0.
+    for (const k of ['price_month', 'price_year']) if (b[k] !== undefined) {
+      if (b[k] === null || String(b[k]).trim() === '') fail(400, 'Nhập giá (gõ 0 nếu miễn phí)', { field: k });
+      const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giá phải là số nguyên không âm', { field: k }); sets[k] = n;
+    }
     for (const k of ['max_regions', 'max_users', 'max_partners']) if (b[k] !== undefined) { if (b[k] === null || b[k] === '') sets[k] = null; else { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giới hạn phải là số nguyên không âm', { field: k }); sets[k] = n; } }
     if (b.features !== undefined) { const f = [...new Set([].concat(b.features))]; if (f.some(x => !FEATURES[x])) fail(400, 'Tính năng không hợp lệ'); if (!f.includes('einvoice')) fail(400, 'Mọi gói phải có hóa đơn điện tử (bắt buộc theo quy định)'); sets.features = JSON.stringify(f); }
     if (b.active !== undefined) sets.active = b.active ? 1 : 0;

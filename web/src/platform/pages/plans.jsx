@@ -15,7 +15,8 @@ export default function Plans() {
   );
 }
 
-const num = (name, v, ph = '') => <input name={name} type="number" min="0" step="1" defaultValue={v == null ? '' : v} placeholder={ph} />;
+// Ô giá bắt buộc (để trống không được thành 0 ₫); ô giới hạn để trống = không giới hạn.
+const num = (name, v, ph = '', required = false) => <input name={name} type="number" min="0" step="1" defaultValue={v == null ? '' : v} placeholder={ph} required={required} />;
 
 function PlanForm({ p }) {
   const F = usePlatform().meta.features;
@@ -31,8 +32,8 @@ function PlanForm({ p }) {
       <h3><Icon name="package" /> {p.name} <Tag>{p.code}</Tag>{!p.active && <> <Tag tone="bad">Ngừng bán</Tag></>}</h3>
       <FormGrid>
         <Field label="Tên gói"><input name="name" defaultValue={p.name} /></Field>
-        <Field label="Giá / tháng">{num('price_month', p.price_month)}</Field>
-        <Field label="Giá / năm (mặc định 10 tháng)">{num('price_year', p.price_year)}</Field>
+        <Field label="Giá / tháng">{num('price_month', p.price_month, 'Gõ 0 nếu miễn phí', true)}</Field>
+        <Field label="Giá / năm (mặc định 10 tháng)">{num('price_year', p.price_year, 'Gõ 0 nếu miễn phí', true)}</Field>
         <Field label="Số khu vực tối đa">{num('max_regions', p.max_regions, 'Không giới hạn')}</Field>
         <Field label="Số tài khoản nhân viên tối đa">{num('max_users', p.max_users, 'Không giới hạn')}</Field>
         <Field label="Số tài khoản đối tác tối đa">{num('max_partners', p.max_partners, 'Không giới hạn')}</Field>
