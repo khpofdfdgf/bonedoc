@@ -132,7 +132,9 @@ module.exports = function (r, ctx, H, X) {
     return { visit: c.visit, patient: { id: c.patient.id, full_name: c.patient.full_name, insurance_no: c.patient.insurance_no, insurance_to: c.patient.insurance_to },
       bhyt: c.card ? { ...c.card, applied: c.bhyt_applied, copay_share: c.copay_share, copay_source: c.copay_source, benefit_rate: c.copay_benefit_rate, copay_note: c.copay_note } : null, lines: c.lines, totals: c.totals, third,
       policies: db.all("SELECT * FROM fin_policies WHERE patient_id = ? AND status = 'active' ORDER BY id DESC", c.patient.id),
-      advance_balance: advanceBalance(c.patient.id), receipts, discount_limit_pct: L.limits(q.legal).cashierDiscountPct };
+      advance_balance: advanceBalance(c.patient.id), receipts, discount_limit_pct: L.limits(q.legal).cashierDiscountPct,
+      // khuyến mãi tự áp dụng tốt nhất cho mọi khoản chưa thu (thu ngân bấm "Áp dụng" để dùng)
+      auto_promotion: H.autoPromotion?.(c.totals.patient_gross, c.patient.id, H.voucherItems(c.lines)) ?? null };
   });
 
   // ---------- tạo phiếu thu
@@ -150,7 +152,7 @@ module.exports = function (r, ctx, H, X) {
       else if (b.discount_amount != null) discount = posInt(q.fail, b.discount_amount, 'Số tiền giảm', { allowZero: true });
       if (discount > gross) q.fail(400, 'Giảm giá vượt số phải thu');
       let apId = null, vch = null;
-      if (b.voucher_code) { vch = H.applyVoucher(q, b.voucher_code, gross - discount, c.patient.id); }
+      if (b.voucher_code) { vch = H.applyVoucher(q, b.voucher_code, gross - discount, c.patient.id, H.voucherItems(c.lines, gross ? (gross - discount) / gross : 1)); }
       if (discount > 0) {
         if (String(b.discount_reason || '').trim().length < 3) q.fail(400, 'Giảm giá cần có lý do');
         const pct = gross ? discount * 100 / gross : 0;

@@ -58,15 +58,19 @@ function Billing({ id, b, policyId, setPolicyId, shift, onShift, onReceipt, relo
   const amt = Number(f.amount || 0) || due;
   const showFor = (...ms) => ms.includes(f.method);
 
-  const checkVoucher = async () => {
-    const code = f.voucher_code.trim();
+  // Kiểm mã theo đúng các khoản đang chọn (để voucher "Áp dụng cho" nhóm / gói chỉ tính phần phù hợp)
+  const checkVoucher = async (codeArg) => {
+    const code = String(codeArg ?? f.voucher_code).trim();
     if (!code) { setVch(0); return; }
+    const sel = chosen.map((l) => `${l.kind}:${l.ref_id}:${l.qty}`).join(',');
     try {
-      const r = await fin(`/vouchers/check?code=${encodeURIComponent(code)}&amount=${pat}&patient_id=${b.patient.id}`);
+      const r = await fin(`/vouchers/check?code=${encodeURIComponent(code)}&amount=${pat}&patient_id=${b.patient.id}&visit_id=${id}&sel=${encodeURIComponent(sel)}`);
       setVch(r.amount);
+      setF((o) => ({ ...o, voucher_code: code }));
       toast('Voucher giảm ' + money(r.amount));
     } catch { setVch(0); setF((o) => ({ ...o, voucher_code: '' })); }
   };
+  const auto = b.auto_promotion;
 
   const [pay, paying] = useAction(async () => {
     if (!chosen.length) { toast('Chọn ít nhất một khoản', true); return; }
@@ -145,7 +149,10 @@ function Billing({ id, b, policyId, setPolicyId, shift, onShift, onReceipt, relo
                 </select>
               </Field>
             )}
-            <Field label="Voucher"><input placeholder="Mã giảm giá" value={f.voucher_code} onChange={set('voucher_code')} onBlur={checkVoucher} /></Field>
+            <Field label="Voucher" hint={auto && !f.voucher_code ? <span data-auto-promo={auto.code}>Khuyến mãi tự động: {auto.promotion}, giảm {money(auto.discount_vnd)}.{' '}
+              <button type="button" className="link" id="apply-auto-promo" onClick={() => checkVoucher(auto.code)}>Áp dụng</button></span> : undefined}>
+              <input placeholder="Mã giảm giá" value={f.voucher_code} onChange={set('voucher_code')} onBlur={() => checkVoucher()} />
+            </Field>
             <Field label="Giảm giá (%)"><input type="number" min="0" max="100" step="0.1" value={f.discount_pct} onChange={set('discount_pct')} /></Field>
             <Field label="Lý do giảm"><input value={f.discount_reason} onChange={set('discount_reason')} /></Field>
             <Field label={`Mã phê duyệt (nếu vượt ${b.discount_limit_pct}%)`}><input type="number" value={f.approval_id} onChange={set('approval_id')} /></Field>

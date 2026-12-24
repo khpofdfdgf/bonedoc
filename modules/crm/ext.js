@@ -70,6 +70,12 @@ function migrate(db) {
   addCol('crm_outbox', 'tpl', 'TEXT');                       // mẫu tin của cổng SMS cho tin chăm sóc (recall_remind | survey_invite)
   addCol('crm_outbox', 'tpl_vars', 'TEXT');                  // giá trị điền mẫu (JSON), ngoài clinic / phone do cổng lấy từ cài đặt
   addCol('crm_consent_log', 'evidence', 'TEXT');             // bằng chứng đồng ý tiếp thị (số phiếu, ...)
+  // Điều kiện chương trình khuyến mãi: áp dụng cho khoản nào, mua bao nhiêu giảm bấy nhiêu, lượt mỗi khách, chỉ khách mới, tự áp dụng.
+  addCol('crm_promotions', 'scope_json', 'TEXT');            // {categories:[], services:[id], packages:[id]}; NULL = mọi khoản
+  addCol('crm_promotions', 'tiers_json', 'TEXT');            // [{min, value}]: khoản áp dụng từ min đồng thì giảm value (% hoặc đ theo kind)
+  addCol('crm_promotions', 'per_patient_max', 'INTEGER');    // mỗi khách dùng tối đa N lần trong chương trình
+  addCol('crm_promotions', 'new_patient_only', 'INTEGER DEFAULT 0');   // chỉ khách chưa từng thanh toán
+  addCol('crm_promotions', 'auto', 'INTEGER DEFAULT 0');     // tự áp dụng: thu ngân thấy gợi ý, không cần phát mã (mã hệ thống TD<id>)
 }
 
 function routes(r, ctx, H) {
@@ -253,24 +259,96 @@ function routes(r, ctx, H) {
   });
 
   // ================= Khuyến mãi và voucher (QL-05) =================
+  // Điều kiện: "Áp dụng cho" (nhóm dịch vụ, dịch vụ / gói cụ thể; trống = mọi khoản), bậc "mua bao nhiêu giảm bấy nhiêu",
+  // đơn tối thiểu, giảm tối đa, ngày hiệu lực, lượt mỗi khách, chỉ khách mới, tự áp dụng (không cần phát mã).
+  // Khoản (item) do nơi thu tiền gửi: { kind: service|drug|package, service_id?, package_id?, category, amount }.
+  const SCOPE_CATS = { exam: 'Khám', lab: 'Xét nghiệm', imaging: 'Chẩn đoán hình ảnh', procedure: 'Thủ thuật', package: 'Gói khám', drug: 'Thuốc' };
+  const parseJ = (s, d) => { try { return s ? JSON.parse(s) ?? d : d; } catch { return d; } };
+  const scopeOf = (p) => {
+    const s = parseJ(p.scope_json, null);
+    return s && (s.categories?.length || s.services?.length || s.packages?.length) ? { categories: s.categories || [], services: (s.services || []).map(Number), packages: (s.packages || []).map(Number) } : null;
+  };
+  const tiersOf = (p) => parseJ(p.tiers_json, []);
+  const itemIn = (sc, it) => !sc || (it.category && sc.categories.includes(it.category)) || (it.service_id != null && sc.services.includes(Number(it.service_id)))
+    || (it.package_id != null && sc.packages.includes(Number(it.package_id)));
+  const codesOf = (table, ids) => (ids.length && tableExists(table) ? db.all(`SELECT id, code, name FROM ${table} WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids) : []);
+  const scopeLabel = (sc) => {
+    if (!sc) return 'mọi khoản';
+    const parts = [];
+    if (sc.categories.length) parts.push('nhóm ' + sc.categories.map((c) => SCOPE_CATS[c] || c).join(', '));
+    const named = [...codesOf('services', sc.services), ...codesOf('fin_packages', sc.packages)];
+    if (named.length) parts.push(named.map((x) => `${x.code} ${x.name}`).join(', '));
+    return parts.join('; ') || 'mọi khoản';
+  };
+  // Khách mới = chưa có phiếu thu / gói đã bán còn hiệu lực (trừ chính giao dịch đang tạo: ref = mã phiếu hoặc mã bán gói).
+  const isNewPatient = (pid, ref) => !(tableExists('fin_receipts') && db.get("SELECT 1 FROM fin_receipts WHERE patient_id = ? AND status = 'active' AND code IS NOT ? LIMIT 1", pid, ref ?? null))
+    && !(tableExists('fin_package_sales') && db.get("SELECT 1 FROM fin_package_sales WHERE patient_id = ? AND status <> 'refunded' AND voucher_no IS NOT ? LIMIT 1", pid, ref ?? null));
+  const autoCode = (id) => 'TD' + String(id).padStart(4, '0');
   const promoView = (p) => {
     const u = db.get(`SELECT COUNT(*) AS uses, COALESCE(SUM(discount_vnd),0) AS discount, COALESCE(SUM(base_amount - discount_vnd),0) AS revenue
       FROM crm_voucher_uses x JOIN crm_vouchers v ON v.id = x.voucher_id WHERE v.promotion_id = ? AND x.status = 'used'`, p.id);
-    return { ...p, uses: u.uses, discount_total: u.discount, revenue_after_discount: u.revenue, vouchers: db.get('SELECT COUNT(*) AS n FROM crm_vouchers WHERE promotion_id = ?', p.id).n };
+    const sc = scopeOf(p);
+    return { ...p, scope: sc, scope_label: scopeLabel(sc), tiers: tiersOf(p), auto: !!p.auto, new_patient_only: !!p.new_patient_only,
+      auto_code: p.auto ? db.get("SELECT code FROM crm_vouchers WHERE promotion_id = ? AND source = 'auto'", p.id)?.code ?? null : null,
+      uses: u.uses, discount_total: u.discount, revenue_after_discount: u.revenue, vouchers: db.get("SELECT COUNT(*) AS n FROM crm_vouchers WHERE promotion_id = ? AND source <> 'auto'", p.id).n };
   };
   const intIn = (v, lo, hi, what) => { if (!Number.isInteger(v) || v < lo || v > hi) fail(400, `${what} phải là số nguyên ${lo}-${hi}`); return v; };
+  // b.scope: { categories: ['lab', ...], codes: 'GK01, GOI-RANG' } -> mã tra trong bảng giá dịch vụ (services) và gói trọn gói (fin_packages)
+  function parseScope(sc) {
+    if (sc == null) return null;
+    if (typeof sc !== 'object') fail(400, 'Áp dụng cho không hợp lệ', { field: 'scope' });
+    const cats = [...new Set([].concat(sc.categories || []).map(String))];
+    const bad = cats.filter((c) => !SCOPE_CATS[c]);
+    if (bad.length) fail(400, `Nhóm không hợp lệ: ${bad.join(', ')}`, { field: 'scope' });
+    const codes = [...new Set((Array.isArray(sc.codes) ? sc.codes : String(sc.codes || '').split(/[\s,;]+/)).map((c) => String(c).trim().toUpperCase()).filter(Boolean))];
+    if (codes.length > 50) fail(400, 'Tối đa 50 mã dịch vụ / gói', { field: 'scope' });
+    const services = [], packages = [], unknown = [];
+    for (const c of codes) {
+      const s = db.get('SELECT id FROM services WHERE upper(code) = ?', c), pk = tableExists('fin_packages') ? db.get('SELECT id FROM fin_packages WHERE upper(code) = ?', c) : null;
+      if (s) services.push(s.id); if (pk) packages.push(pk.id); if (!s && !pk) unknown.push(c);
+    }
+    if (unknown.length) fail(400, `Không thấy dịch vụ / gói mã: ${unknown.join(', ')}`, { field: 'scope' });
+    return cats.length || services.length || packages.length ? { categories: cats, services, packages } : null;
+  }
+  // b.tiers: [{ min, value }] hoặc chuỗi "1000000:5, 3000000:10" (từ 1 triệu giảm 5, từ 3 triệu giảm 10)
+  function parseTiers(t, kind) {
+    if (t == null || t === '' || (Array.isArray(t) && !t.length)) return null;
+    const list = Array.isArray(t) ? t : String(t).split(/[,;\n]+/).filter((x) => x.trim()).map((x) => { const [min, value] = x.split(':').map((y) => Number(String(y).replace(/[.\s]/g, ''))); return { min, value }; });
+    if (list.length > 10) fail(400, 'Tối đa 10 bậc', { field: 'tiers' });
+    const out = list.map((x) => ({ min: Number(x.min), value: Number(x.value) }));
+    for (const x of out) {
+      if (!Number.isInteger(x.min) || x.min < 0) fail(400, 'Bậc: số tiền từ phải là số nguyên không âm', { field: 'tiers' });
+      if (!Number.isInteger(x.value) || x.value < 1 || x.value > (kind === 'percent' ? 100 : 1e9)) fail(400, `Bậc: mức giảm phải từ 1 đến ${kind === 'percent' ? '100 (%)' : '1.000.000.000 (đ)'}`, { field: 'tiers' });
+    }
+    out.sort((a, b) => a.min - b.min);
+    if (new Set(out.map((x) => x.min)).size !== out.length) fail(400, 'Bậc bị trùng số tiền', { field: 'tiers' });
+    return out;
+  }
   r.post('/api/crm/promotions', MGR, (q) => {
     const b = q.body;
     if (!String(b.name || '').trim()) fail(400, 'Thiếu tên chương trình');
     if (!['percent', 'amount'].includes(b.kind)) fail(400, 'Loại giảm giá phải là percent hoặc amount');
-    const value = intIn(b.value, 1, b.kind === 'percent' ? 100 : 1e9, 'Mức giảm');
+    const tiers = parseTiers(b.tiers, b.kind);
+    // có bậc thì mức giảm lấy theo bậc; value để trống dùng mức của bậc cao nhất (chỉ để hiển thị)
+    const value = tiers && (b.value == null || b.value === '') ? tiers[tiers.length - 1].value : intIn(b.value, 1, b.kind === 'percent' ? 100 : 1e9, 'Mức giảm');
     const dOk = (d) => d == null || /^\d{4}-\d{2}-\d{2}$/.test(d);
     if (!dOk(b.start_date) || !dOk(b.end_date)) fail(400, 'Ngày phải có dạng YYYY-MM-DD');
     if (b.start_date && b.end_date && b.end_date < b.start_date) fail(400, 'Ngày kết thúc trước ngày bắt đầu');
-    const { id } = db.run('INSERT INTO crm_promotions(name, kind, value, min_amount, max_discount, start_date, end_date, created_by) VALUES (?,?,?,?,?,?,?,?)',
-      b.name, b.kind, value, b.min_amount == null ? 0 : intIn(b.min_amount, 0, 1e10, 'Giá trị tối thiểu'), b.max_discount == null ? null : intIn(b.max_discount, 1, 1e10, 'Mức giảm tối đa'),
-      b.start_date ?? null, b.end_date ?? null, q.user.id);
-    q.audit('create', 'crm_promotion', id, { kind: b.kind, value }); return promoView(db.get('SELECT * FROM crm_promotions WHERE id = ?', id));
+    const scope = parseScope(b.scope);
+    const perPatient = b.per_patient_max == null || b.per_patient_max === '' ? null : intIn(Number(b.per_patient_max), 1, 1000, 'Số lượt mỗi khách');
+    const auto = b.auto === true || b.auto === 1 || b.auto === '1';
+    const id = db.tx(() => {
+      const { id } = db.run(`INSERT INTO crm_promotions(name, kind, value, min_amount, max_discount, start_date, end_date, created_by, scope_json, tiers_json, per_patient_max, new_patient_only, auto)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      b.name, b.kind, value, b.min_amount == null || b.min_amount === '' ? 0 : intIn(Number(b.min_amount), 0, 1e10, 'Giá trị tối thiểu'),
+      b.max_discount == null || b.max_discount === '' ? null : intIn(Number(b.max_discount), 1, 1e10, 'Mức giảm tối đa'),
+      b.start_date ?? null, b.end_date ?? null, q.user.id, scope ? JSON.stringify(scope) : null, tiers ? JSON.stringify(tiers) : null, perPatient,
+      b.new_patient_only === true || b.new_patient_only === 1 || b.new_patient_only === '1' ? 1 : 0, auto ? 1 : 0);
+      // Tự áp dụng: một mã hệ thống dùng chung, không giới hạn lượt (hạn và điều kiện theo chương trình)
+      if (auto) db.run("INSERT INTO crm_vouchers(code, promotion_id, patient_id, expires_at, max_uses, source, source_key, created_by) VALUES (?,?,NULL,NULL,1000000000,'auto',?,?)", autoCode(id), id, 'auto:' + id, q.user.id);
+      return id;
+    });
+    q.audit('create', 'crm_promotion', id, { kind: b.kind, value, scope, tiers, auto }); return promoView(db.get('SELECT * FROM crm_promotions WHERE id = ?', id));
   });
   r.get('/api/crm/promotions', STAFF, () => db.all('SELECT * FROM crm_promotions ORDER BY id DESC').map(promoView));
   r.put('/api/crm/promotions/:id', MGR, (q) => {
@@ -291,7 +369,9 @@ function routes(r, ctx, H) {
   });
   r.get('/api/crm/vouchers', STAFF, (q) => db.all(`SELECT v.*, pr.name AS promotion_name, (SELECT COUNT(*) FROM crm_voucher_uses x WHERE x.voucher_id = v.id AND x.status = 'used') AS used_count
     FROM crm_vouchers v JOIN crm_promotions pr ON pr.id = v.promotion_id WHERE (? IS NULL OR v.promotion_id = ?) ORDER BY v.id DESC LIMIT 300`, q.query.promotion_id ?? null, q.query.promotion_id ?? null));
-  function checkVoucher(code, amount, patientId) {
+  // items: các khoản của đơn (xem trên). Không có items: cả số tiền amount được coi là khoản áp dụng (gọi kiểu cũ).
+  // ref: mã giao dịch đang tạo (để điều kiện "khách mới" không tính chính giao dịch này).
+  function checkVoucher(code, amount, patientId, items = null, ref = null) {
     const v = db.get('SELECT * FROM crm_vouchers WHERE code = ?', String(code || '').trim().toUpperCase());
     if (!v) fail(404, 'Voucher không tồn tại');
     const pr = db.get('SELECT * FROM crm_promotions WHERE id = ?', v.promotion_id), today = localDate();
@@ -305,23 +385,57 @@ function routes(r, ctx, H) {
     if (v.patient_id && patientId != null && Number(patientId) !== v.patient_id) fail(409, 'Voucher dành cho khách hàng khác');
     if (v.patient_id && patientId == null) fail(409, 'Voucher dành riêng cho một khách hàng; cần chọn khách');
     if (!Number.isInteger(amount) || amount <= 0) fail(400, 'Số tiền không hợp lệ');
-    if (amount < pr.min_amount) fail(409, `Đơn chưa đạt giá trị tối thiểu ${pr.min_amount.toLocaleString('vi-VN')}đ`);
-    let d = pr.kind === 'percent' ? Math.floor(amount * pr.value / 100) : pr.value;
+    const vnd = (n) => n.toLocaleString('vi-VN') + 'đ';
+    // Áp dụng cho: chỉ tính các khoản trong phạm vi chương trình
+    const sc = scopeOf(pr);
+    let base = amount;
+    if (Array.isArray(items) && items.length) {
+      base = Math.min(amount, items.filter((it) => itemIn(sc, it)).reduce((s, it) => s + Math.max(0, Math.round(Number(it.amount) || 0)), 0));
+      if (base <= 0) fail(409, `Voucher chỉ áp dụng cho ${scopeLabel(sc)}; đơn này không có khoản nào phù hợp`);
+    }
+    // Điều kiện theo khách
+    if (pr.per_patient_max || pr.new_patient_only) {
+      if (patientId == null) fail(409, 'Chương trình có điều kiện theo khách hàng; cần chọn khách');
+      if (pr.per_patient_max) {
+        const n = db.get("SELECT COUNT(*) n FROM crm_voucher_uses x JOIN crm_vouchers v2 ON v2.id = x.voucher_id WHERE v2.promotion_id = ? AND x.patient_id = ? AND x.status = 'used'", pr.id, Number(patientId)).n;
+        if (n >= pr.per_patient_max) fail(409, `Khách đã dùng hết ${pr.per_patient_max} lượt của chương trình này`);
+      }
+      if (pr.new_patient_only && !isNewPatient(Number(patientId), ref)) fail(409, 'Chương trình chỉ dành cho khách mới (chưa từng thanh toán ở phòng khám)');
+    }
+    if (base < pr.min_amount) fail(409, `${sc ? 'Khoản áp dụng' : 'Đơn'} chưa đạt giá trị tối thiểu ${vnd(pr.min_amount)}`);
+    // Mua bao nhiêu giảm bấy nhiêu: bậc cao nhất mà khoản áp dụng đạt tới
+    const tiers = tiersOf(pr);
+    let rate = pr.value, tier = null;
+    if (tiers.length) {
+      tier = [...tiers].reverse().find((t) => base >= t.min) || null;
+      if (!tier) fail(409, `Chưa đạt mức giảm thấp nhất (từ ${vnd(tiers[0].min)})`);
+      rate = tier.value;
+    }
+    let d = pr.kind === 'percent' ? Math.floor(base * rate / 100) : rate;
     if (pr.max_discount) d = Math.min(d, pr.max_discount);
-    d = Math.min(d, amount);
-    return { voucher: v, promotion: pr, discount_vnd: d, final_amount: amount - d };
+    d = Math.min(d, base);
+    return { voucher: v, promotion: pr, discount_vnd: d, final_amount: amount - d, eligible: base, tier };
   }
-  const checkOut = (c) => ({ valid: true, code: c.voucher.code, promotion: c.promotion.name, discount_vnd: c.discount_vnd, final_amount: c.final_amount, label: `Voucher ${c.voucher.code} - ${c.promotion.name}: giảm ${c.discount_vnd.toLocaleString('vi-VN')}đ` });
-  r.post('/api/crm/vouchers/validate', STAFF, (q) => checkOut(checkVoucher(q.body.code, q.body.amount, q.body.patient_id)));
+  const checkOut = (c) => ({ valid: true, code: c.voucher.code, promotion: c.promotion.name, discount_vnd: c.discount_vnd, final_amount: c.final_amount, eligible: c.eligible, tier: c.tier ?? null,
+    auto: c.voucher.source === 'auto', label: `${c.voucher.source === 'auto' ? 'Khuyến mãi' : 'Voucher ' + c.voucher.code} - ${c.promotion.name}: giảm ${c.discount_vnd.toLocaleString('vi-VN')}đ` });
+  // Khuyến mãi tự áp dụng giảm nhiều nhất cho đơn (không đạt điều kiện nào: null). Không ghi gì.
+  function bestAuto(amount, patientId, items) {
+    let best = null;
+    for (const v of db.all("SELECT v.code FROM crm_vouchers v JOIN crm_promotions p ON p.id = v.promotion_id WHERE v.source = 'auto' AND v.status = 'active' AND p.auto = 1 AND p.status = 'active'")) {
+      try { const c = checkVoucher(v.code, amount, patientId ?? null, items ?? null); if (!best || c.discount_vnd > best.discount_vnd) best = c; } catch { /* không đạt điều kiện */ }
+    }
+    return best ? checkOut(best) : null;
+  }
+  r.post('/api/crm/vouchers/validate', STAFF, (q) => checkOut(checkVoucher(q.body.code, q.body.amount, q.body.patient_id, Array.isArray(q.body.items) ? q.body.items : null)));
   // Ghi nhận dùng voucher: lõi dùng chung cho route và cho dịch vụ ctx.services.vouchers (module tài chính gọi). Cùng (voucher, ref) gọi lại thì trả lượt cũ (không trừ hai lần).
-  function redeemCore(q, { code, amount, patientId = null, ref = null }) {
+  function redeemCore(q, { code, amount, patientId = null, ref = null, items = null }) {
     return db.tx(() => {
       if (ref) {   // gọi lại cùng (voucher, ref): trả lượt cũ, kể cả khi voucher đã hết lượt do chính lượt này
         const v0 = db.get('SELECT * FROM crm_vouchers WHERE code = ?', String(code || '').trim().toUpperCase());
         const ex = v0 && db.get('SELECT * FROM crm_voucher_uses WHERE voucher_id = ? AND ref = ?', v0.id, ref);
         if (ex && ex.status === 'used') { const pr = db.get('SELECT * FROM crm_promotions WHERE id = ?', v0.promotion_id); return { ...checkOut({ voucher: v0, promotion: pr, discount_vnd: ex.discount_vnd, final_amount: ex.base_amount - ex.discount_vnd }), use_id: ex.id, duplicate: true }; }
       }
-      const c = checkVoucher(code, amount, patientId);
+      const c = checkVoucher(code, amount, patientId, items, ref);
       const { id } = db.run('INSERT INTO crm_voucher_uses(voucher_id, patient_id, ref, base_amount, discount_vnd, created_by) VALUES (?,?,?,?,?,?)', c.voucher.id, patientId, ref, amount, c.discount_vnd, q.user.id);
       q.audit('voucher_redeem', 'crm_voucher', c.voucher.id, { ref, discount: c.discount_vnd }); return { ...checkOut(c), use_id: id };
     });
@@ -335,21 +449,28 @@ function routes(r, ctx, H) {
   //   check(code, amount, patientId) -> { valid, code, promotion, discount_vnd, final_amount, label }
   //   redeem(q, { code, amount, patient_id, ref }) -> như check + use_id (và duplicate = true nếu ref đã dùng)
   //   void(q, useId, reason) -> { ok }   (hoàn/hủy hóa đơn trả lại lượt dùng)
+  //   items (không bắt buộc): khoản của đơn để tính "Áp dụng cho"; auto(amount, patientId, items) -> khuyến mãi tự áp dụng tốt nhất hoặc null
   ctx.services.vouchers = {
-    check: (code, amount, patientId) => checkOut(checkVoucher(code, amount, patientId ?? null)),
-    redeem: (q, o = {}) => redeemCore(q, { code: o.code, amount: o.amount, patientId: o.patient_id ?? null, ref: o.ref ?? null }),
+    check: (code, amount, patientId, items) => checkOut(checkVoucher(code, amount, patientId ?? null, items ?? null)),
+    redeem: (q, o = {}) => redeemCore(q, { code: o.code, amount: o.amount, patientId: o.patient_id ?? null, ref: o.ref ?? null, items: o.items ?? null }),
     void: (q, useId, reason) => voidUse(q, useId, reason),
+    auto: (amount, patientId, items) => bestAuto(amount, patientId, items),
   };
+  // Khoản của một phiếu thu (để tính "Áp dụng cho" khi ghi nhận theo receipt_id)
+  const receiptItems = (rid) => db.all(`SELECT i.kind, i.patient_amount AS amount, vs.service_id, s.category FROM fin_receipt_items i
+    LEFT JOIN visit_services vs ON i.kind = 'service' AND vs.id = i.ref_id LEFT JOIN services s ON s.id = vs.service_id WHERE i.receipt_id = ?`, rid)
+    .map((x) => ({ ...x, category: x.kind === 'drug' ? 'drug' : x.category }));
   // Có receipt_id: số tiền lấy từ phiếu thu (không tin client); discount_reason làm nhãn hiển thị trên hóa đơn.
   r.post('/api/crm/vouchers/redeem', ['cashier', 'manager'], (q) => {
-    let amount = q.body.amount, patientId = q.body.patient_id ?? null, ref = q.body.ref ?? null;
+    let amount = q.body.amount, patientId = q.body.patient_id ?? null, ref = q.body.ref ?? null, items = null;
     if (q.body.receipt_id != null) {
       if (!tableExists('fin_receipts')) fail(409, 'Chưa có dữ liệu thu tiền (fin_receipts)');
       const rc = db.get('SELECT * FROM fin_receipts WHERE id = ?', Number(q.body.receipt_id)) || fail(404, 'Không thấy phiếu thu');
       if (rc.status !== 'active') fail(409, 'Phiếu thu đã hủy');
       amount = rc.patient_gross; patientId = rc.patient_id; ref = 'RC' + rc.id;
+      if (tableExists('fin_receipt_items')) items = receiptItems(rc.id);
     }
-    return redeemCore(q, { code: q.body.code, amount, patientId, ref });
+    return redeemCore(q, { code: q.body.code, amount, patientId, ref, items });
   });
   r.post('/api/crm/vouchers/uses/:id/void', MGR, (q) => voidUse(q, q.params.id, q.body.reason));   // hoàn hóa đơn: trả lại lượt dùng
   r.get('/api/crm/promotions/report', MGR, (q) => {

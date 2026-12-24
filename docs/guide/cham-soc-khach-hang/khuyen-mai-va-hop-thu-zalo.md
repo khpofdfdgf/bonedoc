@@ -10,7 +10,13 @@ Hai tab của menu **Chiến dịch**: **Khuyến mãi và voucher** và **Zalo 
 ## Tạo khuyến mãi và phát voucher
 1. Mở menu **Chiến dịch**, tab **Khuyến mãi và voucher**.
 2. Ở thẻ **Tạo chương trình khuyến mãi**, nhập **Tên**, chọn **Loại giảm** (phần trăm hay số tiền), nhập **Mức giảm**, **Đơn tối thiểu**, **Giảm tối đa**, **Từ ngày**, **Đến ngày**.
-3. Bấm **Tạo chương trình**.
+3. Ở phần **Điều kiện** (không bắt buộc):
+   - **Áp dụng cho nhóm**: đánh dấu nhóm (Khám, Xét nghiệm, Chẩn đoán hình ảnh, Thủ thuật, Gói khám, Thuốc). Để trống là mọi khoản.
+   - **Hoặc dịch vụ / gói cụ thể (mã)**: mã trong bảng giá hoặc mã gói, cách nhau dấu phẩy. Voucher chỉ giảm trên các khoản này.
+   - **Mua bao nhiêu giảm bấy nhiêu**: các bậc dạng `số tiền từ:mức giảm`, ví dụ `5000000:5, 10000000:10` (từ 5 triệu giảm 5%, từ 10 triệu giảm 10%). Có bậc thì để trống **Mức giảm**. Khoản áp dụng chưa tới bậc thấp nhất thì không giảm.
+   - **Mỗi khách dùng tối đa (lần)**, **Chỉ khách mới** (khách chưa từng thanh toán).
+   - **Tự áp dụng**: không cần phát mã. Khi thu tiền lượt khám hoặc bán gói, thu ngân thấy dòng **Khuyến mãi tự động** và bấm **Áp dụng**.
+4. Bấm **Tạo chương trình**. Cột **Điều kiện** ở thẻ **Chương trình** tóm tắt các điều kiện.
 4. Ở thẻ **Chương trình**, bấm **Phát voucher** và nhập số voucher (1-500). Bấm **Tạm dừng** hoặc **Kích hoạt** để đổi trạng thái.
 5. Khi khách đưa mã, vào thẻ **Kiểm tra voucher**, nhập **Mã voucher** và **Số tiền hóa đơn (đ)**, bấm **Kiểm tra** để biết số còn phải thu.
 

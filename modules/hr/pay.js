@@ -29,6 +29,10 @@ module.exports = {
     addCol('hr_commission_rules', 'type', "TEXT DEFAULT 'percent'");   // percent | fixed | tiered
     addCol('hr_commission_rules', 'fixed_amount', 'INTEGER');
     addCol('hr_commission_rules', 'tiers_json', 'TEXT');
+    addCol('hr_commission_rules', 'role', "TEXT DEFAULT 'orderer'");   // orderer: người chỉ định (cũ) | performer: người thực hiện (người nhập kết quả, vd. KTV)
+    addCol('hr_commission_rules', 'service_id', 'INTEGER');            // áp dụng riêng một dịch vụ / gói (thắng quy tắc nhóm và quy tắc chung)
+    addCol('hr_commission_rules', 'staff_role', 'TEXT');               // chỉ nhân viên có vai trò này (vd. technician); trống = mọi người
+    addCol('hr_commission_rules', 'min_total', 'INTEGER');             // ngưỡng: tổng giá trị trong kỳ chưa đạt thì không có hoa hồng
     for (const [c, d] of [['decided_by', 'INTEGER'], ['decided_at', 'TEXT'], ['decision_note', 'TEXT'], ['revoked_by', 'INTEGER'], ['revoked_at', 'TEXT'], ['revoke_reason', 'TEXT']]) addCol('hr_adjustments', c, d);
     // Bỏ "phạt tiền": khoản phạt cũ chưa chốt kỳ thành khoản trừ thưởng chuyên cần (phiếu lương đã chốt giữ nguyên lịch sử).
     db.run("UPDATE hr_adjustments SET kind = 'attendance_cut' WHERE kind = 'penalty'");
@@ -96,11 +100,24 @@ module.exports = {
     };
 
     // ================= NS-14 Hoa hồng =================
-    const parseRule = (x) => ({ ...x, tiers: x.tiers_json ? JSON.parse(x.tiers_json) : [] });
-    r.get('/api/hr/commission-rules', PAY, () => db.all('SELECT * FROM hr_commission_rules WHERE active = 1 ORDER BY id').map(parseRule));
+    const parseRule = (x) => ({ ...x, role: x.role || 'orderer', tiers: x.tiers_json ? JSON.parse(x.tiers_json) : [] });
+    r.get('/api/hr/commission-rules', PAY, () => db.all(`SELECT r.*, s.code AS service_code, s.name AS service_name FROM hr_commission_rules r LEFT JOIN services s ON s.id = r.service_id
+      WHERE r.active = 1 ORDER BY r.id`).map(parseRule));
     r.post('/api/hr/commission-rules', PAY, (q) => {
       const b = q.body, type = b.type || 'percent';
       if (!['percent', 'fixed', 'tiered'].includes(type)) fail(400, 'Loại quy tắc: percent, fixed hoặc tiered');
+      const role = b.role || 'orderer';
+      if (!['orderer', 'performer'].includes(role)) fail(400, 'Người nhận: orderer (người chỉ định) hoặc performer (người thực hiện)', { field: 'role' });
+      let serviceId = null;
+      if (b.service_code || b.service_id) {
+        const s = b.service_code ? db.get('SELECT id FROM services WHERE upper(code) = upper(?)', String(b.service_code).trim()) : db.get('SELECT id FROM services WHERE id = ?', Number(b.service_id));
+        if (!s) fail(400, 'Không thấy dịch vụ / gói ' + (b.service_code || '#' + b.service_id), { field: 'service_code' });
+        serviceId = s.id;
+      }
+      const staffRole = b.staff_role ? String(b.staff_role) : null;
+      if (staffRole && !/^[a-z_]{2,30}$/.test(staffRole)) fail(400, 'Vai trò nhân viên không hợp lệ', { field: 'staff_role' });
+      const minTotal = b.min_total == null || b.min_total === '' ? null : Number(b.min_total);
+      if (minTotal != null && !(Number.isInteger(minTotal) && minTotal >= 0)) fail(400, 'Ngưỡng tối thiểu phải là số nguyên không âm (đồng)', { field: 'min_total' });
       let rate = Number(b.rate ?? 0), tiers = null, fixed = null;
       if (type === 'percent' && !(rate >= 0 && rate <= 1)) fail(400, 'Tỉ lệ hoa hồng phải từ 0 đến 1');
       if (type === 'fixed') { fixed = Number(b.fixed_amount); if (!Number.isInteger(fixed) || fixed < 0) fail(400, 'Số tiền cố định không hợp lệ'); rate = 0; }
@@ -109,8 +126,8 @@ module.exports = {
         if (!tiers.length || tiers.some(t => !(t.from >= 0) || !(t.rate >= 0 && t.rate <= 1))) fail(400, 'Bậc lũy tiến cần from >= 0 và rate từ 0 đến 1');
         rate = 0;
       }
-      const { id } = db.run('INSERT INTO hr_commission_rules(name, category, rate, effective_from, type, fixed_amount, tiers_json) VALUES (?,?,?,?,?,?,?)',
-        b.name || null, b.category || null, rate, b.effective_from || '0000-00-00', type, fixed, tiers ? JSON.stringify(tiers) : null);
+      const { id } = db.run('INSERT INTO hr_commission_rules(name, category, rate, effective_from, type, fixed_amount, tiers_json, role, service_id, staff_role, min_total) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        b.name || null, serviceId ? null : b.category || null, rate, b.effective_from || '0000-00-00', type, fixed, tiers ? JSON.stringify(tiers) : null, role, serviceId, staffRole, minTotal);
       q.audit('create', 'hr_commission_rule', id, b); return { id };
     });
     r.del('/api/hr/commission-rules/:id', PAY, (q) => { db.run('UPDATE hr_commission_rules SET active = 0 WHERE id = ?', Number(q.params.id)); q.audit('deactivate', 'hr_commission_rule', q.params.id); return { ok: true }; });
@@ -128,17 +145,26 @@ module.exports = {
     r.get('/api/hr/commission-splits', PAY, (q) => db.all('SELECT * FROM hr_commission_splits WHERE visit_service_id = ?', Number(q.query.visit_service_id)));
 
     // Dòng hoa hồng của một nhân viên trong kỳ: dịch vụ hoàn thành (theo phần được chia) và hoàn tiền trong kỳ (trừ ngược).
+    // Người thực hiện một dịch vụ = người nhập kết quả gần nhất (clinical_order_results.result_by), vd. KTV xét nghiệm, chụp chiếu.
+    const PERFORMER_SQL = '(SELECT cr.result_by FROM clinical_order_results cr WHERE cr.visit_service_id = vs.id ORDER BY cr.id DESC LIMIT 1)';
     const commissionFor = (e, p) => {
-      if (!e.user_id) return { total: 0, base: 0, lines: [] };
-      const rows = db.all(`SELECT vs.id, vs.visit_id, s.category, s.name service, vs.quantity * vs.unit_price amount, 1.0 share FROM visit_services vs JOIN services s ON s.id = vs.service_id
+      if (!e.user_id) return { total: 0, base: 0, lines: [], thresholds: [] };
+      const rows = db.all(`SELECT vs.id, vs.visit_id, vs.service_id, s.category, s.name service, vs.quantity * vs.unit_price amount, 1.0 share FROM visit_services vs JOIN services s ON s.id = vs.service_id
           WHERE vs.ordered_by = ? AND vs.status = 'done' AND substr(COALESCE(vs.result_at, vs.created_at),1,10) >= ? AND substr(COALESCE(vs.result_at, vs.created_at),1,10) <= ?
           AND NOT EXISTS (SELECT 1 FROM hr_commission_splits c WHERE c.visit_service_id = vs.id)
         UNION ALL
-        SELECT vs.id, vs.visit_id, s.category, s.name, vs.quantity * vs.unit_price, c.pct / 100.0 FROM hr_commission_splits c JOIN visit_services vs ON vs.id = c.visit_service_id JOIN services s ON s.id = vs.service_id
+        SELECT vs.id, vs.visit_id, vs.service_id, s.category, s.name, vs.quantity * vs.unit_price, c.pct / 100.0 FROM hr_commission_splits c JOIN visit_services vs ON vs.id = c.visit_service_id JOIN services s ON s.id = vs.service_id
           WHERE c.user_id = ? AND vs.status = 'done' AND substr(COALESCE(vs.result_at, vs.created_at),1,10) >= ? AND substr(COALESCE(vs.result_at, vs.created_at),1,10) <= ?
         ORDER BY 1`, e.user_id, p.from_date, p.to_date, e.user_id, p.from_date, p.to_date);
       const receiptOf = hasTable('fin_receipt_items') ? (vsId) => db.get(`SELECT r.id receipt_id, r.code receipt_code FROM fin_receipt_items i JOIN fin_receipts r ON r.id = i.receipt_id WHERE i.kind = 'service' AND i.ref_id = ? ORDER BY i.id LIMIT 1`, vsId) : () => null;
-      const lines = rows.map(x => ({ id: x.id, type: 'service', visit_id: x.visit_id, service: x.service, category: x.category, amount: x.amount, share: x.share, base: Math.round(x.amount * x.share), ...(receiptOf(x.id) || {}) }));
+      const lines = rows.map(x => ({ id: x.id, type: 'service', role: 'orderer', visit_id: x.visit_id, service_id: x.service_id, service: x.service, category: x.category, amount: x.amount, share: x.share, base: Math.round(x.amount * x.share), ...(receiptOf(x.id) || {}) }));
+      // Dịch vụ mình thực hiện (cho quy tắc "người thực hiện")
+      const perf = hasTable('clinical_order_results');
+      if (perf) {
+        for (const x of db.all(`SELECT vs.id, vs.visit_id, vs.service_id, s.category, s.name service, vs.quantity * vs.unit_price amount FROM visit_services vs JOIN services s ON s.id = vs.service_id
+            WHERE vs.status = 'done' AND substr(COALESCE(vs.result_at, vs.created_at),1,10) >= ? AND substr(COALESCE(vs.result_at, vs.created_at),1,10) <= ? AND ${PERFORMER_SQL} = ? ORDER BY vs.id`, p.from_date, p.to_date, e.user_id))
+          lines.push({ id: x.id, type: 'service', role: 'performer', visit_id: x.visit_id, service_id: x.service_id, service: x.service, category: x.category, amount: x.amount, share: 1, base: x.amount, ...(receiptOf(x.id) || {}) });
+      }
       if (hasTable('fin_refunds')) {
         for (const f of db.all(`SELECT * FROM fin_refunds WHERE status = 'paid' AND substr(paid_at,1,10) >= ? AND substr(paid_at,1,10) <= ?`, p.from_date, p.to_date)) {
           const ids = JSON.parse(f.item_ids || '[]');
@@ -146,19 +172,36 @@ module.exports = {
           const sum = items.reduce((s, i) => s + i.amount, 0), scale = sum ? Math.min(1, f.amount / sum) : 0;
           const rc = db.get('SELECT code FROM fin_receipts WHERE id = ?', f.receipt_id);
           for (const i of items) {
-            const vs = db.get(`SELECT vs.id, vs.visit_id, vs.ordered_by, s.category, s.name FROM visit_services vs JOIN services s ON s.id = vs.service_id WHERE vs.id = ?`, i.ref_id); if (!vs) continue;
+            const vs = db.get(`SELECT vs.id, vs.visit_id, vs.ordered_by, vs.service_id, s.category, s.name${perf ? `, ${PERFORMER_SQL} AS performer` : ''} FROM visit_services vs JOIN services s ON s.id = vs.service_id WHERE vs.id = ?`, i.ref_id); if (!vs) continue;
+            const refundLine = (role, share) => ({ id: vs.id, type: 'refund', role, visit_id: vs.visit_id, service_id: vs.service_id, service: vs.name, category: vs.category, amount: -Math.round(i.amount * scale), share,
+              base: -Math.round(i.amount * scale * share), negative: true, receipt_id: f.receipt_id, receipt_code: rc?.code, refund_id: f.id });
             const sp = db.all('SELECT user_id, pct FROM hr_commission_splits WHERE visit_service_id = ?', vs.id);
             const share = sp.length ? (sp.find(z => z.user_id === e.user_id)?.pct ?? 0) / 100 : (vs.ordered_by === e.user_id ? 1 : 0);
-            if (!share) continue;
-            lines.push({ id: vs.id, type: 'refund', visit_id: vs.visit_id, service: vs.name, category: vs.category, amount: -Math.round(i.amount * scale), share, base: -Math.round(i.amount * scale * share), negative: true,
-              receipt_id: f.receipt_id, receipt_code: rc?.code, refund_id: f.id });
+            if (share) lines.push(refundLine('orderer', share));
+            if (perf && vs.performer === e.user_id) lines.push(refundLine('performer', 1));
           }
         }
       }
-      const rules = db.all(`SELECT * FROM hr_commission_rules WHERE active = 1 AND effective_from <= ? ORDER BY effective_from DESC, id DESC`, p.to_date).map(parseRule);
+      // Quy tắc "chỉ cho vai trò" (vd. KTV): bỏ quy tắc không đúng vai trò của nhân viên
+      const myRoles = String(db.get('SELECT roles FROM users WHERE id = ?', e.user_id)?.roles || '').split(',');
+      const rules = db.all(`SELECT * FROM hr_commission_rules WHERE active = 1 AND effective_from <= ? ORDER BY effective_from DESC, id DESC`, p.to_date).map(parseRule)
+        .filter(x => !x.staff_role || myRoles.includes(x.staff_role));
       const d = calc.commissionDetail(lines, rules);
-      return { total: d.total, base: lines.reduce((s, l) => s + l.base, 0), lines: d.lines };
+      // Dòng "người thực hiện" chỉ giữ khi có quy tắc khớp: chưa đặt quy tắc KTV thì phiếu lương như cũ, doanh thu tính không bị đếm trùng.
+      const kept = d.lines.filter(l => l.role !== 'performer' || l.rule_id != null);
+      return { total: d.total, base: kept.reduce((s, l) => s + l.base, 0), lines: kept, thresholds: d.thresholds };
     };
+    // Hoa hồng tạm tính kỳ này của chính mình ("cộng vào lương liền"): tính tới hôm nay theo quy tắc đang có; chốt khi tính lương.
+    r.get('/api/hr/my-commission', r.ANY, (q) => {
+      const e = db.get('SELECT * FROM hr_employees WHERE user_id = ?', q.user.id);
+      if (!e) return { employee: false };
+      const t = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), month = t.slice(0, 7);
+      const per = db.get('SELECT * FROM hr_pay_periods WHERE month = ?', month);
+      const p = { from_date: per?.from_date || month + '-01', to_date: per && per.to_date < t ? per.to_date : t };
+      const d = commissionFor(e, p);
+      return { employee: true, month, from: p.from_date, to: p.to_date, total: d.total, base: d.base, thresholds: d.thresholds,
+        lines: d.lines.filter(l => l.rule_id != null).slice(-100).map(({ id, type, role, service, category, amount, base, commission, below_min }) => ({ id, type, role, service, category, amount, base, commission, below_min: !!below_min })) };
+    });
     r.get('/api/hr/payroll/periods/:id/commission/:employee_id', PAY, (q) => {
       const p = db.get('SELECT * FROM hr_pay_periods WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy kỳ lương');
       const s = db.get('SELECT data_json FROM hr_payslips WHERE period_id = ? AND employee_id = ?', p.id, Number(q.params.employee_id)) || fail(404, 'Chưa có phiếu lương');

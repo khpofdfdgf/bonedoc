@@ -36,7 +36,7 @@ Chưa có bảng giá theo đối tượng thì hệ thống dùng giá chung c�
 
 ### Gói khám
 1. Mở tab **Gói khám**.
-2. **Bán gói**: trong khung **Bán gói cho bệnh nhân**, tìm bệnh nhân, chọn bệnh nhân, chọn gói, chọn phương thức (**Tiền mặt**, **Thẻ (POS)**, hoặc **Chuyển khoản** nếu bạn là kế toán, quản lý), rồi bấm **Bán gói**. Màn hình báo số phiếu thu và hạn dùng.
+2. **Bán gói**: trong khung **Bán gói cho bệnh nhân**, tìm bệnh nhân, chọn bệnh nhân, chọn gói, chọn phương thức (**Tiền mặt**, **Thẻ (POS)**, hoặc **Chuyển khoản** nếu bạn là kế toán, quản lý), rồi bấm **Bán gói**. Màn hình báo số phiếu thu và hạn dùng. Có mã giảm giá thì nhập vào ô **Mã giảm giá**: màn hình hiện giá gói, số giảm và số thu. Có khuyến mãi tự động thì bấm **Áp dụng**.
 3. **Tạo gói mới** (kế toán, quản lý): điền **Mã**, **Tên**, **Giá bán (₫)**, **Hiệu lực (ngày)**, nhập số lượt cho từng dịch vụ trong gói, bấm **Tạo gói**.
 4. **Ngừng bán** hoặc **Bán lại** một gói ở bảng **Danh sách gói**.
 5. Khi bệnh nhân dùng gói, thu ngân bấm **Trừ gói** ở dòng dịch vụ trong màn hình thu tiền. Xem [Thu ngân và thu tiền](/huong-dan/tai-chinh/thu-ngan-thu-tien).

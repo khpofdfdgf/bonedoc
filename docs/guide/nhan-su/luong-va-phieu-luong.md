@@ -36,7 +36,13 @@ Hướng dẫn tải PDF nằm ở [Tải PDF hợp đồng và phiếu lương]
 ## Tab Thành phần & hoa hồng
 1. **Thành phần lương**: bấm **Thêm thành phần**, nhập **Tên**, chọn **Loại** (**Cộng thêm**, **Khấu trừ (sau thuế)** hoặc **Thưởng chuyên cần (giảm khi vi phạm)**) và **Miễn thuế tối đa (VND)** nếu có.
 2. Gán cho nhân viên: chọn **Nhân viên**, **Thành phần**, **Số tiền/tháng**, **Hiệu lực từ**, bấm **Gán**. Nếu ngày hiệu lực nằm trong kỳ đã chốt, kỳ đó không đổi.
-3. **Quy tắc hoa hồng**: nhập **Tên**, **Nhóm dịch vụ** (trống là tất cả), **Loại** (**Phần trăm**, **Cố định / dịch vụ**, **Lũy tiến**) và tỉ lệ từ 0 đến 1 hoặc số tiền cố định. Với lũy tiến nhập bậc dạng `0:0.05,3000000:0.1`. Bấm **Thêm quy tắc**. Nút thùng rác ngừng quy tắc.
+3. **Quy tắc hoa hồng**: nhập **Tên** và chọn các mục sau, rồi bấm **Thêm quy tắc**. Nút thùng rác ngừng quy tắc.
+   - **Người nhận**: **Người chỉ định** (người cho làm dịch vụ) hoặc **Người thực hiện** (người nhập kết quả, ví dụ kỹ thuật viên xét nghiệm, chụp chiếu).
+   - **Chỉ cho vai trò**: ví dụ **Kỹ thuật viên**. Để **Mọi người** thì ai cũng áp dụng.
+   - **Áp dụng cho nhóm** (trống là tất cả) hoặc **Một dịch vụ / gói (mã)**. Quy tắc riêng một mã thay quy tắc nhóm, quy tắc nhóm thay quy tắc chung. Các quy tắc không cộng dồn.
+   - **Loại** (**Phần trăm**, **Cố định / dịch vụ**, **Lũy tiến**) và tỉ lệ từ 0 đến 1 hoặc số tiền cố định. Với lũy tiến nhập bậc dạng `0:0.05,3000000:0.1`.
+   - **Ngưỡng tối thiểu trong kỳ**: tổng giá trị các dịch vụ dùng quy tắc này trong kỳ chưa đạt ngưỡng thì hoa hồng bằng 0. Ví dụ KTV làm từ 20.000.000 đ trở lên mới nhận 3%.
+4. Nhân viên xem số tạm tính ở thẻ **Hoa hồng tạm tính tháng này** trong menu **Cổng nhân viên**, kèm số còn thiếu để đạt ngưỡng. Số chính thức là số trên phiếu lương khi chốt kỳ.
 
 ## Tab Bảo hiểm
 1. Chọn **Tháng**. Bảng **Bảng kê đóng BHXH, BHYT, BHTN** lấy từ kỳ lương của tháng đó, nên cần có kỳ đã tính.

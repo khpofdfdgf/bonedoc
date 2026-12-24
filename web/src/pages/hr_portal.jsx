@@ -9,6 +9,24 @@ import { Async, Button, Card, Empty, Field, FormGrid, Select, Stat, Stats, Table
 import { NoProfile, numOrU, useHrRoles } from './hr-people/common.jsx';
 import { ProtectedPdfButton } from './hr-pay/common.jsx';
 
+// Hoa hồng tạm tính tháng này (cộng vào lương ngay khi làm; số chốt ở phiếu lương). Không có quy tắc khớp thì ẩn.
+function MyCommission() {
+  const c = useApi('/api/hr/my-commission');
+  const d = c.data;
+  if (!d?.employee || (!d.lines?.length && !d.thresholds?.length)) return null;
+  return (
+    <Card title="Hoa hồng tạm tính tháng này" icon="coins" id="my-commission">
+      <Stats>
+        <Stat label={`Từ ${d.from} đến ${d.to}`} value={money(d.total)} />
+        {d.thresholds.map((x) => (
+          <Stat key={x.rule_id} label={`${x.name || 'Ngưỡng'}: cần ${money(x.min_total)}`} value={x.reached ? 'Đã đạt' : `Còn ${money(x.min_total - x.total)}`} />
+        ))}
+      </Stats>
+      <p className="muted">Số tạm tính theo dịch vụ đã xong. Số chính thức nằm ở phiếu lương khi chốt kỳ.</p>
+    </Card>
+  );
+}
+
 export default function HrPortal() {
   const p = useApi('/api/hr/portal');
   return (
@@ -126,6 +144,7 @@ function Portal({ p, reload }) {
               <span className="inline"><Button variant="pri" onClick={() => decide(c.id, true)}>Duyệt</Button><Button variant="ghost" onClick={() => decide(c.id, false)}>Từ chối</Button></span>) : null) }] : [])]} />
         )}
       </Card>
+      <MyCommission />
       <Card title="Phiếu lương và hợp đồng" icon="receipt">
         <Table rows={p.payslips} empty={<Empty text="Chưa có phiếu lương được chốt" icon="receipt" />} columns={[
           { key: 'month', label: 'Tháng' }, { key: 'net', label: 'Thực lĩnh', num: true, render: (s) => money(s.net) },

@@ -25,6 +25,8 @@ Menu **Thu ngân** dùng để thu tiền một lượt khám: chọn các kho�
 
 ### Giảm giá và voucher
 - Nhập mã vào ô **Voucher**, rời khỏi ô để hệ thống tính số giảm.
+- Voucher chỉ dành cho một nhóm dịch vụ hay một gói thì chỉ giảm trên các khoản phù hợp đang chọn.
+- Bệnh nhân hợp một khuyến mãi tự động thì dưới ô **Voucher** hiện tên khuyến mãi và số giảm. Bấm **Áp dụng** để dùng.
 - Hoặc nhập **Giảm giá (%)** và **Lý do giảm**.
 - Giảm vượt giới hạn cần **Mã phê duyệt**. Xin mã ở phần **Phê duyệt và hoàn tiền** (xem dưới).
 

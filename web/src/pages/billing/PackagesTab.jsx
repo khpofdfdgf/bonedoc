@@ -15,9 +15,14 @@ export function PackagesTab({ isBook }) {
   const svc = useApi(isBook ? '/api/finance/services?active=1' : null);
   const [pq, setPq] = useState('');
   const [patients, setPatients] = useState([]);
-  const [f, setF] = useState({ patient_id: '', package_id: '', method: 'cash', ref_code: '', card_last4: '' });
+  const [f, setF] = useState({ patient_id: '', package_id: '', method: 'cash', ref_code: '', card_last4: '', voucher_code: '' });
   const set = (k) => (e) => setF((o) => ({ ...o, [k]: e.target.value }));
   const held = useApi(f.patient_id ? '/api/finance/package-sales?patient_id=' + f.patient_id : null);
+  const firstPk = (pk.data || []).find((p) => p.active);
+  const curPk = f.package_id || String(firstPk?.id || '');
+  // giá sau voucher + gợi ý khuyến mãi tự áp dụng (CRM) cho gói đang chọn
+  const [code, setCode] = useState('');
+  const quote = useApi(curPk && f.patient_id ? `/api/finance/packages/${curPk}/quote?patient_id=${f.patient_id}${code ? '&code=' + encodeURIComponent(code) : ''}` : null);
   const [find] = useAction(async () => {
     const r = await fin(`/visits?date=all&q=${encodeURIComponent(pq)}`);
     setPatients([...new Map(r.map((v) => [v.patient_id, v.patient_name]))]);
@@ -48,11 +53,14 @@ export function PackagesTab({ isBook }) {
         const pid = f.package_id || String(active[0]?.id || '');
         let r;
         try {
-          r = await fin(`/packages/${pid}/sell`, 'POST', { patient_id: Number(f.patient_id), method: f.method, ref_code: f.ref_code || undefined, card_last4: f.card_last4 || undefined, card_auth: f.method === 'card' ? f.ref_code : undefined });
+          r = await fin(`/packages/${pid}/sell`, 'POST', { patient_id: Number(f.patient_id), method: f.method, ref_code: f.ref_code || undefined, card_last4: f.card_last4 || undefined,
+            card_auth: f.method === 'card' ? f.ref_code : undefined, voucher_code: code || undefined });
         } catch { return; }
-        toast(`Đã bán gói, phiếu thu ${r.voucher_no}, hạn ${r.expires_at}`);
+        toast(`Đã bán gói, phiếu thu ${r.voucher_no}, hạn ${r.expires_at}${r.discount ? `, giảm ${money(r.discount)}` : ''}`);
+        setCode(''); setF((o) => ({ ...o, voucher_code: '' }));
         held.reload();
       };
+      const qd = quote.data;
       return (
         <>
           <Card title="Bán gói cho bệnh nhân" icon="package">
@@ -66,8 +74,17 @@ export function PackagesTab({ isBook }) {
                 options={[['cash', 'Tiền mặt'], ['card', 'Thẻ (POS)'], ...(isBook ? [['transfer', 'Chuyển khoản']] : [])]} />
               <input placeholder="Mã GD / chuẩn chi" value={f.ref_code} onChange={set('ref_code')} />
               <input placeholder="4 số cuối" maxLength={4} value={f.card_last4} onChange={set('card_last4')} />
+              <input placeholder="Mã giảm giá" aria-label="Mã giảm giá" value={f.voucher_code} onChange={set('voucher_code')} onBlur={() => setCode(f.voucher_code.trim())} />
               <Button variant="pri" type="submit" icon="banknote">Bán gói</Button>
             </form>
+            {f.patient_id && quote.error ? <p className="warn" role="alert">{quote.error.message}</p> : null}
+            {qd && (
+              <p data-pkg-quote="1">
+                Giá gói {money(qd.list_price)}{qd.discount ? <> · giảm {money(qd.discount)} ({qd.name}) · <b>thu {money(qd.price)}</b></> : null}
+                {!code && qd.auto ? <> · Khuyến mãi tự động: {qd.auto.promotion}, giảm {money(qd.auto.discount_vnd)}{' '}
+                  <Button variant="ghost" id="pkg-apply-auto" onClick={() => { setCode(qd.auto.code); setF((o) => ({ ...o, voucher_code: qd.auto.code })); }}>Áp dụng</Button></> : null}
+              </p>
+            )}
             {held.data && (
               <Table rows={held.data} empty={<Empty text="Bệnh nhân chưa mua gói" icon="package" />} columns={[
                 { key: 'package_name', label: 'Gói đã mua' },

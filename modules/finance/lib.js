@@ -121,7 +121,7 @@ function calcVisit(db, legal, fail, visitId, { selection, override } = {}) {
     const avail = vs.quantity - billedQty(db, 'service', vs.id);
     const bp = vs.bhyt_price > 0 ? Math.min(vs.bhyt_price, vs.unit_price) : 0;
     cand.push({ kind: 'service', ref_id: vs.id, code: vs.code, name: vs.name, unit: 'lần', avail, unit_price: vs.unit_price, bhyt_unit: bp,
-      bhyt_code: vs.bhyt_code, vat_rate: vs.vat_rate > 0 ? vs.vat_rate : medVat, svc_status: vs.status });
+      bhyt_code: vs.bhyt_code, vat_rate: vs.vat_rate > 0 ? vs.vat_rate : medVat, svc_status: vs.status, service_id: vs.service_id, category: vs.category });   // service_id, category: cho voucher "Áp dụng cho"
   }
   for (const pi of db.all(`SELECT pi.*, d.code, d.name, d.unit du, d.sale_price, d.bhyt_covered, d.bhyt_code FROM prescription_items pi
       JOIN prescriptions p ON p.id = pi.prescription_id JOIN drugs d ON d.id = pi.drug_id
@@ -146,7 +146,8 @@ function calcVisit(db, legal, fail, visitId, { selection, override } = {}) {
     const bhytBase = bhytOn ? Math.round(qty * c.bhyt_unit) : 0;
     const bhyt_pay = Math.round(bhytBase * (1 - share));
     return { kind: c.kind, ref_id: c.ref_id, code: c.code, name: c.name, unit: c.unit, qty, unit_price: c.unit_price, amount, bhyt_pay, bhyt_base: bhytBase,
-      patient_amount: amount - bhyt_pay, vat_rate: c.vat_rate, bhyt_code: c.bhyt_code, svc_status: c.svc_status };
+      patient_amount: amount - bhyt_pay, vat_rate: c.vat_rate, bhyt_code: c.bhyt_code, svc_status: c.svc_status,
+      ...(c.kind === 'service' ? { service_id: c.service_id, category: c.category } : {}) };
   });
   const sum = (k) => lines.reduce((a, l) => a + l[k], 0);
   return { visit, patient, card, bhyt_applied: bhytOn, copay_share: share, copay_source: copaySource, copay_note: cp.note, copay_benefit_rate: cp.benefit_rate ?? null, lines,

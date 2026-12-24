@@ -1017,7 +1017,9 @@ test('Voucher: CRM là nguồn duy nhất (check/redeem/void), mã cũ fin_vouch
     assert.equal((await cashier.post('/api/finance/receipts', { visit_id: s.vid, voucher_code: 'EXPIRED' })).status, 404, 'lỗi CRM hiện cho người dùng');
     const rc = (await cashier.post('/api/finance/receipts', { visit_id: s.vid, voucher_code: 'CRM50' })).data;
     assert.equal(rc.discount, 50000); assert.equal(rc.patient_due, 100000); assert.match(rc.discount_reason, /CRM50/);
-    assert.deepEqual(calls.redeem.at(-1), { code: 'CRM50', amount: 150000, patient_id: s.pid, ref: rc.code }, 'redeem nhận giá trị đơn (như check), không phải số tiền giảm');
+    const { items: rItems, ...rCall } = calls.redeem.at(-1);
+    assert.deepEqual(rCall, { code: 'CRM50', amount: 150000, patient_id: s.pid, ref: rc.code }, 'redeem nhận giá trị đơn (như check), không phải số tiền giảm');
+    assert.deepEqual(rItems, [{ kind: 'service', service_id: t.db.get("SELECT id FROM services WHERE code = 'KB01'").id, category: 'exam', amount: 150000 }], 'kèm các khoản để CRM tính "Áp dụng cho"');
     const red = t.db.get('SELECT * FROM fin_voucher_redeems WHERE receipt_id = ?', rc.id); assert.equal(red.use_id, 901); assert.equal(red.status, 'redeemed'); assert.equal(red.source, 'crm');
     assert.equal(t.db.get('SELECT used_count FROM fin_vouchers WHERE code = ?', 'OLD10').used_count, 0, 'không đụng mã cũ');
     // CRM từ chối khi redeem (đã dùng) -> phiếu không được tạo

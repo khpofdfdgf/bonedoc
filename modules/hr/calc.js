@@ -129,13 +129,24 @@ function commission(rows, rules) {
 // rules: [{id, category|null, type: percent|fixed|tiered, rate, fixed_amount, tiers: [{from, rate}]}]
 //  - percent: base × rate; fixed: fixed_amount mỗi dòng (× share = base/amount gốc nếu có `share`); tiered: lũy tiến từng phần theo tổng base của quy tắc trong kỳ.
 // lines có `negative: true` (hoàn tiền) trừ ngược (base âm). Trả { total, lines: [{...line, rule_id, commission}] }.
+//  - role: dòng và quy tắc có vai trò người nhận: 'orderer' (người chỉ định, mặc định) | 'performer' (người thực hiện, vd. KTV). Chỉ khớp cùng vai trò.
+//  - Áp dụng cho: quy tắc riêng một dịch vụ / gói (service_id) > quy tắc nhóm (category) > quy tắc chung. Quy tắc riêng THAY quy tắc chung, không cộng dồn.
+//  - min_total: tổng base của các dòng dùng quy tắc trong kỳ chưa đạt ngưỡng thì không có hoa hồng (below_min = true).
+// Trả thêm thresholds: [{ rule_id, name, min_total, total, reached }] để hiện tiến độ ngưỡng.
 function commissionDetail(lines, rules) {
-  const pick = (cat) => (rules || []).find(x => x.category && x.category === cat) || (rules || []).find(x => !x.category);
+  const roleOf = (x) => x.role || 'orderer';
+  const pick = (l) => {
+    const rs = (rules || []).filter(x => roleOf(x) === roleOf(l));
+    return (l.service_id != null && rs.find(x => x.service_id != null && Number(x.service_id) === Number(l.service_id)))
+      || rs.find(x => x.service_id == null && x.category && x.category === l.category)
+      || rs.find(x => x.service_id == null && !x.category) || null;
+  };
   const out = (lines || []).map(l => ({ ...l, rule_id: null, commission: 0 }));
-  const groups = new Map();
+  const groups = new Map(), used = new Map();   // used: quy tắc -> các dòng (để xét ngưỡng)
   for (const l of out) {
-    const rule = pick(l.category); if (!rule) continue;
+    const rule = pick(l); if (!rule) continue;
     l.rule_id = rule.id ?? null;
+    if (!used.has(rule)) used.set(rule, []); used.get(rule).push(l);
     const t = rule.type || 'percent';
     if (t === 'fixed') l.commission = R(num(rule.fixed_amount) * (l.share == null ? 1 : num(l.share)) * (l.negative ? -1 : 1));
     else if (t === 'tiered') { if (!groups.has(rule)) groups.set(rule, []); groups.get(rule).push(l); }
@@ -153,7 +164,15 @@ function commissionDetail(lines, rules) {
     let rest = comm;   // chia theo tỷ lệ base, dòng cuối nhận phần dư để tổng khớp từng đồng
     ls.forEach((l, i) => { l.commission = i === ls.length - 1 ? rest : R(comm * (total ? num(l.base) / total : 0)); rest -= l.commission; });
   }
-  return { total: out.reduce((s, l) => s + l.commission, 0), lines: out };
+  const thresholds = [];
+  for (const [rule, ls] of used) {
+    const min = num(rule.min_total);
+    if (!(min > 0)) continue;
+    const total = ls.reduce((s, l) => s + num(l.base), 0), reached = total >= min;
+    thresholds.push({ rule_id: rule.id ?? null, name: rule.name ?? null, min_total: min, total, reached });
+    if (!reached) for (const l of ls) { l.commission = 0; l.below_min = true; }
+  }
+  return { total: out.reduce((s, l) => s + l.commission, 0), lines: out, thresholds };
 }
 
 // Quyết toán thuế TNCN năm cho một nhân viên cư trú ký HĐ từ 3 tháng (ủy quyền quyết toán).

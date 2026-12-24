@@ -7,6 +7,9 @@ import { Async, Button, Card, Field, FormGrid, Muted, Select, Table, confirmBox 
 import { useDo } from './common.jsx';
 
 const RULE_TYPES = { percent: 'Phần trăm', fixed: 'Cố định / dịch vụ', tiered: 'Lũy tiến' };
+const ROLE_LABEL = { orderer: 'Người chỉ định', performer: 'Người thực hiện' };
+const STAFF_ROLES = { technician: 'Kỹ thuật viên', doctor: 'Bác sĩ', nurse: 'Điều dưỡng' };
+const CATS = { exam: 'Khám', lab: 'Xét nghiệm', imaging: 'Chẩn đoán hình ảnh', procedure: 'Thủ thuật', package: 'Gói khám' };
 // Loại thành phần lương (máy chủ: modules/hr/pay.js COMPONENT_KINDS)
 const KIND_LABEL = { earning: 'Cộng thêm', deduction: 'Khấu trừ (sau thuế)', attendance_bonus: 'Thưởng chuyên cần (giảm khi vi phạm)' };
 
@@ -32,7 +35,8 @@ export default function PayConfig() {
   const addRule = async (e) => {
     e.preventDefault();
     const f = e.currentTarget, b = formData(f), v = Number(b.value);
-    const o = { name: b.name, category: b.category || null, type: b.type };
+    const o = { name: b.name, category: b.category || null, type: b.type, role: b.role || 'orderer', staff_role: b.staff_role || null,
+      service_code: b.service_code?.trim() || undefined, min_total: b.min_total ? Number(b.min_total) : null };
     if (b.type === 'percent') o.rate = v;
     else if (b.type === 'fixed') o.fixed_amount = v;
     else o.tiers = String(b.tiers || '').split(',').filter(Boolean).map((x) => { const [from, rate] = x.split(':'); return { from: Number(from), rate: Number(rate) }; });
@@ -90,8 +94,10 @@ export default function PayConfig() {
               empty="Chưa có quy tắc hoa hồng"
               columns={[
                 { key: 'name', label: 'Tên', render: (r) => r.name || '' },
-                { key: 'category', label: 'Nhóm dịch vụ', render: (r) => r.category || 'Tất cả' },
+                { key: 'role', label: 'Người nhận', render: (r) => `${ROLE_LABEL[r.role] || r.role}${r.staff_role ? ' · ' + (STAFF_ROLES[r.staff_role] || r.staff_role) : ''}` },
+                { key: 'category', label: 'Áp dụng cho', render: (r) => (r.service_id ? `${r.service_code} ${r.service_name}` : CATS[r.category] || r.category || 'Tất cả') },
                 { key: 'type', label: 'Loại', render: (r) => RULE_TYPES[r.type] || r.type },
+                { key: 'min_total', label: 'Ngưỡng', num: true, render: (r) => (r.min_total ? 'từ ' + money(r.min_total) : '') },
                 {
                   key: 'level', label: 'Mức',
                   render: (r) => (r.type === 'fixed' ? money(r.fixed_amount) : r.type === 'tiered' ? r.tiers.map((t) => `từ ${money(t.from)}: ${t.rate * 100}%`).join('; ') : `${r.rate * 100}%`),
@@ -104,14 +110,18 @@ export default function PayConfig() {
         <form onSubmit={addRule} id="rule-form">
           <FormGrid>
             <Field label="Tên"><input name="name" /></Field>
-            <Field label="Nhóm dịch vụ (trống = tất cả)"><input name="category" /></Field>
+            <Field label="Người nhận" hint="Người thực hiện = người nhập kết quả (vd. KTV xét nghiệm, chụp chiếu)"><Select name="role" options={Object.entries(ROLE_LABEL)} /></Field>
+            <Field label="Chỉ cho vai trò"><Select name="staff_role" placeholder="Mọi người" options={Object.entries(STAFF_ROLES)} /></Field>
+            <Field label="Áp dụng cho nhóm"><Select name="category" placeholder="Tất cả" options={Object.entries(CATS)} /></Field>
+            <Field label="Hoặc một dịch vụ / gói (mã)" hint="Quy tắc riêng thay quy tắc nhóm và quy tắc chung"><input name="service_code" placeholder="vd. GK01" /></Field>
             <Field label="Loại"><Select name="type" options={RULE_TYPES} /></Field>
             <Field label="Tỉ lệ (0-1) hoặc số tiền cố định"><input name="value" type="number" step="any" required /></Field>
             <Field label="Bậc lũy tiến (từ:tỉ lệ, cách nhau dấu phẩy)"><input name="tiers" placeholder="0:0.05,3000000:0.1" /></Field>
+            <Field label="Ngưỡng tối thiểu trong kỳ (đ)" hint="Tổng giá trị chưa đạt thì không có hoa hồng"><input name="min_total" type="number" min="0" placeholder="vd. 20000000" /></Field>
             <div><Button variant="pri" type="submit" icon="plus" busy={busy}>Thêm quy tắc</Button></div>
           </FormGrid>
         </form>
-        <Muted>Chia hoa hồng nhiều người cho một dịch vụ: dùng API /api/hr/commission-splits (tổng 100%). Hoàn tiền trong kỳ tự trừ ngược.</Muted>
+        <Muted>Hoa hồng cộng vào phiếu lương của kỳ. Nhân viên xem số tạm tính ở Cổng nhân viên. Chia hoa hồng nhiều người cho một dịch vụ: dùng API /api/hr/commission-splits (tổng 100%). Hoàn tiền trong kỳ tự trừ ngược.</Muted>
       </Card>
     </>
   );

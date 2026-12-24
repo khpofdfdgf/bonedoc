@@ -63,6 +63,10 @@ function migrate(db) {
   addCol('fin_receipts', 'third_type', 'TEXT');
   addCol('fin_receipts', 'voucher_id', 'INTEGER');
   addCol('fin_receipt_items', 'third_pay', 'INTEGER NOT NULL DEFAULT 0');
+  // Bán gói có voucher / khuyến mãi: giá niêm yết, số tiền giảm, mã (price là số tiền thực thu)
+  addCol('fin_package_sales', 'list_price', 'INTEGER');
+  addCol('fin_package_sales', 'discount', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('fin_package_sales', 'discount_code', 'TEXT');
 }
 
 const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
@@ -92,15 +96,16 @@ function routes(r, ctx, H) {
     try { return fn(); } finally { db.tx = orig; }
   };
   H.flatTx = flat;
-  function checkVoucher(q, code, base, vdate = today(), patientId = null) {
+  // items: khoản của đơn (H.voucherItems) để CRM tính "Áp dụng cho" (nhóm dịch vụ, dịch vụ / gói cụ thể)
+  function checkVoucher(q, code, base, vdate = today(), patientId = null, items = null) {
     const raw = String(code || '').trim();
     let crmWhy = null, crmStatus = 404;
     const svc = ctx.services.vouchers;
     if (svc?.check) {
       try {
-        const res = svc.check(raw, base, patientId);
+        const res = items ? svc.check(raw, base, patientId, items) : svc.check(raw, base, patientId);
         const amt = Math.round(Number(res?.discount_vnd ?? res?.amount ?? res?.discount ?? 0));
-        if (res && res.valid !== false && res.ok !== false && Number.isFinite(amt) && amt > 0) return { source: 'crm', id: null, code: res.code ?? raw, name: res.promotion ?? res.name ?? null, amount: Math.min(base, amt), base };
+        if (res && res.valid !== false && res.ok !== false && Number.isFinite(amt) && amt > 0) return { source: 'crm', id: null, code: res.code ?? raw, name: res.promotion ?? res.name ?? null, amount: Math.min(base, amt), base, items, auto: !!res.auto };
         crmWhy = res?.reason || res?.error || res?.message || null;
       } catch (e) { crmWhy = e?.message || null; if (Number.isInteger(e?.status)) crmStatus = e.status; }
     }
@@ -111,11 +116,18 @@ function routes(r, ctx, H) {
     if (v.used_count >= v.max_uses) q.fail(409, 'Mã giảm giá đã được dùng hết lượt');
     return { source: 'legacy', id: v.id, code: v.code, name: v.name, amount: voucherAmount(v, base) };
   }
-  H.applyVoucher = (q, code, base, patientId) => checkVoucher(q, code, base, today(), patientId);
+  H.applyVoucher = (q, code, base, patientId, items) => checkVoucher(q, code, base, today(), patientId, items ?? null);
+  // Khoản của phiếu (dòng tính tiền lượt khám) cho voucher: nhóm dịch vụ, dịch vụ, số tiền người bệnh trả. scale: phần còn lại sau giảm tay.
+  H.voucherItems = (lines, scale = 1) => (lines || []).map((l) => ({ kind: l.kind, service_id: l.service_id ?? null, category: l.kind === 'drug' ? 'drug' : l.category ?? null,
+    amount: Math.round((l.patient_amount ?? l.amount ?? 0) * scale) }));
+  // Khuyến mãi tự áp dụng tốt nhất (CRM) cho các khoản; không có dịch vụ CRM hoặc không đạt: null
+  H.autoPromotion = (amount, patientId, items) => {
+    try { return amount > 0 ? ctx.services.vouchers?.auto?.(amount, patientId, items) ?? null : null; } catch { return null; }
+  };
   H.useVoucher = (q, v, receiptId) => {   // trong giao dịch tạo phiếu; UPDATE có điều kiện chống dùng đồng thời
     if (v.source === 'crm') {
       const rc = db.get('SELECT code, patient_id FROM fin_receipts WHERE id = ?', receiptId);
-      const res = flat(() => ctx.services.vouchers.redeem(q, { code: v.code, amount: v.base, patient_id: rc.patient_id, ref: rc.code }));
+      const res = flat(() => ctx.services.vouchers.redeem(q, { code: v.code, amount: v.base, patient_id: rc.patient_id, ref: rc.code, ...(v.items ? { items: v.items } : {}) }));
       const useId = res?.use_id ?? res?.id ?? null;
       db.run('INSERT INTO fin_voucher_redeems(receipt_id, source, code, use_id, amount) VALUES (?,?,?,?,?)', receiptId, 'crm', v.code, useId, v.amount);
       return;
@@ -134,7 +146,19 @@ function routes(r, ctx, H) {
     if (q.body.valid_to !== undefined) db.run('UPDATE fin_vouchers SET valid_to = ? WHERE id = ?', dateOk(q, q.body.valid_to, 'Ngày kết thúc'), id);
     q.audit('update', 'voucher', id, q.body); return { ok: true };
   });
-  r.get(`${P}/vouchers/check`, CASH, (q) => checkVoucher(q, q.query.code, posInt(q.fail, q.query.amount, 'Số tiền', { allowZero: true }), today(), q.query.patient_id ? Number(q.query.patient_id) : null));
+  // ?code=&amount=&patient_id=[&visit_id=&sel=kind:ref_id:qty,...]: có lượt khám thì tính "Áp dụng cho" theo đúng các khoản đang chọn
+  r.get(`${P}/vouchers/check`, CASH, (q) => {
+    const base = posInt(q.fail, q.query.amount, 'Số tiền', { allowZero: true });
+    let items = null;
+    if (q.query.visit_id) {
+      const selection = String(q.query.sel || '').split(',').filter(Boolean).map((x) => { const [kind, ref, qty] = x.split(':'); return { kind, ref_id: Number(ref), qty: qty ? Number(qty) : undefined }; });
+      const c = L.calcVisit(db, q.legal, q.fail, Number(q.query.visit_id), selection.length ? { selection } : {});
+      if (!L.opHas(db, q, c.visit.branch_id)) q.fail(403, 'Lượt khám thuộc chi nhánh/khu vực khác');
+      const gross = c.totals.patient_gross;
+      items = H.voucherItems(c.lines, gross ? Math.min(1, base / gross) : 1);
+    }
+    return checkVoucher(q, q.query.code, base, today(), q.query.patient_id ? Number(q.query.patient_id) : null, items);
+  });
   r.get(`${P}/reports/discounts`, H.REPORT, (q) => {   // giảm giá theo lý do và người áp dụng (phạm vi báo cáo khu vực)
     const { from, to } = period(q); q.audit('report', 'discounts', null, { from, to, region_id: q.query.region_id ?? null, branch_id: q.query.branch_id ?? null });
     const rs = L.reportScope(db, q, 'r.branch_id');
@@ -347,11 +371,24 @@ function routes(r, ctx, H) {
     const pk = db.get('SELECT code, name FROM fin_packages WHERE id = ?', s.package_id);
     return { ...s, package_code: pk.code, package_name: pk.name, status: expired ? 'expired' : s.status, items };
   };
+  // Voucher / khuyến mãi tự áp dụng cho bán gói (CRM). Khoản = cả gói (nhóm "Gói khám", mã gói).
+  const pkgItems1 = (pk) => [{ kind: 'package', package_id: pk.id, category: 'package', amount: pk.price }];
+  r.get(`${P}/packages/:id/quote`, CASH, (q) => {   // giá sau voucher (nếu nhập) + gợi ý khuyến mãi tự áp dụng
+    const pk = db.get('SELECT * FROM fin_packages WHERE id = ?', Number(q.params.id)); if (!pk) q.fail(404, 'Không thấy gói');
+    const pid = q.query.patient_id ? Number(q.query.patient_id) : null, items = pkgItems1(pk);
+    const v = q.query.code ? checkVoucher(q, q.query.code, pk.price, today(), pid, items) : null;
+    if (v && v.source !== 'crm') q.fail(409, 'Mã cũ (trước khi chuyển sang CRM) chỉ dùng khi thu tiền lượt khám');
+    const auto = H.autoPromotion(pk.price, pid, items);
+    return { list_price: pk.price, discount: v?.amount ?? 0, price: pk.price - (v?.amount ?? 0), code: v?.code ?? null, name: v?.name ?? null, auto };
+  });
   r.post(`${P}/packages/:id/sell`, CASH, (q) => {   // bán gói: một phiếu thu duy nhất
     const pk = db.get('SELECT * FROM fin_packages WHERE id = ?', Number(q.params.id)); if (!pk) q.fail(404, 'Không thấy gói');
     if (!pk.active) q.fail(409, 'Gói đã ngừng bán');
     const b = q.body, method = b.method || 'cash';
     if (!db.get('SELECT 1 FROM patients WHERE id = ?', Number(b.patient_id))) q.fail(404, 'Không thấy bệnh nhân');
+    const vch = b.voucher_code ? checkVoucher(q, b.voucher_code, pk.price, today(), Number(b.patient_id), pkgItems1(pk)) : null;
+    if (vch && vch.source !== 'crm') q.fail(409, 'Mã cũ (trước khi chuyển sang CRM) chỉ dùng khi thu tiền lượt khám');
+    const price = pk.price - (vch?.amount ?? 0);
     if (!['cash', 'card', 'transfer', 'qr'].includes(method)) q.fail(400, 'Phương thức không hợp lệ');
     const bank = method === 'transfer' || method === 'qr';
     if (bank && !(q.user.roles.includes('accountant') || isMgr(q.user))) q.fail(403, 'Chuyển khoản/QR chỉ kế toán hoặc quản lý ghi nhận (chống ghi khống)');
@@ -366,10 +403,14 @@ function routes(r, ctx, H) {
       if (bank && (db.get('SELECT 1 FROM fin_package_sales WHERE ref_code = ?', String(b.ref_code)) || db.get('SELECT 1 FROM fin_payments WHERE ref_code = ?', String(b.ref_code)))) q.fail(409, 'Mã giao dịch ngân hàng này đã được ghi nhận');
       const voucher = L.nextVoucher(db, 'PT', shift.counter);
       const exp = new Date(today() + 'T00:00:00Z'); exp.setUTCDate(exp.getUTCDate() + pk.valid_days);
-      const id = db.run('INSERT INTO fin_package_sales(voucher_no, package_id, patient_id, price, method, ref_code, shift_id, sold_at, expires_at, sold_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        voucher, pk.id, Number(b.patient_id), pk.price, method, b.ref_code ?? (method === 'card' ? b.card_auth : null), shift.id, nowLocal(), exp.toISOString().slice(0, 10), q.user.id).id;
-      L.cbEntry(db, q.fail, { code: voucher, kind: 'thu', fund: method === 'cash' ? 'cash' : 'bank', counter: shift.counter, category: 'ban_goi', amount: pk.price, ref_type: 'package_sale', ref_id: id, shift_id: shift.id, memo: `Bán gói ${pk.code}`, user_id: q.user.id });
-      q.audit('sell', 'package', id, { package: pk.code, patient: b.patient_id, amount: pk.price, method }); return { id, voucher_no: voucher, expires_at: exp.toISOString().slice(0, 10) };
+      const id = db.run('INSERT INTO fin_package_sales(voucher_no, package_id, patient_id, price, method, ref_code, shift_id, sold_at, expires_at, sold_by, list_price, discount, discount_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        voucher, pk.id, Number(b.patient_id), price, method, b.ref_code ?? (method === 'card' ? b.card_auth : null), shift.id, nowLocal(), exp.toISOString().slice(0, 10), q.user.id,
+        pk.price, vch?.amount ?? 0, vch?.code ?? null).id;
+      // ghi nhận lượt dùng voucher ở CRM (lỗi: hoàn tác cả lần bán)
+      if (vch) flat(() => ctx.services.vouchers.redeem(q, { code: vch.code, amount: pk.price, patient_id: Number(b.patient_id), ref: voucher, items: pkgItems1(pk) }));
+      L.cbEntry(db, q.fail, { code: voucher, kind: 'thu', fund: method === 'cash' ? 'cash' : 'bank', counter: shift.counter, category: 'ban_goi', amount: price, ref_type: 'package_sale', ref_id: id, shift_id: shift.id, memo: `Bán gói ${pk.code}${vch ? ` (giảm ${vch.amount} theo ${vch.code})` : ''}`, user_id: q.user.id });
+      q.audit('sell', 'package', id, { package: pk.code, patient: b.patient_id, amount: price, list_price: pk.price, discount: vch?.amount ?? 0, voucher: vch?.code ?? null, method });
+      return { id, voucher_no: voucher, expires_at: exp.toISOString().slice(0, 10), price, discount: vch?.amount ?? 0 };
     });
   });
   r.get(`${P}/package-sales`, [...CASH, 'doctor', 'nurse'], (q) => {
