@@ -218,6 +218,7 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | Chia sẻ giữa phòng khám | `platform/modules/patient_share.js`, `modules/pa_share.js` | `docs/modules/pa_share.md` |
 | Đối tác chẩn đoán hình ảnh (CT, MRI) | `modules/imaging.js` | `docs/modules/imaging.md` |
 | Zalo OA chatbot | `modules/zalobot.js` | `docs/modules/zalobot.md` |
+| Trợ lý AI + RAG + MCP | `platform/modules/ai.js`, `modules/ai.js` | `docs/modules/ai.md` |
 | Thông báo đẩy (Web Push, nguồn tin theo vai trò) | `modules/push.js`, `modules/push/`, `platform/modules/patient_push.js` | `docs/modules/push.md` |
 | App điện thoại: điều dưỡng, dược sĩ (mã vạch thuốc), quản lý (việc chờ duyệt) | `modules/m_dd.js`, `modules/m_ds.js`, `modules/m_ql.js` | `docs/modules/m_ds.md`, `docs/modules/m_ql.md` |
 | Thiết lập phòng khám, cài đặt có kiểu | `modules/setup.js`, `modules/setup/` | `docs/guide/quan-tri/thiet-lap-phong-kham.md` |
@@ -261,6 +262,9 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `EMAIL_PROVIDER` + `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_CLINIC_FROM_NAME` | Cách gửi email: `smtp`, `http` (mặc định `mock` không gửi thật); địa chỉ và tên người gửi. `EMAIL_CLINIC_FROM_NAME` (mặc định `{clinic}`) là tên thư của từng phòng khám, cùng địa chỉ gửi. Chi tiết: `docs/modules/email.md` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Máy chủ SMTP. `SMTP_SECURE`: `tls` (mặc định, cổng 465), `starttls` (cổng 587), `none` (chỉ máy thử) |
 | `EMAIL_HTTP_URL`, `EMAIL_HTTP_SECRET` | Gửi qua dịch vụ HTTP (ký HMAC) thay cho SMTP |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY` | Khóa AI (hoặc thêm ở `/platform` > **AI & RAG**). Nhiều khóa xoay vòng; chi tiết: `docs/modules/ai.md` |
+| `AI_GEMINI_MODEL`, `AI_GROQ_MODEL`, `AI_OPENAI_MODEL`, `AI_XAI_MODEL` | Model cho từng nhà cung cấp; mặc định Gemini `gemini-3.5-flash-lite` |
+| `AI_ALLOW_LOCAL=1` | CHỈ kiểm thử: cho nhà cung cấp AI cục bộ (không dùng khi chạy thật) |
 | `EMAIL_DAILY_MAX`, `EMAIL_OTP_DAILY_MAX`, `EMAIL_TENANT_DAILY_MAX`, `EMAIL_ADDR_10MIN_MAX`, `EMAIL_ADDR_DAY_MAX` | Giới hạn gửi (mặc định 2000 / ngày, 1000 mã / ngày, 500 / phòng khám / ngày, 5 / địa chỉ / 10 phút, 20 / địa chỉ / ngày) |
 | `DEV_OTP=1` | CHỈ máy thử / demo: trả mã OTP mô phỏng trong phản hồi để đăng nhập thử. Luôn bị bỏ qua khi chạy thật |
 | `TRIAL_REQUIRE_OTP=1` | Bắt buộc mã SMS khi đăng ký dùng thử cả khi SMS đang mô phỏng (mặc định chỉ bắt buộc khi có nhà cung cấp thật) |

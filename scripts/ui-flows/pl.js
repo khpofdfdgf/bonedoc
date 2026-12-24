@@ -24,10 +24,10 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const t = await B.waitFor("(document.querySelector('#lf_err')||{}).textContent");
     return t ? 'báo: ' + t : false;
   });
-  await step('đăng nhập sysadmin: vào khung, 13 mục menu (Đợt 6 thêm Đăng ký dùng thử, nhóm P thêm SMS, Đợt 9 thêm Bài viết và Cấu hình hệ thống, rà soát Đợt 9 thêm Hướng dẫn nội bộ, sau Đợt 10 tách Gửi SMS / Gửi email, thêm Tài khoản quản trị)', async () => {
+  await step('đăng nhập sysadmin: vào khung, 14 mục menu (thêm AI & RAG)', async () => {
     await B.type('#lf_p', pw);
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 13 && document.querySelector('#nav button[data-k=\"admins\"]') && document.querySelector('[data-page=\"tenants\"]')");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 14 && document.querySelector('#nav button[data-k=\"admins\"]') && document.querySelector('#nav button[data-k=\"ai\"]') && document.querySelector('[data-page=\"tenants\"]')");
     await shot('dang-nhap');
     return n ? 'tiêu đề: ' + await B.text('#pagehead h2') : false;
   });
@@ -202,7 +202,7 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     const me = await B.ev("fetch('/api/platform/me', { headers: { 'X-Requested-With': 'clinic' } }).then(r => r.status)");
     await fill({ '#lf_u': 'sysadmin', '#lf_p': newPw });
     await B.press('Enter');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 13");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 14");
     await B.click('#lo');
     return n && me === 401 && (await B.waitFor("document.querySelector('#lf')")) ? 'thoát -> /me 401; đăng nhập lại bằng mật khẩu mới' : false;
   });
@@ -213,12 +213,12 @@ module.exports = async ({ B, base, pw, step, shot }) => {
     if (!(await B.waitFor("document.querySelector('#pf_new')"))) return false;
     await fill({ '#pf_old': mgrPw, '#pf_new': 'QuanLyPL2026x', '#pf_new2': 'QuanLyPL2026x' });
     await B.click('#pf button[type=submit]');
-    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 12 && !document.querySelector('#nav button[data-k=\"admins\"]') && document.querySelector('[data-page=\"tenants\"]')");
+    const n = await B.waitFor("document.querySelectorAll('#nav button[data-k]').length === 13 && !document.querySelector('#nav button[data-k=\"admins\"]') && document.querySelector('[data-page=\"tenants\"]')");
     const who = await B.text('#who .roles');
     await shot('quan-ly-dang-nhap');
     await B.click('#lo');
     await B.waitFor("document.querySelector('#lf')");
-    return n && /Quản lý/.test(who) ? `12 mục, vai trò: ${who.trim()} (API /admins trả 403: tests/platform-admins.test.js)` : false;
+    return n && /Quản lý/.test(who) ? `13 mục, vai trò: ${who.trim()} (API /admins trả 403: tests/platform-admins.test.js)` : false;
   });
   await step('điện thoại: menu ngăn kéo, chi tiết phòng khám cuộn ngang được', async () => {
     await B.viewport({ w: 390, h: 844, mobile: true });

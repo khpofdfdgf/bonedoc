@@ -44,6 +44,7 @@ export default function Account({ me, profile }) {
 
       <Section title="Ưu đãi">
         <div className="pa-list">
+          <Item icon="message" title="Trợ lý AI" sub="Hỏi đáp, đặt lịch, xem thuốc" href="#ai" />
           <Item icon="wallet" title="Ví voucher" sub="Voucher, nhập mã, hiện mã cho thu ngân quẹt" href="#vouchers" />
         </div>
       </Section>

@@ -1,0 +1,202 @@
+'use strict';
+// Trợ lý AI trong phần mềm phòng khám: nhân viên mọi vai trò hỏi đáp, tra dữ liệu trong quyền, thêm tri thức, thao tác qua công cụ MCP.
+// Dữ liệu bệnh nhân chỉ lấy theo vai trò + phạm vi khu vực; không gửi họ tên/SĐT/ngày sinh cho nhà cung cấp AI.
+const L = require('../platform/modules/ai/lib');
+const R = require('../platform/modules/ai/rag');
+
+const STAFF_ANY = '*';
+const OPEN_PAGES = new Set(['home', 'patients', 'register', 'appointments', 'queue', 'clin_records', 'clin_orders', 'clin_lab', 'ph_drugs', 'ph_stock', 'fin_billing', 'hr_portal', 'ai']);
+const PATIENT_ROLES = new Set(['doctor', 'nurse', 'receptionist', 'manager', 'admin', 'owner']);
+
+const TOOL_DEFS = {
+  knowledge_search: { description: 'Tìm tri thức y khoa dùng chung và tri thức của phòng khám.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  clinic_info: { description: 'Thông tin phòng khám: chi nhánh, bác sĩ, dịch vụ.', parameters: { type: 'object', properties: {} } },
+  drug_lookup: { description: 'Tra thuốc theo tên hoặc hoạt chất.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  patient_lookup: { description: 'Tìm bệnh nhân trong phạm vi được phép. Chỉ trả dữ liệu cần thiết, đã ẩn danh.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  my_work: { description: 'Việc hôm nay của tôi: lịch, hàng chờ, chỉ định, đơn thuốc.', parameters: { type: 'object', properties: {} } },
+  web_search: { description: 'Tìm tri thức y khoa công khai trên internet. Không đưa dữ liệu bệnh nhân vào truy vấn.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  web_fetch: { description: 'Đọc một trang web công khai để trích dẫn.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
+  add_knowledge: { description: 'Đề nghị thêm tri thức vào RAG. Phải xác nhận trước khi lưu.', parameters: { type: 'object', properties: { scope: { type: 'string', enum: ['global', 'clinic'] }, category: { type: 'string', enum: ['medical', 'admin', 'revenue', 'hr', 'other'] }, audience: { type: 'string', enum: ['staff', 'patient', 'all'] }, title: { type: 'string' }, body: { type: 'string' }, source_url: { type: 'string' }, source_name: { type: 'string' } }, required: ['scope', 'category', 'title', 'body'] } },
+  open_page: { description: 'Mở một trang trong phần mềm cho người dùng.', parameters: { type: 'object', properties: { page: { type: 'string' } }, required: ['page'] } },
+};
+const TOOL_ROLE = {
+  knowledge_search: null, clinic_info: null, drug_lookup: null, web_search: null, web_fetch: null, open_page: null,
+  my_work: ['doctor', 'nurse', 'technician', 'pharmacist', 'receptionist', 'manager', 'owner', 'admin'],
+  patient_lookup: ['doctor', 'nurse', 'receptionist', 'manager', 'admin', 'owner'],
+  add_knowledge: ['owner', 'admin', 'manager', 'doctor', 'pharmacist', 'accountant', 'hr'],
+};
+
+module.exports = {
+  name: 'ai',
+  menu: [{ key: 'ai', label: 'Trợ lý AI', roles: STAFF_ANY, icon: 'message', group: 'ai', order: 1 }],
+  routes(r, ctx) {
+    const { db, fail } = ctx;
+    const svc = () => ctx.platform?.services?.ai || fail(503, 'Dịch vụ AI chưa sẵn sàng');
+    const rolesOf = (q) => q.user.roles || [];
+    const hasRole = (q, list) => !list || list.some((x) => rolesOf(q).includes(x));
+    const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const safeWebQuery = (raw) => {
+      let q = L.redactQuery(raw);
+      const names = db.all('SELECT full_name FROM patients LIMIT 2000').map((x) => x.full_name).filter((n) => n && n.length >= 4);
+      for (const n of names) if (q.toLowerCase().includes(n.toLowerCase())) q = q.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '[bệnh nhân]');
+      return q;
+    };
+    const age = (dob) => {
+      const m = /^(\d{4})/.exec(String(dob || ''));
+      if (!m) return null;
+      const y = Number(m[1]);
+      return y > 1900 && y <= new Date().getFullYear() ? new Date().getFullYear() - y : null;
+    };
+
+    function toolsFor(q) {
+      return Object.entries(TOOL_DEFS).filter(([name]) => hasRole(q, TOOL_ROLE[name])).map(([name, t]) => ({ name, ...t }));
+    }
+
+    function patientLookup(q, query) {
+      if (!hasRole(q, TOOL_ROLE.patient_lookup)) fail(403, 'Bạn không có quyền tra cứu bệnh nhân');
+      const sc = q.scope.sql('p.branch_id', 'patients');
+      const like = '%' + String(query || '').trim().slice(0, 80) + '%';
+      const rows = db.all(`SELECT p.id, p.code, p.full_name, p.dob, p.gender, p.branch_id, p.allergy, p.medical_history FROM patients p
+        WHERE p.deleted_at IS NULL AND (p.full_name LIKE ? OR p.code LIKE ?) AND ${sc.sql} ORDER BY p.id DESC LIMIT 5`, like, like, ...sc.params);
+      const clinical = rolesOf(q).includes('doctor') || rolesOf(q).includes('nurse');
+      const items = rows.map((p) => {
+        const out = { ref: p.id, code: p.code, age: age(p.dob), gender: p.gender, branch_id: p.branch_id };
+        if (clinical) {
+          out.allergy = p.allergy || null;
+          out.medical_history = p.medical_history || null;
+          out.recent_visits = db.all(`SELECT v.id, v.registered_at, v.status, e.diagnosis_text, e.diagnosis_icd FROM visits v
+            LEFT JOIN clinical_encounters e ON e.visit_id = v.id WHERE v.patient_id = ? ORDER BY v.id DESC LIMIT 3`, p.id);
+          out.medications = db.all(`SELECT d.name, d.active_ingredient, i.dose, i.frequency, i.days FROM prescription_items i
+            JOIN prescriptions pr ON pr.id = i.prescription_id JOIN drugs d ON d.id = i.drug_id
+            WHERE pr.patient_id = ? AND pr.status <> 'cancelled' ORDER BY pr.id DESC LIMIT 10`, p.id);
+        }
+        return out;
+      });
+      return { count: items.length, patients: items, note: 'Dữ liệu đã bỏ họ tên, số điện thoại, CCCD và ngày sinh. Mở hồ sơ để xem chi tiết.' };
+    }
+
+    function myWork(q) {
+      const roles = rolesOf(q), today = localDate();
+      const out = { date: today };
+      if (roles.includes('doctor')) out.visits = db.all(`SELECT v.id, v.queue_no, v.status, v.reason, p.id AS patient_ref FROM visits v JOIN patients p ON p.id = v.patient_id
+        WHERE v.doctor_id = ? AND substr(v.registered_at,1,10) = ? ORDER BY v.queue_no LIMIT 30`, q.user.id, today);
+      if (roles.includes('nurse')) out.visits = db.all(`SELECT v.id, v.queue_no, v.status, v.reason, p.id AS patient_ref FROM visits v JOIN patients p ON p.id = v.patient_id
+        WHERE substr(v.registered_at,1,10) = ? ORDER BY v.queue_no LIMIT 30`, today);
+      if (roles.includes('technician')) out.orders = db.all(`SELECT s.id, s.status, sv.name AS service, p.id AS patient_ref FROM visit_services s
+        JOIN services sv ON sv.id = s.service_id JOIN visits v ON v.id = s.visit_id JOIN patients p ON p.id = v.patient_id
+        WHERE s.status IN ('ordered','doing') ORDER BY s.id DESC LIMIT 30`);
+      if (roles.includes('pharmacist')) out.prescriptions = db.all(`SELECT pr.id, pr.code, pr.status, p.id AS patient_ref FROM prescriptions pr JOIN patients p ON p.id = pr.patient_id
+        WHERE pr.status IN ('issued','partially_dispensed') ORDER BY pr.id DESC LIMIT 30`);
+      if (roles.includes('receptionist')) out.appointments = db.all(`SELECT a.code, a.start_at, a.status FROM appointments a
+        WHERE substr(a.start_at,1,10) = ? ORDER BY a.start_at LIMIT 30`, today);
+      if (roles.includes('manager')) out.summary = { visits: db.get('SELECT COUNT(*) n FROM visits WHERE substr(registered_at,1,10) = ?', today).n,
+        appointments: db.get('SELECT COUNT(*) n FROM appointments WHERE substr(start_at,1,10) = ?', today).n };
+      return out;
+    }
+
+    function executor(q) {
+      return async (name, args) => {
+        const ai = svc();
+        if (name === 'knowledge_search') {
+          const hits = ai.rag.search({ tenant: ctx.tenant?.code, realm: 'staff', roles: rolesOf(q), query: String(args.query || '').slice(0, 500), limit: 8 });
+          return { hits: hits.map((h) => ({ title: h.title, category: h.category, scope: h.scope, text: h.text, source: h.source_url || h.source_name || 'RAG' })),
+            sources: hits.map((h) => ({ title: h.title, url: h.source_url, kind: h.scope === 'global' ? 'rag' : 'clinic' })) };
+        }
+        if (name === 'web_search') {
+          const r = await ai.web.search(safeWebQuery(args.query));
+          return { ...r, sources: r.results.map((x) => ({ title: x.title, url: x.url, kind: 'web' })) };
+        }
+        if (name === 'web_fetch') {
+          const r = await ai.web.fetch(String(args.url || ''));
+          return { ...r, sources: [{ title: r.url, url: r.url, kind: 'web' }] };
+        }
+        if (name === 'clinic_info') {
+          return { clinic: { code: ctx.tenant?.code, name: ctx.tenant?.name },
+            branches: db.all('SELECT id, name, address, phone FROM branches WHERE active = 1 LIMIT 20'),
+            doctors: db.all("SELECT id, full_name FROM users WHERE active = 1 AND (',' || roles || ',') LIKE '%,doctor,%' LIMIT 50"),
+            services: db.all('SELECT code, name, category, price FROM services WHERE active = 1 LIMIT 60') };
+        }
+        if (name === 'drug_lookup') {
+          const like = '%' + String(args.query || '').trim().slice(0, 80) + '%';
+          return { drugs: db.all(`SELECT code, name, active_ingredient, strength, dosage_form, route, unit, control_class, sale_price FROM drugs
+            WHERE active = 1 AND (name LIKE ? OR active_ingredient LIKE ? OR code LIKE ?) LIMIT 20`, like, like, like) };
+        }
+        if (name === 'patient_lookup') { if (!svc().settings().patient_context) fail(403, 'Quản trị đã tắt việc AI đọc dữ liệu bệnh nhân.'); return patientLookup(q, args.query); }
+        if (name === 'my_work') { if (!svc().settings().patient_context) fail(403, 'Quản trị đã tắt việc AI đọc dữ liệu bệnh nhân.'); return myWork(q); }
+        if (name === 'add_knowledge') {
+          const scope = args.scope === 'global' ? 'global' : 'clinic';
+          const category = R.CATEGORIES[args.category] ? args.category : 'medical';
+          if (!svc().canContribute(rolesOf(q), scope, category)) fail(403, 'Bạn không có quyền thêm tri thức này');
+          const summary = `${scope === 'global' ? 'Tri thức y khoa dùng chung' : 'Tri thức riêng phòng khám'}: ${L.oneLine(args.title, 120)}`;
+          const p = svc().createPending({ realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id, action: 'add_knowledge', args: { scope, category, audience: args.audience, title: args.title, body: args.body, source_url: args.source_url, source_name: args.source_name }, summary });
+          return { requires_confirmation: p };
+        }
+        if (name === 'open_page') {
+          const page = String(args.page || '');
+          if (!OPEN_PAGES.has(page)) fail(400, 'Trang không hợp lệ');
+          return { client_action: { type: 'navigate', page } };
+        }
+        fail(400, 'Công cụ không có');
+      };
+    }
+
+    function systemFor(q) {
+      return `${svc().settings().system_prompt}\n\nNgười dùng là nhân viên phòng khám ${ctx.tenant?.name || ''} (${ctx.tenant?.code || ''}), vai trò: ${rolesOf(q).join(', ')}. Chỉ trả dữ liệu trong quyền. Không nêu họ tên, SĐT, CCCD hay ngày sinh của bệnh nhân trong câu trả lời.`;
+    }
+
+    r.get('/api/ai/status', STAFF_ANY, () => ({ live: svc().providers.live(), providers: svc().providers.status(), internet: svc().settings().internet_enabled }));
+    r.get('/api/ai/conversations', STAFF_ANY, (q) => ({ items: svc().conversations('staff', ctx.tenant?.code, q.user.id) }));
+    r.get('/api/ai/conversations/:id', STAFF_ANY, (q) => {
+      const c = svc().conversationOwned(q.params.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id });
+      return { conversation: { id: c.id, title: c.title }, messages: svc().history(c.id, 100) };
+    });
+    r.post('/api/ai/chat', STAFF_ANY, async (q) => {
+      const message = L.oneLine(q.body?.message, 4000);
+      if (message.length < 2) fail(400, 'Nhập câu hỏi');
+      const convId = q.body?.conversation_id
+        ? svc().conversationOwned(q.body.conversation_id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }).id
+        : svc().newConversation({ realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id, title: message });
+      const msgs = svc().history(convId, 20).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
+      msgs.push({ role: 'user', content: message });
+      const out = await svc().runChat({ realm: 'staff', tenant: ctx.tenant?.code, userKey: 's:' + q.user.id, system: systemFor(q), messages: msgs, tools: toolsFor(q), executeTool: executor(q), maxTurns: 5 });
+      svc().addMessage(convId, 'user', message);
+      svc().addMessage(convId, 'assistant', out.text, { sources: out.sources, provider: out.provider, model: out.model });
+      return { conversation_id: convId, ...out };
+    });
+    r.post('/api/ai/confirm', STAFF_ANY, async (q) => {
+      const p = svc().takePending(q.body?.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id });
+      if (p.action !== 'add_knowledge') fail(400, 'Việc này không hỗ trợ');
+      const a = p.args;
+      if (!svc().canContribute(rolesOf(q), a.scope, a.category)) fail(403, 'Bạn không còn quyền thêm tri thức này');
+      const doc = svc().addKnowledge({ ...a, tenant_code: ctx.tenant?.code, created_by: q.user.username });
+      q.audit('create', 'ai_knowledge', doc.id, { title: doc.title, scope: doc.scope, category: doc.category });
+      return { ok: true, document: doc };
+    });
+    r.get('/api/ai/knowledge', STAFF_ANY, (q) => ({ items: svc().rag.list({ realm: 'staff', roles: rolesOf(q), tenant: ctx.tenant?.code, scope: q.query.scope || null, category: q.query.category || null }).map(stripBody) }));
+    r.post('/api/ai/knowledge', STAFF_ANY, (q) => {
+      const b = q.body || {};
+      const scope = b.scope === 'global' ? 'global' : 'clinic';
+      const category = R.CATEGORIES[b.category] ? b.category : 'medical';
+      if (!svc().canContribute(rolesOf(q), scope, category)) fail(403, 'Bạn không có quyền thêm tri thức này');
+      const doc = svc().addKnowledge({ ...b, scope, category, tenant_code: ctx.tenant?.code, created_by: q.user.username });
+      q.audit('create', 'ai_knowledge', doc.id, { title: doc.title, scope, category });
+      return doc;
+    });
+    r.del('/api/ai/knowledge/:id', STAFF_ANY, (q) => {
+      const id = Number(q.params.id);
+      const doc = svc().rag.list({ realm: 'staff', roles: rolesOf(q), tenant: ctx.tenant?.code }).find((d) => d.id === id);
+      if (!doc) fail(404, 'Không thấy tài liệu');
+      const manager = hasRole(q, ['owner', 'admin', 'manager']);
+      if (!manager && doc.created_by !== q.user.username) fail(403, 'Chỉ người thêm hoặc quản lý được xóa');
+      svc().rag.remove(id);
+      q.audit('delete', 'ai_knowledge', id, null);
+      return { ok: true };
+    });
+  },
+};
+
+function stripBody(d) {
+  return { id: d.id, scope: d.scope, tenant_code: d.tenant_code, category: d.category, audience: d.audience, title: d.title,
+    source_url: d.source_url, source_name: d.source_name, created_by: d.created_by, created_at: d.created_at, updated_at: d.updated_at,
+    preview: String(d.body || '').slice(0, 240) };
+}

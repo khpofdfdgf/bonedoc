@@ -92,6 +92,7 @@ const P = {
 const DEFAULT = 'file-medical';
 // Nhóm theo nghiệp vụ (thứ tự hiển thị). `modules` dùng khi key lạ: xếp theo trường module của menu.
 const groups = [
+  { id: 'ai', label: 'Trợ lý AI', modules: ['ai'] },
   { id: 'reception', label: 'Tiếp đón', modules: ['reception'] },
   { id: 'clinical', label: 'Khám bệnh', modules: ['clinical'] },
   { id: 'pharmacy', label: 'Dược', modules: ['pharmacy'] },
@@ -104,6 +105,7 @@ const groups = [
 ];
 // key -> [nhóm, icon]; thứ tự khai báo = thứ tự hiển thị trong nhóm.
 const map = {
+  ai: ['ai', 'message'],
   patients: ['reception', 'users'], register: ['reception', 'clipboard-list'], appointments: ['reception', 'calendar'],
   queue: ['reception', 'list-ordered'], followups: ['reception', 'repeat'],
   clin_exam: ['clinical', 'stethoscope'], clin_records: ['clinical', 'file-medical'], clin_templates: ['clinical', 'layout-template'],

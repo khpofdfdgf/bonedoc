@@ -597,7 +597,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     const m = url.pathname.match(route.re), params = {};
     for (let i = 0; i < route.keys.length; i++) { try { params[route.keys[i]] = decodeURIComponent(m[i + 1]); } catch { return send(400, { error: 'Đường dẫn không hợp lệ' }); } }
     const q = { admin: null, patient: null, ...base, body, rawBody: raw, params, query: Object.fromEntries(url.searchParams), fail,
-      headers: { host: req.headers.host, origin: req.headers.origin, 'x-forwarded-proto': req.headers['x-forwarded-proto'] },
+      headers: { host: req.headers.host, origin: req.headers.origin, 'x-forwarded-proto': req.headers['x-forwarded-proto'], authorization: req.headers.authorization },
       file: (b, type, filename, o = {}) => ({ __raw: true, body: b, type, filename, inline: !!o.inline }),
       redirect: (to) => ({ __redirect: true, to }) };   // 302 tới đường dẫn cùng gốc (vd. nút "?" -> /huong-dan/...)
     try { send(200, await route.fn(q)); }

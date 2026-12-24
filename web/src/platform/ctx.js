@@ -9,6 +9,7 @@ export const NAV = [
   ['tenants', 'Phòng khám', 'building'], ['billing', 'Thuê bao & hóa đơn', 'receipt'], ['plans', 'Gói cước', 'package'],
   ['trials', 'Đăng ký dùng thử', 'inbox'],
   ['sms', 'Gửi Zalo / SMS', 'message'], ['email', 'Gửi email', 'message'],
+  ['ai', 'AI & RAG', 'message'],
   ['posts', 'Bài viết', 'edit'], ['readiness', 'Cấu hình hệ thống', 'settings'],
   ['report', 'Báo cáo doanh thu', 'chart'], ['audit', 'Nhật ký nền tảng', 'log'],
   ['admins', 'Tài khoản quản trị', 'users', 'super'],   // phần tử thứ 4 'super': chỉ tài khoản toàn quyền thấy
