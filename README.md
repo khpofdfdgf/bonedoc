@@ -265,6 +265,10 @@ Kịch bản thao tác của từng nhóm trang: `scripts/ui-flows/*.js`.
 | `DEV_OTP=1` | CHỈ máy thử / demo: trả mã OTP mô phỏng trong phản hồi để đăng nhập thử. Luôn bị bỏ qua khi chạy thật |
 | `TRIAL_REQUIRE_OTP=1` | Bắt buộc mã SMS khi đăng ký dùng thử cả khi SMS đang mô phỏng (mặc định chỉ bắt buộc khi có nhà cung cấp thật) |
 | `SCHED_OFF=1` | Tắt bộ chạy định kỳ (sao lưu tự động, báo cáo theo lịch, nhắc giờ uống thuốc). Chỉ dùng khi kiểm thử |
+| `WORKERS` (1-8 hoặc `auto`) | Số tiến trình sau một cổng (mặc định 1). Việc nền chỉ tiến trình số 1 chạy; `kill -HUP` hoặc nút ở /platform khởi động lại cuốn chiếu. Xem docs/guide/quan-tri-he-thong/nhieu-tien-trinh-redis-gioi-han.md |
+| `REDIS_URL` | Redis tùy chọn (`redis://` hoặc `rediss://`): bộ đếm giới hạn tốc độ, tin báo giữa tiến trình, khóa tiến trình chủ. Mất Redis thì tự chạy bộ nhớ nội bộ |
+| `RL_MODE` / `RL_AUTH` / `RL_FORM` / `RL_API` / `RL_ALLOW` | Giới hạn tốc độ ở cổng vào (mặc định tự bật khi NODE_ENV=production; 20 / 30 / 600 mỗi phút mỗi IP; IP luôn được phép) |
+| `SHARED_STATE=1` / `JOBS_OFF=1` | Nhiều bản riêng cùng thư mục dữ liệu: dùng kho chung runtime.db / không làm việc nền |
 | `TZ=Asia/Ho_Chi_Minh` | Múi giờ của tiến trình (ranh giới ngày, giờ yên tĩnh, lịch sao lưu). Windows: đặt múi giờ máy là "SE Asia Standard Time". `/platform` > Cấu hình hệ thống báo khi lệch +07:00 |
 | `SMS_TRIAL_OTP_DAILY_MAX` | Trần mã SMS đăng ký dùng thử mỗi 24 giờ (mặc định 1/5 trần mã chung), để bơm mã dùng thử không làm hết mã đăng nhập của người bệnh |
 

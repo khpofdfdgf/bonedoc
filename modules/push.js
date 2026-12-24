@@ -2,6 +2,7 @@
 // Không có menu. Xem docs/modules/push.md. Mã hóa/gửi: modules/push/webpush.js (dùng chung với nền tảng).
 // Tin trên màn hình khóa KHÔNG chứa tên, mã, tuổi, chẩn đoán, tên xét nghiệm/thuốc, kết quả: chỉ "Có việc cần xem". Chi tiết xem sau khi đăng nhập.
 // Trạng thái của bộ quét nằm trong closure của từng phòng khám (routes(r, ctx)), không có trạng thái cấp module.
+const runtime = require('../core/runtime');
 const W = require('./push/webpush');
 const { loadSources } = require('./push/loader');
 
@@ -177,7 +178,7 @@ function routes(r, ctx) {
       return { id: u.id, roles: rl, branch_id: u.branch_id, scope: () => (sc ??= ctx.scopeOf(user)) };
     });
   }
-  const timer = setInterval(() => { tick().catch(() => {}); }, TICK_MS); timer.unref?.();
+  const timer = setInterval(runtime.leaderOnly(() => { tick().catch(() => {}); }), TICK_MS); timer.unref?.();   // gửi thông báo đẩy: chỉ tiến trình chủ
 
   ctx.services.push = { toUsers, toRoles, publicKey,
     // Chỉ cho kiểm thử: quét ngay (t = ms), thay danh sách nguồn (không đọc thư mục)

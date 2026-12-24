@@ -150,6 +150,24 @@ module.exports = async ({ B, base, pw, step, shot, login, sleep }) => {
     const key = await B.ev("fetch('/api/platform/readiness').then(r => r.text())");
     return !/a{64}/.test(key) && /Khóa chủ/.test(txt) ? 'không có giá trị khóa' : false;
   });
+  await step('/platform: khung "Nhiều tiến trình, Redis, giới hạn tốc độ": tiến trình, Redis tắt, giới hạn; sai mật khẩu bị từ chối; lưu đúng mật khẩu', async () => {
+    const ok = await B.waitFor("document.querySelector('[data-card=scale] [data-f=processes] tbody tr') && document.querySelector('[data-card=scale] [data-f=rate] tbody tr') && document.querySelector('[data-form=scale-config] [name=RL_API]')");
+    if (!ok) return false;
+    const txt = await B.text('[data-card=scale]');
+    const redisOff = await B.ev("(document.querySelector('[data-f=redis-state]') || {}).textContent");
+    await B.ev("document.querySelector('[data-card=scale]').scrollIntoView()");
+    await shot('platform-scale');
+    await B.type('[data-form=scale-config] [name=RL_API]', '700');
+    await B.type('[data-form=scale-config] [name=password]', 'sai-mat-khau-1');
+    await B.click('[data-form=scale-config] button[type=submit]');
+    const err = await B.waitFor("(() => { const e = document.querySelector('[data-form=scale-config] [name=password]').closest('label').querySelector('.field-err'); return e ? e.textContent : null; })()");
+    await B.type('[data-form=scale-config] [name=password]', pw);
+    await B.click('[data-form=scale-config] button[type=submit]');
+    const saved = await B.waitFor("(() => { const t = document.querySelector('#toast'); return t && /Đã lưu 1 mục/.test(t.textContent); })()");
+    const st = (await call('GET', '/api/platform/scale/status')).data;
+    await shot('platform-scale-luu');
+    return /Tiến trình/.test(txt) && /Không dùng/.test(redisOff || '') && err && saved && st.rate.limits.api === 700 && st.processes.length === 1 ? `1 tiến trình, Redis ${redisOff}, giới hạn api ${st.rate.limits.api}` : false;
+  });
   await step('/platform: thông tin công ty nhập sai (MST) -> lỗi đúng ô', async () => {
     await B.type('[data-form=company] [name=name]', 'Công ty TNHH Bonedoc ' + sfx);
     await B.type('[data-form=company] [name=tax_code]', '12345');

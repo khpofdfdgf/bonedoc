@@ -1,4 +1,5 @@
 // API Giao thuốc. Vòng đời: packed -> assigned -> in_transit -> delivered | failed -> (assigned lại | returned); packed/assigned -> cancelled.
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const L = require('./lib');
 const { patientIds } = require('../pa/common');
@@ -35,7 +36,7 @@ module.exports = function routes(r, ctx) {
     });
     return photos.length + sigs.length + gps.length;
   }
-  const safePurge = () => { try { purgeExpired(); } catch { /* CSDL đã đóng hoặc đang bận: lần sau */ } };
+  const safePurge = runtime.leaderOnly(() => { try { purgeExpired(); } catch { /* CSDL đã đóng hoặc đang bận: lần sau */ } });   // xóa dữ liệu: chỉ tiến trình chủ
   setTimeout(safePurge, 5000).unref();
   setInterval(safePurge, 6 * 3600e3).unref();
 

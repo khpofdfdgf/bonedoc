@@ -1,5 +1,6 @@
 // Phần mở rộng module CRM (phase 4): nhóm khách động, hồ sơ chăm sóc, khuyến mãi/voucher, điểm hết hạn,
 // đồng ý tiếp thị, Zalo OA/ZNS (adapter mock). Xem docs/modules/crm.md.
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const { ipBucket } = require('../../core/ipbucket');
 
@@ -694,7 +695,14 @@ function routes(r, ctx, H) {
   // q.ip đã xử lý TRUST_PROXY ở core/app.js; IPv6 gộp /64 (rà soát Đợt 9, A-3, A-11)
   const ipOf = (q) => ipBucket(q.ip) || String(q.ip || '?');
   const hits = new Map();   // giới hạn tần suất theo IP (trong bộ nhớ, cửa sổ 10 phút)
+  const rlScope = runtime.scope;
   const hit = (key, max, peek = false) => {
+    if (runtime.shared) {   // nhiều tiến trình: đếm chung (core/shared.js)
+      const ns = `rate|${rlScope}|crm-public|600000`;
+      if (runtime.shared.count(ns, key, 600e3) >= max) return false;
+      if (!peek) runtime.shared.note(ns, key, 600e3);
+      return true;
+    }
     const t = Date.now(), arr = (hits.get(key) || []).filter((x) => t - x < 600e3);
     if (arr.length >= max) { hits.set(key, arr); return false; }
     if (!peek) arr.push(t);

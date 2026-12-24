@@ -5,6 +5,7 @@
 //   S.view('sms', FIELDS) -> [{ key, label, ..., value (không phải bí mật), set, source: 'ui' | 'env' | null }]
 //   S.save('sms', FIELDS, { KEY: 'giá trị' | '' (xóa) | undefined (giữ) }, who) -> danh sách khóa đã đổi
 'use strict';
+const runtime = require('../../../core/runtime');
 
 function migrate(pdb) {
   pdb.exec(`CREATE TABLE IF NOT EXISTS gateway_settings(
@@ -14,6 +15,7 @@ function migrate(pdb) {
 
 function store(pdb, PC) {
   const cache = new Map();   // channel -> { KEY: value } đã giải mã
+  runtime.onInvalidate('gateway', (ch) => { if (ch == null) cache.clear(); else cache.delete(ch); });   // tiến trình khác vừa đổi cấu hình cổng
   const load = (ch) => {
     if (!cache.has(ch)) {
       const o = {};
@@ -48,6 +50,7 @@ function store(pdb, PC) {
         changed.push(f.key);
       }
       cache.delete(ch);
+      runtime.invalidate('gateway', ch);
       return changed;
     },
     reset: () => cache.clear(),

@@ -11,6 +11,7 @@
 // API (sysadmin): GET|POST /api/platform/tenants/:code/domains ; POST .../domains/:domain/verify ; DELETE .../domains/:domain
 // Công khai: GET /api/platform/public/domain-check?domain=<tên> -> 200 khi được phép (Caddy on_demand_tls hỏi trước khi xin chứng chỉ), 404 nếu không.
 'use strict';
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const dns = require('node:dns');
 
@@ -41,11 +42,12 @@ function routes(pr, pctx) {
   const { pdb, fail, audit, tenants } = pctx;
   const iso = () => new Date().toISOString();
   let map = null;   // tên miền -> mã phòng khám (chỉ đã xác minh); dựng lại khi thay đổi
-  const rebuild = () => { map = new Map(pdb.all("SELECT domain, tenant_code FROM custom_domains WHERE status = 'verified' ORDER BY verified_at, domain").map((r) => [r.domain, r.tenant_code])); };
+  const rebuild = (notify = true) => { if (notify) runtime.invalidate('domains'); map = new Map(pdb.all("SELECT domain, tenant_code FROM custom_domains WHERE status = 'verified' ORDER BY verified_at, domain").map((r) => [r.domain, r.tenant_code])); };
   const active = (code) => { const t = tenants.rowOf(code); return !!t && !HIDDEN.has(t.status); };
 
+  runtime.onInvalidate('domains', () => rebuild(false));   // tiến trình khác vừa đổi tên miền
   function lookup(host) {
-    if (!map) rebuild();
+    if (!map) rebuild(false);
     const h = String(host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
     if (!h) return null;
     const www = h.startsWith('www.'), domain = www ? h.slice(4) : h;
@@ -53,7 +55,7 @@ function routes(pr, pctx) {
     return code && active(code) ? { domain, code, www } : null;
   }
   function primaryOf(code) {
-    if (!map) rebuild();
+    if (!map) rebuild(false);
     const c = String(code || '').toUpperCase();
     for (const [d, k] of map) if (k === c) return d;
     return null;

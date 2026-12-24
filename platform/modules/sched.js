@@ -4,6 +4,7 @@
 //   services.reports.runDue()  (modules/admin/reports.js)
 // Lỗi của một phòng khám (hoặc một việc) không chặn phòng khám / việc khác. SCHED_OFF=1: tắt (kiểm thử).
 // shortcut: một tiến trình, tuần tự từng phòng khám; nhiều trăm phòng khám thì chia lô hoặc dùng hàng đợi riêng.
+const runtime = require('../../core/runtime');
 const FIRST_MS = 60e3, EVERY_MS = 5 * 60e3;
 const JOBS = [['backup', 'runDue'], ['reports', 'runDue'], ['refill', 'runDue']];   // refill: KB-26 nhắc thuốc mạn tính (modules/clinical/refill.js)
 
@@ -25,7 +26,7 @@ function routes(pr, pctx) {
   pctx.sched = { runOnce: () => runOnce(pctx.tenants, pctx.log) };
   if (process.env.SCHED_OFF === '1') return;
   let busy = false;
-  const tick = () => { if (busy) return; busy = true; try { runOnce(pctx.tenants, pctx.log); } catch { /* CSDL nền tảng đã đóng: thử lại ở vòng sau */ } finally { busy = false; } };
+  const tick = () => { if (busy || !runtime.isLeader()) return; busy = true; try { runOnce(pctx.tenants, pctx.log); } catch { /* CSDL nền tảng đã đóng: thử lại ở vòng sau */ } finally { busy = false; } };
   setTimeout(tick, FIRST_MS).unref(); setInterval(tick, EVERY_MS).unref();
 }
 

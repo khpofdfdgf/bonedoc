@@ -2,6 +2,7 @@
 // sao chép có rà soát, tệp đính kèm, liều theo cân nặng / liều tối đa, thư viện dặn dò, đơn mẫu/kê lại, bệnh mạn tính,
 // hàng đợi liên thông đơn thuốc quốc gia, QR đơn thuốc, ký số giấy (mock), báo cáo tái khám đúng hẹn, kiểm tra CĐHA.
 // Được nạp từ modules/clinical.js (trình nạp chỉ đọc tệp .js ở cấp đầu của thư mục modules).
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const C = require('../../core/crypto');
 const D = require('./ext_data');
@@ -221,7 +222,7 @@ module.exports = {
     const seal = h.seal, unseal = h.unseal;
 
     // Tự thử lại hàng đợi liên thông mỗi phút (chế độ mock: không gọi mạng).
-    const timer = setInterval(() => { try { E.processNationalQueue(h); } catch { /* bỏ qua; lần sau thử lại */ } }, 60000);
+    const timer = setInterval(runtime.leaderOnly(() => { try { E.processNationalQueue(h); } catch { /* bỏ qua; lần sau thử lại */ } }), 60000);   // chỉ tiến trình chủ gửi liên thông
     timer.unref?.();
 
     // ---------- KB-03 gợi ý triệu chứng; KB-04 hệ cơ quan; KB-13 dặn dò ----------

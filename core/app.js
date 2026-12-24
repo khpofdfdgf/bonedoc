@@ -21,6 +21,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const runtime = require('./runtime');
 const { openDb } = require('./db');
 const C = require('./crypto');
 const legal = require('./legal');
@@ -101,18 +102,30 @@ function clientIp(req) {
 }
 
 // Giới hạn thử sai (đăng nhập, mật khẩu hiện tại, mã 2FA): theo khóa, trong cửa sổ 15 phút.
-function rateLimiter({ windowMs = 15 * 60e3 } = {}) {
+// Một tiến trình: đếm trong bộ nhớ như cũ. Chạy nhiều tiến trình (runtime.shared, xem core/shared.js): đếm chung qua tệp runtime.db
+// nên giới hạn đúng bằng một tiến trình (không yếu đi N lần). API vẫn ĐỒNG BỘ. Tên bộ đếm = vị trí dòng gọi + cửa sổ + phòng khám,
+// giống nhau ở mọi tiến trình (hoặc đặt rõ qua opts.name).
+function rateLimiter({ windowMs = 15 * 60e3, name } = {}) {
   const m = new Map();
-  const count = (k) => { const now = Date.now(); const a = (m.get(k) || []).filter(t => now - t < windowMs); if (a.length) m.set(k, a); else m.delete(k); return a.length; };
-  const timer = setInterval(() => { for (const k of [...m.keys()]) count(k); }, windowMs); timer.unref();
-  return { count, note: (k) => { count(k); (m.get(k) || m.set(k, []).get(k)).push(Date.now()); }, clear: (k) => m.delete(k), MAX_PAIR: 5, MAX_IP: 30 };
+  const site = name || (() => { const l = String(new Error().stack).split('\n')[3] || ''; return l.replace(/^.*[\\/](core|modules|platform)[\\/]/, '$1/').replace(/[()\s]|^at/g, ''); })();
+  const ns = `rl|${runtime.scope}|${site}|${windowMs}`;
+  const count = (k) => {
+    if (runtime.shared) return runtime.shared.count(ns, k, windowMs);
+    const now = Date.now(); const a = (m.get(k) || []).filter(t => now - t < windowMs); if (a.length) m.set(k, a); else m.delete(k); return a.length;
+  };
+  const timer = setInterval(() => { if (!runtime.shared) for (const k of [...m.keys()]) count(k); }, windowMs); timer.unref();
+  return {
+    count,
+    note: (k) => { if (runtime.shared) return runtime.shared.note(ns, k, windowMs); count(k); (m.get(k) || m.set(k, []).get(k)).push(Date.now()); },
+    clear: (k) => { if (runtime.shared) runtime.shared.clear(ns, k); m.delete(k); },
+    MAX_PAIR: 5, MAX_IP: 30 };
 }
 
 // opts.key: khóa dữ liệu của phòng khám (Buffer 32 byte). opts.tenant: thông tin phòng khám do nền tảng giữ
 // ({ code, name, status, plan_code, features, limits }), cập nhật tại chỗ khi nền tảng đổi. Không có tenant = chế độ một phòng khám.
 function createApp(opts = {}) {
   const run = (fn) => C.runWithKey(opts.key, fn);
-  return run(() => buildApp(opts));
+  return run(() => runtime.withScope(opts.tenant?.code, () => buildApp(opts)));
 }
 
 function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = path.join(__dirname, '..', 'modules'), publicDir = path.join(__dirname, '..', 'public'), webDir = WEB_DIST, log = console.log, bootstrapOwner = !tenant } = {}) {

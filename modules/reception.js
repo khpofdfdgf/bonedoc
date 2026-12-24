@@ -4,6 +4,7 @@
 // patient_merges, reception_rooms, reception_queue, queue_calls, doctor_schedules, doctor_leaves,
 // appointments, waitlist, followups, reminders.
 // Tích hợp ngoài (cổng BHYT, SMS/Zalo) chỉ là adapter `mock`: cần đăng ký với nhà cung cấp/cơ quan trước khi dùng thật.
+const runtime = require('../core/runtime');
 const crypto = require('node:crypto');
 const { svg: qrSvg } = require('../core/qr');
 const PA = require('./pa/common');
@@ -238,7 +239,13 @@ function routes(r, ctx) {
   const rawR = r;
   r = { ...rawR, post: (p, roles, fn, o = {}) => rawR.post(p, roles, fn, READ_ONLY_OK.has(p) ? { allowReadOnly: true, ...o } : o) };
   const limiter = new Map();   // key -> { arr: [thời điểm], win }
+  const rlScope = runtime.scope;
   const rate = (key, max, windowMs = 10 * 60e3) => {
+    if (runtime.shared) {   // nhiều tiến trình: đếm chung (core/shared.js)
+      const ns = `rate|${rlScope}|reception|${windowMs}`;
+      if (runtime.shared.count(ns, key, windowMs) >= max) return false;
+      runtime.shared.note(ns, key, windowMs); return true;
+    }
     const t = Date.now(), e = limiter.get(key) || { arr: [], win: windowMs };
     e.win = Math.max(e.win, windowMs); e.arr = e.arr.filter(x => t - x < windowMs);
     if (e.arr.length >= max) { limiter.set(key, e); return false; }
@@ -1441,8 +1448,9 @@ function routes(r, ctx) {
       if (n) db.run("INSERT INTO audit_log(action, entity, entity_id, detail) VALUES ('sync_auto','followup',NULL,?)", JSON.stringify({ created: n }));
     } catch { /* CSDL đang đóng hoặc chưa sẵn sàng */ }
   };
-  autoSync();
-  const syncTimer = setInterval(autoSync, 15 * 60e3); syncTimer.unref?.();
+  const autoSyncLeader = runtime.leaderOnly(autoSync);   // ghi dữ liệu nền: chỉ tiến trình chủ
+  autoSyncLeader();
+  const syncTimer = setInterval(autoSyncLeader, 15 * 60e3); syncTimer.unref?.();
 
   // ---------- NHẮC (SMS/Zalo: mock)
   // TD-19: lịch hẹn nhắc 24 giờ và 2 giờ trước; không gửi trong khung yên tĩnh (mặc định 21:00-07:00, đặt settings 'reception.quiet_hours' = '' để tắt).
@@ -1682,7 +1690,7 @@ function routes(r, ctx) {
     if (rows.length) db.run("INSERT INTO audit_log(action, entity, entity_id, detail) VALUES ('noshow_auto','appointment',NULL,?)", JSON.stringify({ n: rows.length, as_of: asOf }));
     return rows.length;
   }
-  const bgTimer = setInterval(() => { try { sweepQueueNotify(); sweepNoShow(); } catch { /* CSDL đang đóng */ } }, 30e3); bgTimer.unref?.();
+  const bgTimer = setInterval(runtime.leaderOnly(() => { try { sweepQueueNotify(); sweepNoShow(); } catch { /* CSDL đang đóng */ } }), 30e3); bgTimer.unref?.();
 
   // ---------- DỊCH VỤ ĐẶT LỊCH cho app bệnh nhân và Zalo (ctx.services.booking), gọi từ nền tảng hoặc module khác.
   // Không có người dùng nhân viên: giống đặt online công khai (không lọc phạm vi khu vực).

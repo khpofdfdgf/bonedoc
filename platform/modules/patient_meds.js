@@ -1,6 +1,7 @@
 // Mô-đun nền tảng "patient_meds": thuốc đang dùng, thuốc tự khai, lời nhắc uống thuốc, đánh dấu đã uống, lịch .ics (Đợt 3, nhóm TH).
 // Đơn thuốc do phòng khám giữ (dịch vụ ctx.services.pa_meds); nền tảng chỉ lưu thuốc tự khai và lời nhắc của chính người dùng, MÃ HÓA bằng khóa chủ (pctx.patient.enc).
 // Id hồ sơ bệnh nhân ở phòng khám luôn lấy từ pa_links (pctx.patient.linkFor), không nhận từ trình duyệt. Xem docs/modules/pa_meds.md.
+const runtime = require('../../core/runtime');
 const legalFile = require('../../core/legal');
 const W = require('../../modules/push/webpush');
 
@@ -175,7 +176,7 @@ function routes(pr, pctx) {
     return out;
   }
   pctx.services.patients = Object.assign(pctx.services.patients || {}, { meds: { runDue } });
-  if (process.env.SCHED_OFF !== '1') { let busy = false; const tick = () => { if (busy) return; busy = true; runDue().catch(() => {}).finally(() => { busy = false; }); }; setTimeout(tick, 20e3).unref?.(); setInterval(tick, 60e3).unref?.(); }
+  if (process.env.SCHED_OFF !== '1') { let busy = false; const tick = () => { if (busy || !runtime.isLeader()) return; busy = true; runDue().catch(() => {}).finally(() => { busy = false; }); }; setTimeout(tick, 20e3).unref?.(); setInterval(tick, 60e3).unref?.(); }
 
   // Thuốc từ các phòng khám đã liên kết của hồ sơ (mỗi phòng khám một phần tử { tenant_code, tenant_name, enabled, prescriptions, items }).
   const clinicMeds = (q, profile, today) => P.gather(profile.id, (s, l) => s.pa_meds.current({ patientId: l.patient_id, accountId: q.patient.id, profileId: profile.id, today }));

@@ -9,6 +9,7 @@
 // Cấu hình: trang /platform > Gửi email (lưu mã hóa trong platform.db) đè biến môi trường cùng tên: EMAIL_PROVIDER = mock | smtp | http, EMAIL_FROM, SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS,
 // EMAIL_HTTP_URL / EMAIL_HTTP_SECRET. Chạy thật mà chưa cấu hình: send() trả 503 (trừ EMAIL_MOCK_OK=1).
 // Nhật ký email_log không lưu địa chỉ rõ và nội dung: chỉ mã băm, địa chỉ che, trạng thái. Nội dung mã hóa chỉ giữ lúc chờ gửi.
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const L = require('./email/lib');
 const { smtpSend } = require('./email/smtp');
@@ -272,7 +273,7 @@ function routes(pr, pctx) {
       for (const r of pdb.all("SELECT id FROM email_log WHERE status = 'queued' ORDER BY id")) schedule(r.id);
     } catch { /* CSDL đã đóng */ }
   };
-  const t0 = setTimeout(resume, 2000); t0.unref?.();
+  const t0 = setTimeout(runtime.leaderOnly(resume), 2000); t0.unref?.();   // gửi tiếp tin còn xếp hàng: chỉ tiến trình chủ
   const tidy = () => {
     try {
       pdb.run('DELETE FROM email_log WHERE created_at < ?', ago(LOG_KEEP_DAYS * 864e5));
@@ -281,7 +282,7 @@ function routes(pr, pctx) {
       pdb.run("UPDATE email_log SET status = 'expired', error = 'Quá hạn chờ gửi', payload_enc = NULL WHERE status = 'queued' AND created_at < ?", ago(QUEUE_MAX_AGE));
     } catch { /* CSDL đã đóng */ }
   };
-  const t1 = setInterval(tidy, 3600e3); t1.unref?.();
+  const t1 = setInterval(runtime.leaderOnly(tidy), 3600e3); t1.unref?.();
 }
 
 module.exports = { name: 'email', migrate, routes };

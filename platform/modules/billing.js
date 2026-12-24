@@ -1,6 +1,7 @@
 // Mô-đun nền tảng "billing": thuê bao, hóa đơn thuê bao, thanh toán (VietQR mock), nhắc thanh toán, tự chuyển trạng thái,
 // báo cáo doanh thu, truy cập hỗ trợ. Xem docs/modules/platform.md. Bảng nằm ở data/platform.db (tiền tố bill_, subscriptions).
 // Mô-đun phòng khám `subscription` đọc/ghi các bảng này theo tenant_code của chính nó (ctx.platform).
+const runtime = require('../../core/runtime');
 const L = require('./billing/lib');
 const DPA = require('./billing/dpa');
 const fs = require('node:fs');
@@ -323,7 +324,7 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
     out.reminders.push({ code: t.code, ref, days_before: n });
   }
   let lastDay = null;
-  const tick = () => { try { const d = L.today(); if (d !== lastDay) { runDaily(d); lastDay = d; } } catch { /* CSDL đã đóng hoặc lỗi tạm: thử lại ở lần sau */ } };
+  const tick = runtime.leaderOnly(() => { try { const d = L.today(); if (d !== lastDay) { runDaily(d); lastDay = d; } } catch { /* CSDL đã đóng hoặc lỗi tạm: thử lại ở lần sau */ } });   // nhắc / tạo hóa đơn: chỉ tiến trình chủ
   setTimeout(tick, 60e3).unref(); setInterval(tick, 3600e3).unref();
 
   // ---------- Cấu hình ----------

@@ -14,6 +14,7 @@
 // Chạy thật mà chưa cấu hình nhà cung cấp: send() trả 503 (trừ SMS_MOCK_OK=1 chỉ để thử).
 // Nhật ký sms_log không lưu số điện thoại rõ và nội dung tin: chỉ mã băm, số che, số đoạn, trạng thái. Nội dung mã hóa (payload_enc)
 // chỉ giữ trong lúc chờ gửi, gửi xong / lỗi / quá hạn thì xóa.
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const L = require('./sms/lib');
 const Z = require('./sms/zalo');
@@ -425,7 +426,7 @@ function routes(pr, pctx) {
       }
     } catch { /* CSDL đã đóng */ }
   };
-  const t0 = setTimeout(resume, 2000); t0.unref?.();
+  const t0 = setTimeout(runtime.leaderOnly(resume), 2000); t0.unref?.();   // gửi tiếp tin còn xếp hàng: chỉ tiến trình chủ
   const tidy = () => {
     try {
       pdb.run('DELETE FROM sms_log WHERE created_at < ?', ago(LOG_KEEP_DAYS * 864e5));
@@ -438,7 +439,7 @@ function routes(pr, pctx) {
       if (z && !z.error && Date.now() - Date.parse(z.updated_at) > 7 * 864e5) zaloToken(c, { force: true }).catch((e) => log('[sms] làm mới token Zalo lỗi:', e.message));
     } catch { /* CSDL đã đóng */ }
   };
-  const t1 = setInterval(tidy, 3600e3); t1.unref?.();
+  const t1 = setInterval(runtime.leaderOnly(tidy), 3600e3); t1.unref?.();
 }
 
 module.exports = { name: 'sms', migrate, routes };

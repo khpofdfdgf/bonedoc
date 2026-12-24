@@ -20,6 +20,9 @@ const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUB
 const { createSite } = require('./site-html');
 const { createPlatformSessions } = require('./platform-sessions');
 const { describeUa } = require('./device');
+const runtime = require('./runtime');
+const { createEdge } = require('./ratelimit');
+const { acquire: lockFile } = require('./lock');
 
 const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 30);
 // Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
@@ -105,6 +108,9 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   if (!dataDir) throw new Error('createPlatform: thiếu dataDir');
   const staticDirs = [webDir, publicDir].filter(Boolean);
   fs.mkdirSync(path.join(dataDir, 'tenants'), { recursive: true });
+  // Nhiều tiến trình khởi động cùng lúc: khóa tệp để migration của platform.db và mô-đun nền tảng chạy lần lượt (nhả ở cuối phần nạp mô-đun).
+  runtime.initShared(dataDir, C.defaultKey());
+  const releaseInit = runtime.shared ? lockFile(path.join(dataDir, '.init.lock')) : () => {};
   const pdb = openPlatformDb(path.join(dataDir, 'platform.db'));
   // Khóa chủ phải khớp dữ liệu đã có. Tệp khóa bị xóa (hoặc thư mục nhà đổi) thì máy tự tạo khóa MỚI và không mở được dữ liệu cũ:
   // DỪNG ngay, trước khi mô-đun nào ghi gì bằng khóa sai. Không xóa hay sửa dữ liệu.
@@ -160,11 +166,20 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     let e = cache.get(row.code);
     if (e) { Object.assign(e.info, infoOf(row)); return e; }
     const key = C.unwrapKey(row.dek_wrapped), info = infoOf(row);
-    const app = createApp({ dbFile: dbPathOf(row), key, tenant: info, platform: { code: row.code, db: pdb, services: pservices }, modulesDir, publicDir, webDir, log, bootstrapOwner: false });
+    // Nhiều tiến trình cùng mở một phòng khám lần đầu: khóa tệp để migration (ALTER TABLE ADD COLUMN...) chạy lần lượt.
+    const mk = () => createApp({ dbFile: dbPathOf(row), key, tenant: info, platform: { code: row.code, db: pdb, services: pservices }, modulesDir, publicDir, webDir, log, bootstrapOwner: false });
+    let app;
+    if (runtime.shared) { const release = lockFile(path.join(dataDir, `.open-${row.code}.lock`)); try { app = mk(); } finally { release(); } } else app = mk();
     cache.set(row.code, (e = { app, info, key }));
     return e;
   }
-  const refresh = (code) => { const e = cache.get(code), row = rowOf(code); if (e && row) Object.assign(e.info, infoOf(row)); if (row?.status === 'closed') cache.delete(code); };
+  const refreshLocal = (code) => { const e = cache.get(code), row = rowOf(code); if (e && row) Object.assign(e.info, infoOf(row)); if (row?.status === 'closed') cache.delete(code); };
+  // Đổi gói / trạng thái ở một tiến trình: báo các tiến trình khác (IPC trên cùng máy, Redis pub/sub nếu có) làm mới ngay.
+  const refresh = (code) => { refreshLocal(code); runtime.invalidate('tenant', code); };
+  runtime.onInvalidate('tenant', (code) => refreshLocal(String(code || '')));
+  // Tiến trình chủ (leader) mở mọi phòng khám còn hoạt động để bộ hẹn giờ của từng phòng khám chạy, giống một tiến trình duy nhất hôm nay.
+  const openAll = () => { for (const t of pdb.all("SELECT code FROM tenants WHERE status <> 'closed' ORDER BY id")) { try { open(t.code); } catch (e) { log('[nền tảng] không mở được', t.code, e?.message); } } };
+  runtime.onBecomeLeader(openAll);
   // Chạy fn(db) trong CSDL của phòng khám (đúng khóa). Dùng cho việc của nền tảng: tạo/khôi phục tài khoản chủ, đếm số lượng.
   const withTenantDb = (code, fn) => { const e = open(code); if (!e) fail(404, 'Không thấy phòng khám'); return C.runWithKey(e.key, () => fn(e.app.db, e)); };
   const usageOf = (code) => withTenantDb(code, (db) => ({
@@ -255,8 +270,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const rl = rateLimiter();
   const DUMMY = C.hashPassword(C.randomToken());
   const require2fa = () => PROD || process.env.PLATFORM_REQUIRE_2FA === '1';
-  const challenges = new Map();
-  setInterval(() => { const t = Date.now(); for (const [k, v] of challenges) if (v.exp < t) challenges.delete(k); }, 60e3).unref();
+  const challenges = runtime.tempMap('platform-login-challenge');   // chạy nhiều tiến trình: dùng chung (core/runtime.js)
   // Phiên đăng nhập + cảnh báo thiết bị lạ của quản trị nền tảng: trạng thái trong platform.db (core/platform-sessions.js).
   const psess = createPlatformSessions({ pdb, PC, fail, paudit, getServices: () => pservices, idleMin: IDLE_MIN, log });
   psess.migrate(); psess.registerRoutes(pr);
@@ -292,6 +306,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     const id = String(q.body.challenge || ''), ch = challenges.get(id);
     if (!ch || ch.exp < Date.now()) fail(401, 'Phiên xác thực đã hết hạn. Đăng nhập lại.');
     if (++ch.tries > 5) { challenges.delete(id); fail(429, 'Nhập sai mã quá nhiều lần. Đăng nhập lại.'); }
+    challenges.set(id, ch);
     const a = pdb.get('SELECT * FROM platform_admins WHERE id = ? AND active = 1', ch.adminId); if (!a) fail(401, 'Đăng nhập lại.');
     const via = verifySecond(a, q.body.code);
     if (!via) { paudit(a, q.ip, 'login_otp_failed'); fail(401, 'Mã xác thực không đúng', { field: 'code' }); }
@@ -497,11 +512,13 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const tenants = { open, refresh, rowOf, infoOf, usageOf, withTenantDb, call, createTenant, createOwner, list: () => pdb.all('SELECT * FROM tenants ORDER BY id') };
   // Trang web công khai /pk/<MÃ>, /phan-mem, /tai-app, robots.txt, sitemap.xml (core/site-html.js). Mô-đun nền tảng thêm nội dung SEO qua pctx.site.register.
   const site = createSite({ dirs: staticDirs, tenants, SEC, log, ipOf: clientIp, domains: () => pservices.domains });
-  const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD, site: { register: site.register }, webDir };
+  const edge = createEdge({ getConfig: () => pservices.scale?.edgeConfig?.(), runtime, log });
+  const pctx = { pdb, fail, audit: paudit, tenants, C, PC, T, QR, planOf, FEATURES, STATUSES, log, services: pservices, realms, PROD, site: { register: site.register }, webDir, runtime, edge, dataDir, openAll };
   if (fs.existsSync(platformModulesDir)) for (const f of fs.readdirSync(platformModulesDir).filter(f => f.endsWith('.js')).sort()) {
     const m = require(path.join(platformModulesDir, f));
-    try { m.migrate?.(pdb, pctx); m.routes?.(pr, pctx); } catch (e) { e.message = `[platform module ${f}] ${e.message}`; throw e; }
+    try { m.migrate?.(pdb, pctx); m.routes?.(pr, pctx); } catch (e) { releaseInit(); e.message = `[platform module ${f}] ${e.message}`; throw e; }
   }
+  releaseInit();
 
   // ---------- HTTP ----------
   const json = (res, code, obj, headers = {}) => {
@@ -637,15 +654,64 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     }
     return e.app.handle(req, res);
   }
+  // /healthz: còn sống (không đụng CSDL). /readyz: sẵn sàng nhận việc (CSDL mở được, đang không tắt dần). Không trả dữ liệu nhạy cảm.
+  // Redis lỗi KHÔNG làm /readyz hỏng (hệ thống vẫn chạy bằng bộ nhớ nội bộ, mở cửa khi lỗi); thêm ?strict=1 nếu muốn coi Redis lỗi là chưa sẵn sàng.
+  function health(req, res, pathname, url) {
+    const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC };
+    if (pathname === '/healthz') { res.writeHead(200, head); return res.end(req.method === 'HEAD' ? undefined : '{"ok":true}'); }
+    let db = 'ok';
+    try { pdb.get('SELECT 1'); for (const e of cache.values()) e.app.db.get('SELECT 1'); } catch { db = 'loi'; }
+    const rs = runtime.redis?.status?.();
+    const redis = rs ? (rs.state === 'up' ? 'ok' : 'loi') : 'tat';
+    const ready = db === 'ok' && !runtime.draining && !(url.searchParams.get('strict') === '1' && redis === 'loi');
+    res.writeHead(ready ? 200 : 503, head);
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ready, db, redis, draining: runtime.draining }));
+  }
+  // Giới hạn tốc độ ở cổng vào (core/ratelimit.js) rồi mới định tuyến.
+  async function gate(req, res) {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/healthz' || url.pathname === '/readyz') return health(req, res, url.pathname, url);
+    const ip = clientIp(req), r = await edge.check(req, url.pathname, ip);
+    if (r.headers) for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v);
+    if (!r.ok) {
+      const msg = `Bạn thao tác quá nhanh. Thử lại sau ${r.retry} giây.`;
+      if (url.pathname.startsWith('/api/')) return json(res, 429, { error: msg, retry_after: r.retry });
+      res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC });
+      return res.end(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thao tác quá nhanh</title></head>`
+        + `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem"><h1>Thao tác quá nhanh</h1><p>${msg}</p><p><a href="/">Về trang chủ</a></p></body></html>`);
+    }
+    return handle(req, res);
+  }
   const server = http.createServer((req, res) => {
-    handle(req, res).catch((err) => {
+    const m = runtime.metrics; m.requests++; m.inflight++;
+    res.on('close', () => { m.inflight--; if (res.statusCode >= 500) m.errors5xx++; });
+    if (runtime.draining) res.setHeader('Connection', 'close');
+    gate(req, res).catch((err) => {
       log('[lỗi ngoài]', req.method, req.url, err?.message);
       if (!res.headersSent) res.writeHead(err instanceof URIError ? 400 : 500, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC });
       res.end(err instanceof URIError ? 'Bad request' : 'Server error');
     });
   });
-  const close = () => { for (const e of cache.values()) try { e.app.db.raw.close(); } catch { /* bỏ qua */ } try { pdb.raw.close(); } catch { /* bỏ qua */ } };
-  return { server, handle, pdb, tenants, routes, createTenant, createOwner, open, adoptLegacy, close, FEATURES, STATUSES, planOf };
+  const close = () => {
+    for (const e of cache.values()) try { e.app.db.raw.close(); } catch { /* bỏ qua */ }
+    try { pdb.raw.close(); } catch { /* bỏ qua */ }
+    if (runtime.shared) { try { runtime.shared.close(); } catch { /* bỏ qua */ } runtime.shared = null; }
+    runtime.detachRedis();
+  };
+  // Tắt êm: ngừng nhận kết nối mới, chờ yêu cầu đang chạy xong tối đa waitMs, rồi đóng hết. Việc nền ngừng ngay (không còn là leader).
+  function drain(waitMs = 10e3) {
+    runtime.draining = true;
+    return new Promise((resolve) => {
+      let done = false;
+      const fin = () => { if (done) return; done = true; clearTimeout(t); resolve(); };
+      const t = setTimeout(() => { try { server.closeAllConnections?.(); } catch { /* bỏ qua */ } fin(); }, waitMs); t.unref?.();
+      if (!server.listening) return fin();
+      server.close(() => fin());
+      try { server.closeIdleConnections?.(); } catch { /* bỏ qua */ }
+      const iv = setInterval(() => { try { server.closeIdleConnections?.(); } catch { /* bỏ qua */ } if (done) clearInterval(iv); }, 200); iv.unref?.();
+    });
+  }
+  return { server, handle, pdb, tenants, routes, createTenant, createOwner, open, openAll, adoptLegacy, close, drain, FEATURES, STATUSES, planOf, edge };
 }
 
 module.exports = { createPlatform, openPlatformDb, DEFAULT_PLANS, FEATURES, STATUSES };

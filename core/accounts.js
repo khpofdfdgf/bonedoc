@@ -6,6 +6,7 @@
 // - Quản trị khu vực (vai trò 'admin'): quản lý tài khoản nhân viên và đối tác có chi nhánh thuộc khu vực mình quản trị.
 //   Không cấp vai trò admin/owner, không quản lý admin khác, không tự đổi vai trò/trạng thái của mình.
 // - Đối tác (kind='partner'): chỉ admin tạo; chỉ có vai trò 'partner'; chỉ gọi được route có vai trò 'partner'.
+const runtime = require('./runtime');
 const T = require('./totp');
 const QR = require('./qr');
 const { ipBucket } = require('./ipbucket');
@@ -101,8 +102,7 @@ function registerAccountRoutes(r, env) {
   }
 
   // ---------- Đăng nhập ----------
-  const challenges = new Map();   // mã thử thách 2FA -> { userId, exp, tries }
-  setInterval(() => { const t = Date.now(); for (const [k, v] of challenges) if (v.exp < t) challenges.delete(k); }, 60e3).unref();
+  const challenges = runtime.tempMap('login-challenge');   // mã thử thách 2FA -> { userId, exp, tries }; chạy nhiều tiến trình thì dùng chung (core/runtime.js)
   function verifySecond(u, code) {
     const c = String(code ?? '').trim();
     if (/^\d{6}$/.test(c)) {
@@ -168,6 +168,7 @@ function registerAccountRoutes(r, env) {
     const id = String(q.body.challenge || ''), ch = challenges.get(id);
     if (!ch || ch.exp < Date.now()) fail(401, 'Phiên xác thực đã hết hạn. Đăng nhập lại.');
     if (++ch.tries > 5) { challenges.delete(id); fail(429, 'Nhập sai mã quá nhiều lần. Đăng nhập lại.'); }
+    challenges.set(id, ch);
     const u = db.get('SELECT * FROM users WHERE id = ? AND active = 1', ch.userId);
     if (!u) { challenges.delete(id); fail(401, 'Đăng nhập lại.'); }
     const via = verifySecond(u, q.body.code);

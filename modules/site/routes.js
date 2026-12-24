@@ -1,4 +1,5 @@
 // API của module Trang web phòng khám. Quản lý: /api/site/... (quyền site.manage). Công khai: /api/public/site... (chỉ bản đã xuất bản).
+const runtime = require('../../core/runtime');
 const L = require('./lib');
 const B = require('./build');
 const { ipBucket } = require('../../core/ipbucket');
@@ -62,7 +63,13 @@ module.exports = function routes(r, ctx) {
 
   // ---- Giới hạn tần suất cho API công khai (theo IP)
   const limiter = new Map();
+  const rlScope = runtime.scope;
   const rate = (key, max, windowMs = 10 * 60e3) => {
+    if (runtime.shared) {   // nhiều tiến trình: đếm chung (core/shared.js)
+      const ns = `rate|${rlScope}|site|${windowMs}`;
+      if (runtime.shared.count(ns, key, windowMs) >= max) return false;
+      runtime.shared.note(ns, key, windowMs); return true;
+    }
     const t = Date.now(), arr = (limiter.get(key) || []).filter((x) => t - x < windowMs);
     if (arr.length >= max) { limiter.set(key, arr); return false; }
     arr.push(t); limiter.set(key, arr); return true;

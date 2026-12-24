@@ -17,6 +17,20 @@ bonedoc.example.vn {
 		max_size 30MB
 	}
 
+	# Nhiều bản Bonedoc (cổng khác nhau, cùng DATA_DIR, đặt SHARED_STATE=1 và JOBS_OFF=1 ở các bản phụ) hoặc nhiều tiến trình WORKERS: bỏ chú thích khối dưới,
+	# thay dòng reverse_proxy 127.0.0.1:3000 bên dưới. /healthz do Bonedoc trả 200 khi còn sống, /readyz khi sẵn sàng (503 lúc đang tắt êm).
+	#reverse_proxy 127.0.0.1:3000 127.0.0.1:3001 127.0.0.1:3002 {
+	#	lb_policy least_conn
+	#	lb_try_duration 5s
+	#	health_uri /readyz
+	#	health_interval 5s
+	#	health_timeout 2s
+	#	fail_duration 30s
+	#	max_fails 1
+	#	header_up X-Forwarded-For {remote_host}
+	#	header_up X-Forwarded-Proto {scheme}
+	#}
+
 	reverse_proxy 127.0.0.1:3000 {
 		# Xóa X-Forwarded-For do khách gửi, Caddy đặt lại bằng IP thật: máy chủ chỉ thấy một lớp.
 		header_up X-Forwarded-For {remote_host}

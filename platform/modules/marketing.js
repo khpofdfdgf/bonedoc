@@ -2,6 +2,7 @@
 // bài viết, dùng thử, bảo mật, điều khoản; nội dung ở marketing/*, bài viết do blog.js),
 // API công khai (gói đang bán, thông tin đơn vị, đăng ký dùng thử) và API admin hệ thống xử lý đăng ký. Xem docs/modules/marketing.md.
 // Bảng ở data/platform.db, tiền tố mk_. SĐT, email, họ tên, lời nhắn mã hóa bằng khóa chủ (pctx.PC).
+const runtime = require('../../core/runtime');
 const { rateLimiter } = require('../../core/app');
 const { ipBucket } = require('../../core/ipbucket');
 const legalFile = require('../../core/legal');
@@ -213,7 +214,7 @@ const dailyMaxNoOtp = () => { const n = Number(LG('trial_daily_max_no_otp', 30))
     const n = purge();
     return { deleted: n };
   });
-  const tick = () => { try { purge(); } catch { /* CSDL đã đóng: thử lại ở lần sau */ } };
+  const tick = runtime.leaderOnly(() => { try { purge(); } catch { /* CSDL đã đóng: thử lại ở lần sau */ } });
   setTimeout(tick, 90e3).unref(); setInterval(tick, 3600e3).unref();
 }
 

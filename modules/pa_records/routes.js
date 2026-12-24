@@ -1,4 +1,5 @@
 // Route nhân viên của module pa_records (/api/pa-records/...) + dịch vụ ctx.services.pa_records + tác vụ nền.
+const runtime = require('../../core/runtime');
 const P = require('../pa/common');
 const { make, KINDS } = require('./core');
 
@@ -29,7 +30,7 @@ module.exports = function routes(r, ctx) {
   ctx.services.pa_records = { visits: R.visits, visit: R.visit, results: R.results, result: R.result, file: R.file, sweep: R.sweep };
 
   // Tác vụ nền ~60 giây: không giữ tiến trình sống (unref), lỗi (CSDL đã đóng...) bỏ qua, lần sau thử lại.
-  const timer = setInterval(() => { try { R.sweep(); } catch { /* bỏ qua */ } }, 60e3);
+  const timer = setInterval(runtime.leaderOnly(() => { try { R.sweep(); } catch { /* bỏ qua */ } }), 60e3);
   timer.unref?.();
 
   const need = (q, kind, id) => {

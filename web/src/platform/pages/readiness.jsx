@@ -6,6 +6,7 @@ import { useAction, useApi } from '../../lib/hooks.js';
 import { formData } from '../../lib/form.js';
 import { date } from '../../lib/format.js';
 import { Async, Button, Card, Field, FormGrid, Stat, Stats, Table, Tag, confirmBox, toast } from '../../ui/index.js';
+import ScaleCard from './scale-card.jsx';
 
 const ST = { ok: ['ok', 'Đạt'], missing: ['bad', 'Thiếu'], warn: ['warn', 'Cảnh báo'] };
 const FIELD_ORDER = ['name', 'tax_code', 'address', 'phone', 'email', 'ecommerce_notice'];
@@ -137,6 +138,7 @@ export default function Readiness() {
           </>
         )}
       </Async>
+      <ScaleCard />
       <Async state={kr}>{(s) => <RecoveryCard s={s} onCreated={st.reload} onDone={kr.reload} />}</Async>
       <Async state={co}>{(c) => <CompanyForm c={c} onSaved={reloadAll} />}</Async>
     </div>

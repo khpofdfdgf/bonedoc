@@ -1,4 +1,5 @@
 // Nhân sự giai đoạn 6-7: tuyển dụng (NS-22), đào tạo (NS-23), cổng nhân viên (NS-24), nghỉ việc (NS-25), KPI (NS-28).
+const runtime = require('../../core/runtime');
 const DAYS = 86400000;
 const STAGES = ['new', 'screening', 'interview', 'offer', 'hired', 'rejected'];
 const STAGE_LABEL = { new: 'Mới', screening: 'Sàng lọc', interview: 'Phỏng vấn', offer: 'Đề nghị', hired: 'Nhận việc', rejected: 'Từ chối' };
@@ -354,7 +355,7 @@ module.exports = {
       }
       return n;
     };
-    { const t = setInterval(() => { try { H.sweepResign(); } catch { /* CSDL đã đóng */ } }, 600000); t.unref?.(); }
+    { const t = setInterval(runtime.leaderOnly(() => { try { H.sweepResign(); } catch { /* CSDL đã đóng */ } }), 600000); t.unref?.(); }
     r.get('/api/hr/offboardings', VIEW, (q) => {
       H.sweepResign();
       return db.all(`SELECT o.*, e.full_name, e.code, e.position, (SELECT COUNT(*) FROM hr_offboard_items i WHERE i.offboarding_id = o.id AND i.required = 1 AND i.done = 0) pending_items FROM hr_offboardings o JOIN hr_employees e ON e.id = o.employee_id

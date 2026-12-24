@@ -1,6 +1,7 @@
 'use strict';
 // Tiếp đón, phần mở rộng (giai đoạn 5-7 và mã QR): kiosk, màn hình TV, theo dõi số qua QR, đọc QR CCCD,
 // gọi lại bỏ hẹn, báo cáo, nhập/xuất hồ sơ. Các hàm dùng chung với reception.js được truyền vào qua `h`.
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 const { parseCccdQr } = require('./cccd');
 const xlsx = require('./xlsx');
@@ -48,7 +49,7 @@ function migrate(db) {
 function routes(r, ctx, h) {
   const { db, fail, C, RM } = h;
   const MGR = ['manager'], STAFF = ['receptionist', 'nurse', 'manager'];
-  const sessions = new Map();   // phiên kiosk: token -> { kiosk_id, patient_ids, exp }. Giữ trong bộ nhớ của tiến trình phòng khám này.
+  const sessions = runtime.tempMap('kiosk-session');   // phiên kiosk: token -> { kiosk_id, patient_ids, exp }. Nhiều tiến trình: dùng chung (core/runtime.js)
   const lastCall = () => db.get('SELECT c.id, c.room, c.kind, c.speech, rq.display_no FROM queue_calls c LEFT JOIN reception_queue rq ON rq.visit_id = c.visit_id WHERE c.day = ? ORDER BY c.id DESC LIMIT 1', h.today());
   const nowQ = () => ({ legal: ctx.legal.get(), user: null });   // ngữ cảnh không có người dùng: không lọc khu vực
 
@@ -263,7 +264,6 @@ function routes(r, ctx, h) {
   const kioskCtx = (q, k) => ({ ...q, scope: null, user: { id: null, username: 'kiosk:' + k.name, roles: [], branch_id: k.branch_id || 1, perms: [], can: () => false, allowed: () => false },
     audit: (action, entity, id, detail) => q.audit(action, entity, id, { ...(detail && typeof detail === 'object' ? detail : {}), kiosk: k.id }) });
   const kioskSession = (q, k) => {
-    const now = Date.now(); for (const [t, s] of sessions) if (s.exp < now) sessions.delete(t);
     const s = sessions.get(String(q.body.session ?? ''));
     if (!s || s.kiosk_id !== k.id) fail(401, 'Phiên đã hết, vui lòng bắt đầu lại', { expired: true });
     return s;

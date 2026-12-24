@@ -4,6 +4,7 @@
 //   không chuyên khoa, không nội dung: tin hiện trên màn hình khóa). Bấm vào tin mở /app (ref dạng '#...' thì mở đúng màn hình sau khi đăng nhập).
 // - Giờ yên tĩnh (mặc định 22:00-06:30 giờ Việt Nam, pa_config.push_quiet_start / push_quiet_end): hoãn tới hết giờ yên tĩnh, gộp thành một tin.
 // - Xóa tài khoản (pctx.patient.dsrHooks.delete): xóa đăng ký và tin chờ.
+const runtime = require('../../core/runtime');
 const W = require('../../modules/push/webpush');
 
 const MAX_SUBS = 10, MAX_FAILS = 5, TICK_MS = 60e3, VN_OFFSET_MS = 7 * 3600e3;
@@ -94,7 +95,7 @@ function routes(pr, pctx) {
       return rows.length;
     } catch { return 0; } finally { busy = false; }
   }
-  const timer = setInterval(() => { flush().catch(() => {}); }, TICK_MS); timer.unref?.();
+  const timer = setInterval(runtime.leaderOnly(() => { flush().catch(() => {}); }), TICK_MS); timer.unref?.();   // gửi thông báo đẩy chờ: chỉ tiến trình chủ
   PT().dsrHooks.delete.push((accountId) => {
     pdb.run('DELETE FROM pa_push_subs WHERE account_id = ?', Number(accountId));
     pdb.run('DELETE FROM pa_push_queue WHERE account_id = ?', Number(accountId));

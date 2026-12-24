@@ -3,6 +3,7 @@
 // Bí mật (khóa API, khóa thiết bị) chỉ lưu băm SHA-256; secret webhook lưu mã hóa (ctx.crypto). Không ghi log giá trị bí mật.
 // Hạn chế lõi: q chưa có q.headers, nên khóa đọc từ header (Authorization: Bearer, X-Device-Key) nếu lõi cung cấp q.headers,
 // nếu không thì đọc từ query (?access_token=, ?device_key=). Xem docs/modules/admin.md, mục đề xuất sửa lõi.
+const runtime = require('../../core/runtime');
 const crypto = require('node:crypto');
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -557,6 +558,7 @@ function routes(r, ctx, H) {
   // QL-33: API mở + webhook (gói 'api'). Xác thực khóa tự kiểm trong handler (route PUBLIC của lõi), không cookie, không CSRF.
   // ======================================================================
   const hits = new Map();   // keyId -> [timestamp]; riêng từng phòng khám (tạo trong routes)
+  const rlScope = runtime.scope;
   r.post('/api/adm/api-keys', ['owner'], (q) => {
     const { name } = q.body, scopes = q.body.scopes;
     must(name && String(name).trim() && String(name).length <= 80, 400, 'Thiếu tên khóa');
@@ -589,9 +591,15 @@ function routes(r, ctx, H) {
     const reject = (status, msg, extra) => { logCall(q, key, path, status, t0); fail(status, msg, extra); };
     if (!key || key.revoked_at || (key.expires_at && key.expires_at <= nowIso)) reject(401, 'Khóa API không hợp lệ, hết hạn hoặc đã bị thu hồi');
     if (!json(key.scopes, []).includes(scope)) reject(403, `Khóa thiếu phạm vi ${scope}`);
+    if (runtime.shared) {   // nhiều tiến trình: đếm chung (core/shared.js)
+      const ns = `rate|${rlScope}|api-key|60000`, k = String(key.id);
+      if (runtime.shared.count(ns, k, 60e3) >= key.rate_limit) { const o = runtime.shared.oldest(ns, k, 60e3) ?? Date.now(); reject(429, 'Vượt giới hạn tốc độ', { retry_after: Math.max(1, Math.ceil((60e3 - (Date.now() - o)) / 1000)), limit_per_minute: key.rate_limit }); }
+      runtime.shared.note(ns, k, 60e3);
+    } else {
     const now = Date.now(), arr = (hits.get(key.id) || []).filter(t => now - t < 60e3);
     if (arr.length >= key.rate_limit) { hits.set(key.id, arr); const wait = Math.max(1, Math.ceil((60e3 - (now - arr[0])) / 1000)); reject(429, 'Vượt giới hạn tốc độ', { retry_after: wait, limit_per_minute: key.rate_limit }); }
     arr.push(now); hits.set(key.id, arr);
+    }
     try { const out = fn(q, key); db.run('UPDATE adm_api_keys SET last_used_at = ? WHERE id = ?', nowIso, key.id); logCall(q, key, path, 200, t0); return out; }
     catch (e) { logCall(q, key, path, e.status || 500, t0); throw e; }
   };

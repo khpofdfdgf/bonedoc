@@ -1,5 +1,6 @@
 // Module Zalo OA chatbot (chế độ mô phỏng): webhook có chữ ký, hội thoại đặt lịch/xem-hủy lịch/số thứ tự/giờ làm việc/gặp nhân viên,
 // hộp thư cho nhân viên, mẫu tin ZBS. Xem docs/modules/zalobot.md. Bảng riêng: zb_*. Gói thuê bao: patient_app.
+const runtime = require('../core/runtime');
 const crypto = require('node:crypto');
 const { createEngine, fold } = require('./zalobot/engine');
 
@@ -51,7 +52,7 @@ module.exports = {
   routes(r, ctx) {
     const { fail } = ctx;
     const E = createEngine(ctx), db = ctx.db;
-    const purge = () => { try { E.purgeOld(); } catch { /* CSDL đang đóng */ } };
+    const purgeNow = () => { try { E.purgeOld(); } catch { /* CSDL đang đóng */ } }, purge = runtime.leaderOnly(purgeNow);
     setTimeout(purge, 10e3).unref(); setInterval(purge, 6 * 3600e3).unref();
     ctx.services.zalobot = { handle: (uid, text, o) => E.receive(uid, text, o), purge: () => E.purgeOld() };
 
