@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import pages from 'virtual:platform-pages';
 import { ErrorBoundary, Icon, Loading, Logo } from '../ui/index.js';
-import { go, GUIDE_HOME, NAV, PlatformContext, useRoute } from './ctx.js';
+import { go, GUIDE_HOME, navFor, PlatformContext, useRoute } from './ctx.js';
 
 const cache = new Map();
 const lazyOf = (key) => {
@@ -28,8 +28,9 @@ export default function Layout({ me, reload, onLogout }) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const navKey = route.key === 'tenant' ? 'tenants' : route.key;
-  const item = NAV.find((n) => n[0] === navKey) || null;
-  const ctx = useMemo(() => ({ admin: me.admin, meta: { features: me.features || {}, statuses: me.statuses || {} }, reload }), [me, reload]);
+  const nav = useMemo(() => navFor(me.admin), [me.admin]);
+  const item = nav.find((n) => n[0] === navKey) || null;
+  const ctx = useMemo(() => ({ admin: me.admin, meta: { features: me.features || {}, statuses: me.statuses || {}, adminRoles: me.admin_roles || {} }, reload }), [me, reload]);
 
   useEffect(() => { document.body.classList.remove('bare'); return () => { document.body.classList.add('bare'); document.body.classList.remove('collapsed', 'drawer-open'); }; }, []);
   useEffect(() => { document.body.classList.toggle('collapsed', !narrow && collapsed); }, [narrow, collapsed]);
@@ -62,7 +63,7 @@ export default function Layout({ me, reload, onLogout }) {
         <div className="brand"><span id="brand-logo"><Logo size={30} /></span><span className="brand-name">Quản trị nền tảng</span></div>
         <nav id="nav" aria-label="Menu quản trị nền tảng">
           <div className="nav-group"><div className="nav-title">Quản trị hệ thống</div>
-            {NAV.map(([k, label, ic]) => {
+            {nav.map(([k, label, ic]) => {
               const on = navKey === k;
               return (
                 <button key={k} type="button" data-k={k} data-label={label} className={on ? 'on' : undefined} aria-current={on ? 'page' : undefined}
@@ -83,7 +84,7 @@ export default function Layout({ me, reload, onLogout }) {
           </button>
           <span id="who">
             <span className="who-name"><Icon name="user" size={16} /> {me.admin.full_name || me.admin.username}</span>
-            <span className="roles"><span className="role clinic"><Icon name="shield" size={14} /> Admin hệ thống</span></span>
+            <span className="roles"><span className="role clinic"><Icon name="shield" size={14} /> {me.admin.role === 'super' ? 'Admin hệ thống' : (me.admin_roles?.[me.admin.role] || 'Quản lý')}</span></span>
             <button id="hd" type="button" className="ghost btn-icon" data-href="/api/platform/public/guide/go?screen=platform" onClick={() => go('guide', GUIDE_HOME)} title="Hướng dẫn" aria-label="Hướng dẫn"><b aria-hidden="true">?</b></button>
             <button id="lo" type="button" className="ghost" onClick={onLogout}><Icon name="logout" size={16} /> Thoát</button>
           </span>

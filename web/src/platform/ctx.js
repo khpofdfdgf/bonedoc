@@ -10,9 +10,13 @@ export const NAV = [
   ['trials', 'Đăng ký dùng thử', 'inbox'],
   ['sms', 'Gửi Zalo / SMS', 'message'], ['email', 'Gửi email', 'message'],
   ['posts', 'Bài viết', 'edit'], ['readiness', 'Cấu hình hệ thống', 'settings'],
-  ['report', 'Báo cáo doanh thu', 'chart'], ['audit', 'Nhật ký nền tảng', 'log'], ['account', 'Tài khoản & 2FA', 'key'],
+  ['report', 'Báo cáo doanh thu', 'chart'], ['audit', 'Nhật ký nền tảng', 'log'],
+  ['admins', 'Tài khoản quản trị', 'users', 'super'],   // phần tử thứ 4 'super': chỉ tài khoản toàn quyền thấy
+  ['account', 'Tài khoản & 2FA', 'key'],
   ['guide', 'Hướng dẫn', 'info'],   // bài nội bộ cho admin hệ thống (rà soát Đợt 9, A-4); địa chỉ #guide/<nhóm>/<bài>
 ];
+// Menu theo vai trò tài khoản quản trị (super: toàn quyền, manager: quản lý).
+export const navFor = (admin) => NAV.filter((n) => n[3] !== 'super' || admin?.role === 'super');
 
 // Bài đọc đầu tiên khi bấm nút "?".
 export const GUIDE_HOME = 'quan-tri-he-thong/tong-quan-cong-platform';

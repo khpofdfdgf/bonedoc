@@ -39,6 +39,10 @@ const FEATURES = { einvoice: 'Hóa đơn điện tử', crm: 'Khách hàng (CRM)
 // Tính năng thêm sau khi gói đã có trong CSDL: thêm một lần vào các gói mặc định (admin hệ thống vẫn bỏ được sau đó).
 const FEATURE_MIGRATIONS = [{ key: 'feature_patient_app_v1', feature: 'patient_app', plans: ['trial', 'standard', 'pro'] }];
 const STATUSES = { trial: 'Dùng thử', active: 'Đang hoạt động', grace: 'Ân hạn thanh toán', restricted: 'Hạn chế (quá hạn)', read_only: 'Chỉ đọc (quá hạn)', suspended: 'Tạm khóa', closed: 'Đã chấm dứt' };
+// Vai trò tài khoản cổng quản trị nền tảng. super: toàn quyền (thêm / khóa tài khoản quản trị, khôi phục khóa, cấu hình cổng gửi tin).
+// manager: quản lý phòng khám, gói cước, thuê bao, bài viết... (route có ro.super trả 403).
+const ADMIN_ROLES = { super: 'Toàn quyền', manager: 'Quản lý' };
+const PLAN_CODE_RE = /^[a-z0-9][a-z0-9_-]{1,19}$/;
 
 function openPlatformDb(file) {
   const raw = new DatabaseSync(file);
@@ -241,7 +245,9 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (![PUBLIC, 'sysadmin', 'patient'].includes(roles)) throw new Error(`route nền tảng ${method} ${p}: roles phải là 'sysadmin', 'patient' hoặc PUBLIC`);
     if (roles === 'patient' && !p.startsWith('/api/patient/')) throw new Error(`route nền tảng ${method} ${p}: route của bệnh nhân phải bắt đầu bằng /api/patient/`);
     // ro.csrf: route PUBLIC vẫn bắt header chống CSRF (biểu mẫu công khai chỉ nhận từ trang của mình, vd. đăng ký dùng thử)
-    routes.push({ method, re, keys, roles, fn, path: p, maxBody: Math.min(Number(ro.maxBody) || 1e6, 30e6), csrf: !!ro.csrf });
+    // ro.super: chỉ tài khoản quản trị "toàn quyền" (role super) gọi được; tài khoản "quản lý" (manager) nhận 403.
+    if (ro.super && roles !== 'sysadmin') throw new Error(`route nền tảng ${method} ${p}: ro.super chỉ dùng với roles 'sysadmin'`);
+    routes.push({ method, re, keys, roles, fn, path: p, maxBody: Math.min(Number(ro.maxBody) || 1e6, 30e6), csrf: !!ro.csrf, superOnly: !!ro.super });
   };
   const pr = { get: add('GET'), post: add('POST'), put: add('PUT'), del: add('DELETE'), PUBLIC };
   const rl = rateLimiter();
@@ -284,7 +290,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     challenges.delete(id); return finish(q, a, via);
   });
   pr.post('/api/platform/logout', 'sysadmin', (q) => { pdb.run('DELETE FROM platform_sessions WHERE token_hash = ?', q.tokenHash); q.setCookie(''); return { ok: true }; });
-  pr.get('/api/platform/me', 'sysadmin', (q) => ({ admin: q.admin, must_setup_2fa: require2fa() && !q.admin.totp_enabled, features: FEATURES, statuses: STATUSES }));
+  pr.get('/api/platform/me', 'sysadmin', (q) => ({ admin: q.admin, must_setup_2fa: require2fa() && !q.admin.totp_enabled, features: FEATURES, statuses: STATUSES, admin_roles: ADMIN_ROLES }));
   pr.post('/api/platform/password', 'sysadmin', (q) => {
     const a = pdb.get('SELECT * FROM platform_admins WHERE id = ?', q.admin.id), np = q.body.new_password, k = `c:${a.id}`;
     if (rl.count(k) >= rl.MAX_PAIR) fail(429, 'Nhập sai quá nhiều lần. Thử lại sau 15 phút.');
@@ -313,22 +319,96 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
 
   // Gói cước
   pr.get('/api/platform/plans', 'sysadmin', () => pdb.all('SELECT * FROM plans ORDER BY sort, code').map(p => ({ ...p, features: JSON.parse(p.features || '[]') })));
-  pr.put('/api/platform/plans/:code', 'sysadmin', (q) => {
-    const p = planOf(q.params.code); if (!p) fail(404, 'Không thấy gói');
-    const b = q.body, sets = {};
-    for (const k of ['name']) if (b[k] !== undefined) sets[k] = String(b[k]).trim() || fail(400, 'Thiếu tên gói');
+  // Kiểm các trường của gói. create: gói mới bắt buộc có tên và hai ô giá; không gửi tính năng thì chỉ có hóa đơn điện tử.
+  function planFields(b, create) {
+    const sets = {};
+    if (b.name !== undefined || create) { const n = String(b.name ?? '').trim(); if (!n) fail(400, 'Thiếu tên gói', { field: 'name' }); if (n.length > 80) fail(400, 'Tên gói tối đa 80 ký tự', { field: 'name' }); sets.name = n; }
     // Ô giá để trống KHÔNG được thành 0 (gói trả phí thành miễn phí, báo cáo doanh thu tính 0). Miễn phí thì gõ rõ 0.
-    for (const k of ['price_month', 'price_year']) if (b[k] !== undefined) {
-      if (b[k] === null || String(b[k]).trim() === '') fail(400, 'Nhập giá (gõ 0 nếu miễn phí)', { field: k });
+    for (const k of ['price_month', 'price_year']) if (b[k] !== undefined || create) {
+      if (b[k] == null || String(b[k]).trim() === '') fail(400, 'Nhập giá (gõ 0 nếu miễn phí)', { field: k });
       const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giá phải là số nguyên không âm', { field: k }); sets[k] = n;
     }
     for (const k of ['max_regions', 'max_users', 'max_partners']) if (b[k] !== undefined) { if (b[k] === null || b[k] === '') sets[k] = null; else { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giới hạn phải là số nguyên không âm', { field: k }); sets[k] = n; } }
-    if (b.features !== undefined) { const f = [...new Set([].concat(b.features))]; if (f.some(x => !FEATURES[x])) fail(400, 'Tính năng không hợp lệ'); if (!f.includes('einvoice')) fail(400, 'Mọi gói phải có hóa đơn điện tử (bắt buộc theo quy định)'); sets.features = JSON.stringify(f); }
+    const feats = b.features !== undefined ? b.features : create ? ['einvoice'] : undefined;
+    if (feats !== undefined) { const f = [...new Set([].concat(feats))]; if (f.some(x => !FEATURES[x])) fail(400, 'Tính năng không hợp lệ'); if (!f.includes('einvoice')) fail(400, 'Mọi gói phải có hóa đơn điện tử (bắt buộc theo quy định)'); sets.features = JSON.stringify(f); }
     if (b.active !== undefined) sets.active = b.active ? 1 : 0;
+    return sets;
+  }
+  // Tạo gói cước mới (mã cố định sau khi tạo; ngừng bán bằng "Đang bán" = tắt, không xóa vì phòng khám / hóa đơn cũ còn dùng mã).
+  pr.post('/api/platform/plans', 'sysadmin', (q) => {
+    const code = String(q.body.code || '').trim().toLowerCase();
+    if (!PLAN_CODE_RE.test(code)) fail(400, 'Mã gói 2-20 ký tự: chữ thường không dấu, số, - hoặc _', { field: 'code' });
+    if (planOf(code)) fail(409, 'Mã gói đã có', { field: 'code' });
+    const sets = planFields(q.body, true), sort = (pdb.get('SELECT MAX(sort) m FROM plans').m ?? 0) + 1;
+    const cols = ['code', ...Object.keys(sets), 'sort'];
+    pdb.run(`INSERT INTO plans(${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, code, ...Object.values(sets), sort);
+    paudit(q.admin, q.ip, 'create_plan', null, { plan: code, ...sets, features: JSON.parse(sets.features) });
+    return planOf(code);
+  });
+  pr.put('/api/platform/plans/:code', 'sysadmin', (q) => {
+    const p = planOf(q.params.code); if (!p) fail(404, 'Không thấy gói');
+    const b = q.body, sets = planFields(b, false);
     const ks = Object.keys(sets); if (ks.length) pdb.run(`UPDATE plans SET ${ks.map(k => k + ' = ?').join(', ')} WHERE code = ?`, ...ks.map(k => sets[k]), p.code);
     for (const t of pdb.all('SELECT code FROM tenants WHERE plan_code = ?', p.code)) refresh(t.code);
     paudit(q.admin, q.ip, 'update_plan', null, { plan: p.code, ...b }); return { ok: true };
   });
+
+  // Tài khoản quản trị nền tảng (chỉ tài khoản toàn quyền): thêm (mật khẩu tạm, đổi khi đăng nhập lần đầu), đổi vai trò, khóa / mở, đặt lại mật khẩu.
+  // Thao tác đổi quyền phải nhập lại mật khẩu của chính mình (confirm_password): phiên bị lộ không đủ để tạo thêm tài khoản quản trị.
+  const SUPER = { super: true };
+  const adminOut = (a) => ({ id: a.id, username: a.username, full_name: a.full_name, email: a.email || null, role: a.role, active: !!a.active,
+    totp_enabled: !!a.totp_enabled, must_change_password: !!a.must_change_password, created_at: a.created_at,
+    last_login: pdb.get("SELECT MAX(at) at FROM platform_audit WHERE admin_id = ? AND action = 'login'", a.id)?.at ?? null });
+  const adminRow = (id) => pdb.get('SELECT * FROM platform_admins WHERE id = ?', Number(id)) || fail(404, 'Không thấy tài khoản');
+  const confirmSelf = (q) => {
+    const k = `c:${q.admin.id}`;
+    if (rl.count(k) >= rl.MAX_PAIR) fail(429, 'Nhập sai mật khẩu quá nhiều lần. Thử lại sau 15 phút.');
+    const me = pdb.get('SELECT password_hash FROM platform_admins WHERE id = ?', q.admin.id);
+    if (!C.verifyPassword(String(q.body.confirm_password || '').slice(0, 200), me.password_hash)) { rl.note(k); fail(400, 'Mật khẩu của bạn không đúng', { field: 'confirm_password' }); }
+  };
+  const nameOk = (v) => { const n = String(v ?? '').trim(); if (!n || n.length > 100) fail(400, 'Nhập họ tên (tối đa 100 ký tự)', { field: 'full_name' }); return n; };
+  const emailOk = (v) => { const e = String(v ?? '').trim().slice(0, 120) || null; if (e && !EMAIL_RE.test(e)) fail(400, 'Email không hợp lệ', { field: 'email' }); return e; };
+  const roleOk = (v) => { if (!ADMIN_ROLES[v]) fail(400, 'Vai trò: super (toàn quyền) hoặc manager (quản lý)', { field: 'role' }); return v; };
+  pr.get('/api/platform/admins', 'sysadmin', () => pdb.all('SELECT * FROM platform_admins ORDER BY id').map(adminOut), SUPER);
+  pr.post('/api/platform/admins', 'sysadmin', (q) => {
+    const b = q.body, username = String(b.username || '').trim();
+    if (!/^[A-Za-z0-9._-]{3,50}$/.test(username)) fail(400, 'Tên đăng nhập 3-50 ký tự không dấu (chữ, số, . _ -)', { field: 'username' });
+    const full_name = nameOk(b.full_name), email = emailOk(b.email), role = roleOk(b.role || 'manager');
+    confirmSelf(q);
+    if (pdb.get('SELECT 1 FROM platform_admins WHERE lower(username) = lower(?)', username)) fail(409, 'Tên đăng nhập đã có', { field: 'username' });
+    const pw = tempPassword();
+    const id = pdb.run('INSERT INTO platform_admins(username, full_name, password_hash, email, role, must_change_password) VALUES (?,?,?,?,?,1)', username, full_name, C.hashPassword(pw), email, role).id;
+    paudit(q.admin, q.ip, 'admin_create', null, { id, username, role });
+    return { ...adminOut(adminRow(id)), temp_password: pw };
+  }, SUPER);
+  pr.put('/api/platform/admins/:id', 'sysadmin', (q) => {
+    const a = adminRow(q.params.id), b = q.body, sets = {};
+    if (b.full_name !== undefined) sets.full_name = nameOk(b.full_name);
+    if (b.email !== undefined) sets.email = emailOk(b.email);
+    if (b.role !== undefined && b.role !== a.role) sets.role = roleOk(b.role);
+    if (b.active !== undefined && (b.active ? 1 : 0) !== a.active) sets.active = b.active ? 1 : 0;
+    const access = sets.role !== undefined || sets.active !== undefined;
+    if (access && a.id === q.admin.id) fail(409, 'Không tự đổi vai trò hay tự khóa tài khoản của mình');
+    if (access && a.role === 'super' && a.active && (sets.role === 'manager' || sets.active === 0)
+      && pdb.get("SELECT COUNT(*) n FROM platform_admins WHERE role = 'super' AND active = 1").n <= 1) fail(409, 'Phải còn ít nhất một tài khoản toàn quyền đang hoạt động');
+    if (access) confirmSelf(q);
+    const ks = Object.keys(sets);
+    if (ks.length) pdb.run(`UPDATE platform_admins SET ${ks.map(k => k + ' = ?').join(', ')} WHERE id = ?`, ...ks.map(k => sets[k]), a.id);
+    if (sets.active === 0) pdb.run('DELETE FROM platform_sessions WHERE admin_id = ?', a.id);
+    if (ks.length) paudit(q.admin, q.ip, 'admin_update', null, { id: a.id, username: a.username, ...sets });
+    return adminOut(adminRow(a.id));
+  }, SUPER);
+  // Quên mật khẩu / mất máy 2FA: mật khẩu tạm mới, tắt 2FA (đăng nhập lại phải bật lại), đăng xuất mọi phiên.
+  pr.post('/api/platform/admins/:id/reset', 'sysadmin', (q) => {
+    const a = adminRow(q.params.id);
+    if (a.id === q.admin.id) fail(409, 'Đổi mật khẩu của mình ở mục Tài khoản & 2FA');
+    confirmSelf(q);
+    const pw = tempPassword();
+    pdb.run('UPDATE platform_admins SET password_hash = ?, must_change_password = 1, totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = NULL, backup_codes = NULL WHERE id = ?', C.hashPassword(pw), a.id);
+    pdb.run('DELETE FROM platform_sessions WHERE admin_id = ?', a.id);
+    paudit(q.admin, q.ip, 'admin_reset', null, { id: a.id, username: a.username });
+    return { username: a.username, temp_password: pw };
+  }, SUPER);
 
   // Phòng khám
   const tenantOut = (row, usage) => ({ ...row, dek_wrapped: undefined, db_path: undefined, info: infoOf(row), usage });
@@ -466,6 +546,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
       if (admin.must_change_password && !['/api/platform/password', '/api/platform/me', '/api/platform/logout'].includes(route.path)) return send(403, { error: 'Cần đổi mật khẩu trước', must_change_password: true });
       if (require2fa() && !admin.totp_enabled && !['/api/platform/me', '/api/platform/logout', '/api/platform/password', '/api/platform/2fa/setup', '/api/platform/2fa/enable'].includes(route.path))
         return send(403, { error: 'Cần bật xác thực 2 lớp (2FA) trước', must_setup_2fa: true });
+      if (route.superOnly && admin.role !== 'super') return send(403, { error: 'Chỉ tài khoản quản trị toàn quyền làm được việc này' });
     }
     return runPlatformRoute(req, res, url, route, send, { admin, tokenHash, ip, ua, setCookie: (t) => { cookie = t; } });
   }

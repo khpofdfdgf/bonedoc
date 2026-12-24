@@ -78,7 +78,7 @@ function mountConfig(pr, pctx, { channel, fields, S, status, rateLimiter }) {
     try { changed = S.save(channel, fields, values, q.admin.username); } catch (e) { if (e.status === 400) fail(400, e.message, { field: e.field }); throw e; }
     audit(q.admin, q.ip, `${channel}_config`, null, { changed });   // chỉ ghi tên khóa, không ghi giá trị
     return { ok: true, changed, fields: S.view(channel, fields).map(pub), status: status() };
-  });
+  }, { super: true });   // khóa API / mật khẩu cổng gửi tin: chỉ tài khoản toàn quyền đổi
 }
 
 module.exports = { migrate, store, field, text, int, pick, https, mountConfig };

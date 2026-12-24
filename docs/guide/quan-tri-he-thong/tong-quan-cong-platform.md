@@ -27,6 +27,7 @@ Mật khẩu tạm của lần cài đầu nằm trong tệp `sysadmin-initial-p
 | **Cấu hình hệ thống** | Kiểm máy chủ đã sẵn sàng chạy thật | [Cấu hình hệ thống](/huong-dan/van-hanh/cau-hinh-he-thong) |
 | **Báo cáo doanh thu** | MRR, ARR, hóa đơn quá hạn | [Báo cáo doanh thu](/huong-dan/quan-tri-he-thong/bao-cao-doanh-thu) |
 | **Nhật ký nền tảng** | Dấu vết thao tác của admin hệ thống | [Nhật ký nền tảng](/huong-dan/quan-tri-he-thong/nhat-ky-nen-tang) |
+| **Tài khoản quản trị** | Thêm tài khoản quản lý, khóa, đặt lại mật khẩu (chỉ tài khoản **Toàn quyền** thấy) | [Tài khoản quản trị](/huong-dan/quan-tri-he-thong/tai-khoan-quan-tri) |
 | **Tài khoản & 2FA** | Đổi mật khẩu, bật xác thực 2 lớp | [Tài khoản và 2FA](/huong-dan/quan-tri-he-thong/tai-khoan-va-2fa) |
 
 ## Lưu ý

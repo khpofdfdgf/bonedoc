@@ -1,13 +1,21 @@
 ---
-title: Gói cước: giá, giới hạn và tính năng từng gói
-description: Chỉnh tên, giá tháng, giá năm, số khu vực, số tài khoản nhân viên và đối tác tối đa, bật tính năng và ngừng bán một gói.
+title: Gói cước: tạo gói mới, giá, giới hạn và tính năng
+description: Tạo gói mới, chỉnh tên, giá tháng, giá năm, số khu vực, tài khoản nhân viên và đối tác tối đa, bật tính năng và ngừng bán một gói.
 roles: [sysadmin]
 apps: [platform]
 order: 30
 ---
-Mục **Gói cước** liệt kê các gói bán cho phòng khám. Mỗi gói là một thẻ có thể sửa.
+Mục **Gói cước** liệt kê các gói bán cho phòng khám. Mỗi gói là một thẻ có thể sửa. Thẻ **Thêm gói cước** ở đầu trang tạo gói mới.
 
-## Các bước
+## Thêm gói mới
+1. Ở thẻ **Thêm gói cước**, nhập **Mã gói**: chữ thường không dấu, số, `-` hoặc `_`, ví dụ `vang`. Mã không đổi được sau khi tạo.
+2. Nhập **Tên gói**, **Giá / tháng**, **Giá / năm**. Gói miễn phí thì gõ `0`, không để trống.
+3. Nhập các giới hạn (để trống là không giới hạn) và tick tính năng.
+4. Bấm **Tạo gói**. App báo "Đã tạo gói ...", gói mới hiện cuối danh sách và chọn được khi tạo hay đổi gói cho phòng khám.
+
+Gói không xóa được vì phòng khám và hóa đơn cũ còn dùng mã gói. Không bán nữa thì bỏ tick **Đang bán**.
+
+## Sửa một gói
 1. Mở **Gói cước**, chọn thẻ của gói cần sửa.
 2. Sửa **Tên gói**, **Giá / tháng**, **Giá / năm (mặc định 10 tháng)**.
 3. Nhập **Số khu vực tối đa**, **Số tài khoản nhân viên tối đa**, **Số tài khoản đối tác tối đa**. Để trống là không giới hạn.

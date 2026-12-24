@@ -17,6 +17,6 @@ Mục **Tài khoản & 2FA** cho biết tên đăng nhập và trạng thái **X
 3. App hiện các **mã dự phòng**. Chép và cất ở nơi an toàn, rồi xác nhận. App báo "Đã bật xác thực 2 lớp".
 
 ## Lưu ý
-- Cổng này chưa có chức năng tắt 2FA hay tạo lại mã dự phòng. Mất cả điện thoại lẫn mã dự phòng thì cần người có quyền trên máy chủ xử lý; liên hệ nhà phát triển, không tự sửa `platform.db`.
+- Cổng này chưa có chức năng tự tắt 2FA hay tạo lại mã dự phòng. Mất cả điện thoại lẫn mã dự phòng thì nhờ một tài khoản **Toàn quyền** khác bấm **Đặt lại mật khẩu** ở [Tài khoản quản trị](/huong-dan/quan-tri-he-thong/tai-khoan-quan-tri). Không còn ai thì liên hệ nhà phát triển, không tự sửa `platform.db`.
 - Lần cài đầu, đổi mật khẩu và bật 2FA ngay, rồi xóa tệp `sysadmin-initial-password.txt`. Xem [Cài đặt lần đầu](/huong-dan/van-hanh/cai-dat).
 - Không dùng chung tài khoản admin hệ thống.

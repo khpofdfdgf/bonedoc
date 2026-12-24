@@ -31,7 +31,7 @@ function routes(pr, pctx) {
     KR.seal(kek, code), KR.fingerprint(kek), at, q.admin.username);
     audit(q.admin, q.ip, 'key_recovery_create', null, { replaced: before.has });
     return { code, created_at: at, replaced: before.has };
-  });
+  }, { super: true });   // chỉ tài khoản toàn quyền
 }
 
 module.exports = { name: 'keyrecovery', migrate, routes };
