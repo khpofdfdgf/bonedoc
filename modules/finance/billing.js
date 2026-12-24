@@ -73,7 +73,7 @@ module.exports = function (r, ctx, H, X) {
     const note = String(q.body.note || '').trim();
     if (status === 'confirmed' && x.entered_by != null && x.entered_by === q.user.id) q.fail(403, 'Người nhập không được tự xác nhận: cần người khác (kế toán/quản lý)');
     if (status === 'rejected' && note.length < 5) q.fail(400, 'Từ chối đối soát cần lý do');
-    return db.tx(() => {
+    const out = db.tx(() => {
       if (status === 'confirmed') {
         if (x.kind === 'payment') {
           const pay = db.get('SELECT * FROM fin_payments WHERE id = ?', x.ref_id), rc = db.get('SELECT * FROM fin_receipts WHERE id = ?', pay.receipt_id);
@@ -90,6 +90,8 @@ module.exports = function (r, ctx, H, X) {
       q.audit(status === 'confirmed' ? 'recon_confirm' : 'recon_reject', x.kind, x.ref_id, { recon: x.id, tx_ref: x.tx_ref, entered_by: x.entered_by });
       return { ok: true, status };
     });
+    if (x.kind === 'payment') H.referralSyncReceipt?.(q, db.get('SELECT receipt_id FROM fin_payments WHERE id = ?', x.ref_id)?.receipt_id);
+    return out;
   }
 
   function detail(id) {
@@ -178,6 +180,7 @@ module.exports = function (r, ctx, H, X) {
       for (const p of b.payments || []) addPayment(q, shift, rid, p);
       return rid;
     });
+    H.referralSyncReceipt?.(q, id);   // khách mới thanh toán đủ: thưởng cho người giới thiệu (CRM)
     return detail(id);
   });
   r.get(`${P}/receipts`, CASH, (q) => {
@@ -215,6 +218,7 @@ module.exports = function (r, ctx, H, X) {
     const id = Number(q.params.id); if (!db.get('SELECT 1 FROM fin_receipts WHERE id = ?', id)) q.fail(404, 'Không thấy phiếu thu');
     const shift = H.needShift(q), list = q.body.payments || [q.body];
     db.tx(() => { for (const p of list) addPayment(q, shift, id, p); });
+    H.referralSyncReceipt?.(q, id);
     return detail(id);
   });
   r.post(`${P}/receipts/:id/settle-advance`, CASH, (q) => { ownRc(q, q.params.id);   // quyết toán: trừ tạm ứng vào phần còn phải thu
@@ -222,6 +226,7 @@ module.exports = function (r, ctx, H, X) {
     const shift = H.needShift(q), amt = Math.min(advanceBalance(rc.patient_id), rc.outstanding);
     if (amt <= 0) q.fail(409, 'Không có số dư tạm ứng hoặc phiếu đã thanh toán đủ');
     db.tx(() => addPayment(q, shift, id, { method: 'advance', amount: amt }));
+    H.referralSyncReceipt?.(q, id);
     return { ...detail(id), advance_left: advanceBalance(rc.patient_id) };
   });
   r.post(`${P}/receipts/:id/cancel`, CASH, (q) => { ownRc(q, q.params.id);
@@ -367,7 +372,7 @@ module.exports = function (r, ctx, H, X) {
     ownRc(q, f.receipt_id);
     if (f.status !== 'approved') q.fail(409, 'Yêu cầu chưa được duyệt hoặc đã chi');
     const shift = H.needShift(q);
-    return db.tx(() => {
+    const out = db.tx(() => {
       const rc = L.receiptState(db, f.receipt_id);
       if (f.amount > rc.paid - rc.refunded) q.fail(400, 'Không hoàn quá số đã thu');
       const v = L.nextVoucher(db, 'PC', shift.counter);
@@ -382,6 +387,8 @@ module.exports = function (r, ctx, H, X) {
       q.audit('pay_refund', 'refund', f.id, { voucher: v, amount: f.amount, adjustment_invoice: adj });
       return { voucher_no: v, adjustment_invoice_id: adj };
     });
+    H.referralSyncReceipt?.(q, f.receipt_id);   // hoàn tiền: gỡ thưởng giới thiệu nếu còn gỡ được
+    return out;
   });
 
   // ---------- QR, cấu hình, đối soát ngân hàng
@@ -418,7 +425,7 @@ module.exports = function (r, ctx, H, X) {
     if (!txRef) q.fail(400, 'Cần mã giao dịch ngân hàng');
     if (db.get('SELECT 1 FROM fin_bank_tx WHERE tx_ref = ?', txRef)) q.fail(409, 'Giao dịch đã ghi nhận');
     const norm = String(b.content || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return db.tx(() => {
+    const out = db.tx(() => {
       const cand = db.all("SELECT id, code FROM fin_receipts WHERE status = 'active' ORDER BY id DESC LIMIT 2000").find(x => norm.includes(x.code.replace(/[^A-Za-z0-9]/g, '')));
       const shift = q.user ? openShiftOf(q) : null;
       let status = 'unmatched', rid = null, pid = null, pending = false;
@@ -434,6 +441,8 @@ module.exports = function (r, ctx, H, X) {
       q.audit('bank_tx', 'bank_transaction', txRef, { amount, status, source, pending_recon: pending });
       return { status, receipt_id: rid, pending_recon: pending };
     });
+    if (out.receipt_id) H.referralSyncReceipt?.(q, out.receipt_id);
+    return out;
   }
   r.post(`${P}/bank-transactions`, BOOK, (q) => recordBankTx(q, q.body, { trusted: false, source: 'manual' }));
   const webhookCanonical = (b) => [b.tx_ref, b.amount, b.account ?? '', b.occurred_at ?? '', b.content ?? ''].join('|');

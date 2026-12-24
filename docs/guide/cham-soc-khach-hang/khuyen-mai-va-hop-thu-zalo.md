@@ -31,3 +31,4 @@ Hai tab của menu **Chiến dịch**: **Khuyến mãi và voucher** và **Zalo 
 - Voucher chỉ dùng được trong hạn và số lần tối đa ghi trên bảng **Voucher gần đây**.
 - Tin Zalo không ghi thông tin sức khỏe. Đừng nhập chẩn đoán hay kết quả vào tham số ZNS.
 - Chatbot trả lời tự động xem [Zalo OA và chatbot](/huong-dan/cham-soc-khach-hang/zalo-chatbot).
+- Chương trình **Thưởng giới thiệu** (nhãn **Hệ thống**) do tab **Người giới thiệu** tạo; voucher của nó tự sinh. Xem [Người giới thiệu](/huong-dan/cham-soc-khach-hang/nguoi-gioi-thieu).

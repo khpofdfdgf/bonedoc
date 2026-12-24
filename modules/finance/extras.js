@@ -96,6 +96,10 @@ function routes(r, ctx, H) {
     try { return fn(); } finally { db.tx = orig; }
   };
   H.flatTx = flat;
+  // Người giới thiệu (CRM): xét thưởng khi khách mới thanh toán / gỡ khi hoàn tiền. Gọi SAU khi giao dịch tài chính đã ghi xong;
+  // lỗi ở CRM không làm hỏng việc thu chi (danh sách giới thiệu tự xét bù khi mở).
+  H.referralSync = (q, patientId) => { try { if (patientId != null) ctx.services.referrals?.sync?.(q, patientId); } catch { /* bỏ qua */ } };
+  H.referralSyncReceipt = (q, receiptId) => H.referralSync(q, db.get('SELECT patient_id FROM fin_receipts WHERE id = ?', Number(receiptId))?.patient_id);
   // items: khoản của đơn (H.voucherItems) để CRM tính "Áp dụng cho" (nhóm dịch vụ, dịch vụ / gói cụ thể)
   function checkVoucher(q, code, base, vdate = today(), patientId = null, items = null) {
     const raw = String(code || '').trim();
@@ -399,7 +403,7 @@ function routes(r, ctx, H) {
     }
     for (const k of Object.keys(b)) if (/^(pan|cvv|cvc|card_number|card_no)$/i.test(k)) q.fail(400, 'Không được gửi/lưu số thẻ đầy đủ hoặc CVV');
     const shift = H.needShift(q);
-    return db.tx(() => {
+    const out = db.tx(() => {
       if (bank && (db.get('SELECT 1 FROM fin_package_sales WHERE ref_code = ?', String(b.ref_code)) || db.get('SELECT 1 FROM fin_payments WHERE ref_code = ?', String(b.ref_code)))) q.fail(409, 'Mã giao dịch ngân hàng này đã được ghi nhận');
       const voucher = L.nextVoucher(db, 'PT', shift.counter);
       const exp = new Date(today() + 'T00:00:00Z'); exp.setUTCDate(exp.getUTCDate() + pk.valid_days);
@@ -412,6 +416,8 @@ function routes(r, ctx, H) {
       q.audit('sell', 'package', id, { package: pk.code, patient: b.patient_id, amount: price, list_price: pk.price, discount: vch?.amount ?? 0, voucher: vch?.code ?? null, method });
       return { id, voucher_no: voucher, expires_at: exp.toISOString().slice(0, 10), price, discount: vch?.amount ?? 0 };
     });
+    H.referralSync(q, Number(b.patient_id));
+    return out;
   });
   r.get(`${P}/package-sales`, [...CASH, 'doctor', 'nurse'], (q) => {
     const pid = Number(q.query.patient_id); if (!pid) q.fail(400, 'Cần patient_id');
@@ -443,10 +449,30 @@ function routes(r, ctx, H) {
     const v = saleView(s), total = v.items.reduce((a, i) => a + i.qty * i.price, 0), unused = v.items.reduce((a, i) => a + i.left * i.price, 0);
     if (!total || unused <= 0) q.fail(409, 'Gói đã dùng hết: không còn gì để hoàn');
     const amount = Math.floor(s.price * unused / total), shift = H.needShift(q);
-    return db.tx(() => {
+    const out = db.tx(() => {
       const e = L.cbEntry(db, q.fail, { kind: 'chi', fund: s.method === 'cash' ? 'cash' : 'bank', counter: shift.counter, category: 'hoan_goi', amount, ref_type: 'package_sale', ref_id: s.id, shift_id: shift.id, memo: `Hoàn gói: ${why}`, user_id: q.user.id });
       db.run("UPDATE fin_package_sales SET status = 'refunded', refund_amount = ?, refund_reason = ?, refunded_at = ? WHERE id = ?", amount, why, nowLocal(), s.id);
       q.audit('refund', 'package_sale', s.id, { amount, ratio: unused / total, voucher: e.code }); return { amount, voucher_no: e.code, ratio: unused / total };
+    });
+    H.referralSync(q, s.patient_id);
+    return out;
+  });
+
+  // ================= Thưởng giới thiệu (CRM, chỉ khách hàng): chi tiền mặt cho người giới thiệu =================
+  // Danh sách thưởng tiền chờ chi; chi = phiếu chi sổ quỹ (danh mục marketing) + đánh dấu đã chi ở CRM, cùng một giao dịch.
+  r.get(`${P}/referral-rewards`, CASH, (q) => ctx.services.referrals?.cashDue?.(q) ?? []);
+  r.post(`${P}/referral-rewards/:id/pay`, CASH, (q) => {
+    const svc = ctx.services.referrals; if (!svc) q.fail(404, 'Chưa có chương trình giới thiệu (CRM)');
+    const x = svc.cashDueOne(q, Number(q.params.id));
+    const limit = L.limits(q.legal).expenseApproval;
+    if (x.reward_vnd > limit && !isMgr(q.user)) q.fail(403, `Thưởng trên ${limit.toLocaleString('vi-VN')}đ: quản lý chi`);
+    const shift = H.needShift(q);
+    return db.tx(() => {
+      const e = L.cbEntry(db, q.fail, { kind: 'chi', fund: 'cash', counter: shift.counter, category: 'marketing', amount: x.reward_vnd, ref_type: 'referral', ref_id: x.id, shift_id: shift.id,
+        memo: `Thưởng giới thiệu cho khách ${x.referrer_code} (khách mới ${x.referee_code}, ${x.source_ref})`, user_id: q.user.id });
+      flat(() => svc.markPaid(q, x.id, e.code));
+      q.audit('referral_pay', 'crm_referral', x.id, { amount: x.reward_vnd, voucher: e.code });
+      return { ok: true, voucher_no: e.code, amount: x.reward_vnd };
     });
   });
 

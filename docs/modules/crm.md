@@ -35,3 +35,15 @@ Tệp: modules/crm.js, modules/crm/ext.js; giao diện public/modules/crm_custom
 - Trang `/khao-sat/<MÃ>/<mã phiếu>`; API `GET/POST /api/public/survey/:token?clinic=<MÃ>` (đường cũ `/api/crm/survey/:token` cùng xử lý). Mã 24 byte base64url, chỉ lưu băm, hết hạn 14 ngày, dùng một lần (UPDATE có điều kiện), giới hạn tần suất theo IP.
 - `ctx.services.survey.publicMeta({ token })` cho `core/site-html.js`. Ý kiến tự do và `answers` mã hóa khi lưu.
 - Mời kênh `auto`: app trước, SMS mẫu `survey_invite` nếu chưa có app (`reception.patient_channel`); tôn trọng từ chối / DNC.
+
+## Người giới thiệu (modules/crm/referral.js)
+Chỉ cho khách hàng. Không trả thưởng cho bác sĩ, nhân viên, đối tác (Luật Khám bệnh, chữa bệnh 2023, Điều 7: cấm giới thiệu người bệnh để trục lợi).
+- Bảng `crm_referrals`: `referrer_id`, `referee_id` (UNIQUE), `status` waiting | rewarded | paid, `mode` voucher | cash, `pct`, `base_vnd`, `reward_vnd`, giao dịch tính thưởng (`source_kind` receipt | package_sale, `source_id`, `source_ref`), `voucher_id`, `paid_voucher_no`, `flag`.
+- Cấu hình ở `settings` khóa `crm.referral`: `{ enabled (mặc định false), mode, pct 1-50, max_vnd, min_amount, voucher_days 7-365 }`.
+- Route: `GET|PUT /api/crm/referral-config` (PUT: quản lý), `GET|POST /api/crm/referrals` (tiếp tân, thu ngân, quản lý; tìm khách theo mã hoặc SĐT), `DELETE /api/crm/referrals/:id` (quản lý, chỉ dòng đang chờ).
+- Ghi nhận bị từ chối khi: khách mới đã có người giới thiệu, đã thanh toán trước hôm nay, tự giới thiệu, hay SĐT người giới thiệu trùng tài khoản trong `users`.
+- Thưởng = n% lần thanh toán đầu còn hiệu lực của khách mới (phiếu thu thu đủ, không hoàn; hoặc bán gói chưa hoàn) từ `min_amount`, làm tròn xuống nghìn đồng, tối đa `max_vnd`.
+  - voucher: mã `GT` + 8 ký tự, riêng người giới thiệu, dùng 1 lần, số tiền ở `crm_vouchers.amount_vnd`, thuộc chương trình hệ thống `crm_promotions.system = 'referral'` (không tạm dừng, không phát tay). `bestAuto` gợi ý voucher này ở thu ngân.
+  - cash: tài chính `GET /api/finance/referral-rewards`, `POST /api/finance/referral-rewards/:id/pay` (phiếu chi sổ quỹ danh mục marketing, cùng giao dịch với `markPaid`).
+- Tài chính gọi `ctx.services.referrals.sync(q, patientId)` (qua `H.referralSync`) SAU khi thu tiền, đối soát, hoàn tiền, bán / hoàn gói. Giao dịch tính thưởng bị hoàn / hủy: thưởng chưa dùng / chưa chi thì gỡ (về waiting), đã dùng / đã chi thì ghi `flag`. Danh sách tự xét bù khi mở.
+- Test: `tests/gioi-thieu.test.js`. Kịch bản giao diện: `scripts/ui-flows/gioithieu.js` (+ `gioithieu-seed.js`).

@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { patientIds, resolvePatient, appAudit } = require('./pa/common');
 const ext = require('./crm/ext');
+const referral = require('./crm/referral');
 
 const STAFF = ['manager', 'receptionist', 'cashier'];
 const CAMPAIGN_ROLES = ['manager', 'receptionist'];
@@ -89,6 +90,7 @@ module.exports = {
       assignee_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     `);
     ext.migrate(db);
+    referral.migrate(db);
   },
 
   menu: [
@@ -653,5 +655,6 @@ module.exports = {
     });
 
     X = ext.routes(r, ctx, { STAFF, CAMPAIGN_ROLES, localDate, localIso, addDays, getPatient, balance, tableExists, CHANNELS, normPhone, optedOut, optOut, queryCustomers, maskPhone, isDnc, windowOf, adPrefix, nextWindow, smsGw, setting, clinicName, SOURCES, OPTOUT_HINT });
+    referral.routes(r, ctx, { STAFF, getPatient, tableExists, localDate, addDays });   // người giới thiệu (chỉ khách hàng, không cho bác sĩ / nhân viên)
   },
 };

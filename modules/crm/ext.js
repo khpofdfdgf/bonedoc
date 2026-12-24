@@ -76,6 +76,8 @@ function migrate(db) {
   addCol('crm_promotions', 'per_patient_max', 'INTEGER');    // mỗi khách dùng tối đa N lần trong chương trình
   addCol('crm_promotions', 'new_patient_only', 'INTEGER DEFAULT 0');   // chỉ khách chưa từng thanh toán
   addCol('crm_promotions', 'auto', 'INTEGER DEFAULT 0');     // tự áp dụng: thu ngân thấy gợi ý, không cần phát mã (mã hệ thống TD<id>)
+  addCol('crm_promotions', 'system', 'TEXT');                // chương trình do hệ thống tạo: 'referral' (Thưởng giới thiệu, modules/crm/referral.js)
+  addCol('crm_vouchers', 'amount_vnd', 'INTEGER');           // voucher giảm số tiền cố định riêng mã này (thưởng giới thiệu); NULL = theo chương trình
 }
 
 function routes(r, ctx, H) {
@@ -353,12 +355,14 @@ function routes(r, ctx, H) {
   r.get('/api/crm/promotions', STAFF, () => db.all('SELECT * FROM crm_promotions ORDER BY id DESC').map(promoView));
   r.put('/api/crm/promotions/:id', MGR, (q) => {
     if (!['active', 'paused'].includes(q.body.status)) fail(400, 'Trạng thái không hợp lệ');
+    if (db.get('SELECT system FROM crm_promotions WHERE id = ?', Number(q.params.id))?.system) fail(409, 'Chương trình do hệ thống tạo: bật / tắt ở tab Người giới thiệu');
     if (!db.run('UPDATE crm_promotions SET status = ? WHERE id = ?', q.body.status, Number(q.params.id)).changes) fail(404, 'Không thấy chương trình');
     q.audit('update', 'crm_promotion', q.params.id, { status: q.body.status }); return { ok: true };
   });
   const newCode = () => 'VC' + crypto.randomBytes(5).toString('hex').toUpperCase();
   r.post('/api/crm/vouchers', MGR, (q) => {
     const b = q.body, promo = db.get('SELECT * FROM crm_promotions WHERE id = ?', Number(b.promotion_id)) || fail(404, 'Không thấy chương trình');
+    if (promo.system) fail(409, 'Chương trình do hệ thống tạo: voucher tự sinh, không phát tay');
     const count = b.count == null ? 1 : intIn(b.count, 1, 500, 'Số lượng'), maxUses = b.max_uses == null ? 1 : intIn(b.max_uses, 1, 100000, 'Số lượt dùng');
     const pid = b.patient_id == null ? null : getPatient(b.patient_id, q).id;
     const exp = b.expires_at || localDate(addDays(new Date(), VOUCHER_DEFAULT_DAYS));
@@ -411,7 +415,8 @@ function routes(r, ctx, H) {
       if (!tier) fail(409, `Chưa đạt mức giảm thấp nhất (từ ${vnd(tiers[0].min)})`);
       rate = tier.value;
     }
-    let d = pr.kind === 'percent' ? Math.floor(base * rate / 100) : rate;
+    // voucher có số tiền riêng (thưởng giới thiệu): giảm đúng số đó, tối đa bằng khoản áp dụng
+    let d = v.amount_vnd != null ? v.amount_vnd : pr.kind === 'percent' ? Math.floor(base * rate / 100) : rate;
     if (pr.max_discount) d = Math.min(d, pr.max_discount);
     d = Math.min(d, base);
     return { voucher: v, promotion: pr, discount_vnd: d, final_amount: amount - d, eligible: base, tier };
@@ -419,9 +424,11 @@ function routes(r, ctx, H) {
   const checkOut = (c) => ({ valid: true, code: c.voucher.code, promotion: c.promotion.name, discount_vnd: c.discount_vnd, final_amount: c.final_amount, eligible: c.eligible, tier: c.tier ?? null,
     auto: c.voucher.source === 'auto', label: `${c.voucher.source === 'auto' ? 'Khuyến mãi' : 'Voucher ' + c.voucher.code} - ${c.promotion.name}: giảm ${c.discount_vnd.toLocaleString('vi-VN')}đ` });
   // Khuyến mãi tự áp dụng giảm nhiều nhất cho đơn (không đạt điều kiện nào: null). Không ghi gì.
+  // Gồm cả voucher thưởng giới thiệu của chính khách (hệ thống tự tạo, thu ngân thấy gợi ý "Áp dụng").
   function bestAuto(amount, patientId, items) {
     let best = null;
-    for (const v of db.all("SELECT v.code FROM crm_vouchers v JOIN crm_promotions p ON p.id = v.promotion_id WHERE v.source = 'auto' AND v.status = 'active' AND p.auto = 1 AND p.status = 'active'")) {
+    for (const v of db.all(`SELECT v.code FROM crm_vouchers v JOIN crm_promotions p ON p.id = v.promotion_id WHERE v.status = 'active' AND p.status = 'active'
+      AND ((v.source = 'auto' AND p.auto = 1) OR (v.source = 'referral' AND v.patient_id = ?)) ORDER BY v.id`, patientId == null ? -1 : Number(patientId))) {
       try { const c = checkVoucher(v.code, amount, patientId ?? null, items ?? null); if (!best || c.discount_vnd > best.discount_vnd) best = c; } catch { /* không đạt điều kiện */ }
     }
     return best ? checkOut(best) : null;

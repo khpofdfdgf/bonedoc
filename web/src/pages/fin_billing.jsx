@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useAction, useApi, useDebounced } from '../lib/hooks.js';
 import { money, today } from '../lib/format.js';
-import { Async, Button, Table, Tag, Icon } from '../ui/index.js';
+import { Async, Button, Card, Table, Tag, Icon, confirmBox, toast } from '../ui/index.js';
 import { fin, PAYER } from './billing/common.js';
 import VisitBilling from './billing/VisitBilling.jsx';
 import ReceiptPanel from './billing/ReceiptPanel.jsx';
@@ -66,6 +66,29 @@ export default function FinBilling() {
       )}
       {rid && <ReceiptPanel key={rid} id={rid} onChanged={() => { shift.reload(); setTick((n) => n + 1); }} onRefundRequested={() => setTick((n) => n + 1)} />}
       <ApprovalsPanel refreshKey={tick} />
+      <ReferralPayouts onPaid={() => shift.reload()} />
     </div>
+  );
+}
+
+// Thưởng giới thiệu bằng tiền mặt chờ chi (CRM, chỉ khách hàng): chi = phiếu chi sổ quỹ của ca. Không có khoản nào thì ẩn.
+function ReferralPayouts({ onPaid }) {
+  const list = useApi('/api/finance/referral-rewards');
+  const [pay, paying] = useAction(async (x) => {
+    if (!(await confirmBox(`Chi ${money(x.reward_vnd)} thưởng giới thiệu cho ${x.referrer_name} (${x.referrer_code})? Kiểm tra đúng người trước khi đưa tiền.`, { okText: 'Chi tiền' }))) return;
+    const r = await fin(`/referral-rewards/${x.id}/pay`, 'POST');
+    toast(`Đã chi ${money(r.amount)}, phiếu chi ${r.voucher_no}`);
+  }, { after: () => { list.reload(); onPaid?.(); } });
+  if (!list.data?.length) return null;
+  return (
+    <Card title="Thưởng giới thiệu chờ chi" icon="handshake" id="ref-payouts">
+      <Table rows={list.data} columns={[
+        { key: 'referrer', label: 'Người giới thiệu', render: (x) => <>{x.referrer_name} <span className="muted">{x.referrer_code}</span></> },
+        { key: 'referee', label: 'Khách mới', render: (x) => <span className="muted">{x.referee_code}</span> },
+        { key: 'source_ref', label: 'Tính theo', render: (x) => `${x.source_ref} (${x.pct}% của ${money(x.base_vnd)})` },
+        { key: 'reward_vnd', label: 'Số tiền', num: true, render: (x) => money(x.reward_vnd) },
+        { key: 'act', label: '', render: (x) => <Button variant="pri" icon="banknote" busy={paying} data-pay-ref={x.id} onClick={() => pay(x)}>Chi tiền</Button> },
+      ]} />
+    </Card>
   );
 }

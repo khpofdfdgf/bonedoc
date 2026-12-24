@@ -62,6 +62,7 @@ module.exports = function (r, ctx, H) {
       sys.audit('pay_link_paid', 'receipt', fresh.receipt_id, { link: fresh.id, amount: fresh.amount, tx_ref: txRef });
       res = { link_id: fresh.id, receipt_id: fresh.receipt_id, payment_id: pay.id, voucher_no: pay.voucher_no, amount: fresh.amount };
     });
+    H.referralSyncReceipt?.(sys, res.receipt_id);   // người giới thiệu (CRM): khách mới trả đủ qua liên kết
     // Hóa đơn tự động (nếu cấu hình bật và gói có hóa đơn điện tử): làm sau khi tiền đã ghi nhận; lỗi hóa đơn không làm mất khoản thu.
     res.invoice = null;
     if (H.getSetting(db, 'online_auto_invoice', false) && ctx.hasFeature('einvoice')) {

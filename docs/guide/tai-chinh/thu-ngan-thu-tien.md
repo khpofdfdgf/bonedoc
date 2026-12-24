@@ -27,6 +27,8 @@ Menu **Thu ngân** dùng để thu tiền một lượt khám: chọn các kho�
 - Nhập mã vào ô **Voucher**, rời khỏi ô để hệ thống tính số giảm.
 - Voucher chỉ dành cho một nhóm dịch vụ hay một gói thì chỉ giảm trên các khoản phù hợp đang chọn.
 - Bệnh nhân hợp một khuyến mãi tự động thì dưới ô **Voucher** hiện tên khuyến mãi và số giảm. Bấm **Áp dụng** để dùng.
+- Khách có voucher **Thưởng giới thiệu** (do giới thiệu khách mới) cũng hiện gợi ý ở đây.
+- Thưởng giới thiệu bằng tiền mặt hiện ở thẻ **Thưởng giới thiệu chờ chi** cuối trang. Kiểm đúng người, bấm **Chi tiền**. Xem [Người giới thiệu](/huong-dan/cham-soc-khach-hang/nguoi-gioi-thieu).
 - Hoặc nhập **Giảm giá (%)** và **Lý do giảm**.
 - Giảm vượt giới hạn cần **Mã phê duyệt**. Xin mã ở phần **Phê duyệt và hoàn tiền** (xem dưới).
 

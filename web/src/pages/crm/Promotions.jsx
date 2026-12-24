@@ -33,8 +33,8 @@ export default function Promotions({ isMgr }) {
               empty="Chưa có chương trình khuyến mãi"
               emptyIcon="receipt"
               columns={[
-                { key: 'name', label: 'Tên', render: (p) => <>{p.name}{p.auto ? <> <Tag tone="ok" title={'Mã hệ thống ' + p.auto_code}>Tự áp dụng</Tag></> : null}</> },
-                { key: 'value', label: 'Giảm', render: (p) => <>{p.tiers?.length ? 'Theo bậc' : p.kind === 'percent' ? p.value + '%' : money(p.value)}{p.max_discount ? ` (tối đa ${money(p.max_discount)})` : ''}</> },
+                { key: 'name', label: 'Tên', render: (p) => <>{p.name}{p.auto ? <> <Tag tone="ok" title={'Mã hệ thống ' + p.auto_code}>Tự áp dụng</Tag></> : null}{p.system ? <> <Tag title="Do hệ thống tạo, cài đặt ở tab Người giới thiệu">Hệ thống</Tag></> : null}</> },
+                { key: 'value', label: 'Giảm', render: (p) => <>{p.system === 'referral' ? 'Theo từng voucher' : p.tiers?.length ? 'Theo bậc' : p.kind === 'percent' ? p.value + '%' : money(p.value)}{p.max_discount ? ` (tối đa ${money(p.max_discount)})` : ''}</> },
                 { key: 'cond', label: 'Điều kiện', render: (p) => <small>{condText(p)}</small> },
                 { key: 'start_date', label: 'Hiệu lực', render: (p) => `${p.start_date ?? ''} ${p.end_date ? '→ ' + p.end_date : ''}` },
                 { key: 'vouchers', label: 'Voucher', num: true },
@@ -44,7 +44,7 @@ export default function Promotions({ isMgr }) {
                 { key: 'status', label: 'Trạng thái', render: (p) => <Tag tone={p.status === 'active' ? 'ok' : 'warn'}>{p.status === 'active' ? 'Đang chạy' : 'Tạm dừng'}</Tag> },
                 {
                   key: 'act', label: '',
-                  render: (p) => isMgr && (
+                  render: (p) => isMgr && !p.system && (
                     <span className="inline">
                       <Button variant="ghost" icon="plus" onClick={() => issue(p)} disabled={busy}>Phát voucher</Button>
                       <Button variant="ghost" onClick={() => toggle(p)} disabled={busy}>{p.status === 'active' ? 'Tạm dừng' : 'Kích hoạt'}</Button>
@@ -69,7 +69,7 @@ export default function Promotions({ isMgr }) {
                 { key: 'promotion_name', label: 'Chương trình' },
                 { key: 'expires_at', label: 'Hạn', render: (v) => (v.expires_at || '').slice(0, 10) },
                 { key: 'used', label: 'Đã dùng / tối đa', num: true, render: (v) => `${v.used_count} / ${v.max_uses}` },
-                { key: 'source', label: 'Nguồn', render: (v) => (v.source === 'birthday' ? 'Sinh nhật' : v.source === 'auto' ? 'Tự áp dụng' : 'Thủ công') },
+                { key: 'source', label: 'Nguồn', render: (v) => ({ birthday: 'Sinh nhật', auto: 'Tự áp dụng', referral: 'Thưởng giới thiệu' })[v.source] || 'Thủ công' },
               ]}
             />
           )}
