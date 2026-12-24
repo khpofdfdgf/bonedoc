@@ -147,7 +147,7 @@ test('CRM là nguồn voucher duy nhất: ctx.services.vouchers check / redeem /
     assert.equal(r1.discount_vnd, 20000); assert.ok(r1.use_id);
     assert.equal(svc.redeem(q, { code, amount: 200000, ref: 'RC1' }).duplicate, true, 'cùng ref không trừ hai lần');
     assert.throws(() => svc.check(code, 200000), /hết lượt/);
-    assert.throws(() => svc.check('KHONGCO', 1000), /không tồn tại/);
+    assert.throws(() => svc.check('KHONGCO', 1000), /Mã không đúng: không có voucher này/);
     assert.deepEqual(svc.void(q, r1.use_id, 'hoàn hóa đơn'), { ok: true });
     assert.equal(svc.check(code, 200000).discount_vnd, 20000, 'trả lại lượt dùng');
     assert.throws(() => svc.void(q, r1.use_id, 'lần hai'), /Không thấy/);
