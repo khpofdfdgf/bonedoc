@@ -6,10 +6,13 @@ import { money } from '../../lib/format.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Icon, Select, Stat, Stats, Table, Tag, toast } from '../../ui/index.js';
 import { fin, METHODS, numOrU, RECEIPT_STATE, stateOf } from './common.js';
 import { printReceipt } from './receiptPrint.js';
+import QrScan from '../reception/QrScan.jsx';
+import { cleanScan } from '../../lib/scanner.js';
 
 const BLANK = { method: 'cash', amount: '', tendered: '', ref: '', bank: '', card_last4: '', voucher_code: '', discount_pct: '', discount_reason: '', approval_id: '', to_debt: false };
 
-export default function VisitBilling({ id, policyId, setPolicyId, shift, onShift, onReceipt, reloadKey }) {
+// scan: { code, seq } mã voucher vừa quẹt (đầu đọc cắm USB hoặc camera) ở trang Thu ngân: tự điền và kiểm tra ngay; onScanUsed báo đã xử lý.
+export default function VisitBilling({ id, policyId, setPolicyId, shift, onShift, onReceipt, reloadKey, scan, onScanUsed }) {
   const st = useApi(`/api/finance/visits/${id}/billing${policyId ? '?policy_id=' + policyId : ''}#${reloadKey}`);
   const ref = useRef(null);
   useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [id]);
@@ -17,13 +20,13 @@ export default function VisitBilling({ id, policyId, setPolicyId, shift, onShift
     <div ref={ref}>
       <Async state={st}>{(b) => (
         <Billing key={id} id={id} b={b} policyId={policyId} setPolicyId={setPolicyId} shift={shift} onShift={onShift}
-          onReceipt={onReceipt} reload={st.reload} />
+          onReceipt={onReceipt} reload={st.reload} scan={scan} onScanUsed={onScanUsed} />
       )}</Async>
     </div>
   );
 }
 
-function Billing({ id, b, policyId, setPolicyId, shift, onShift, onReceipt, reload }) {
+function Billing({ id, b, policyId, setPolicyId, shift, onShift, onReceipt, reload, scan, onScanUsed }) {
   // Gói đã mua của bệnh nhân và hợp đồng công ty (chỉ khi chưa có phiếu / bên thứ ba): lỗi thì bỏ qua như trang cũ
   const [packs, setPacks] = useState([]);
   const [contracts, setContracts] = useState([]);
@@ -71,6 +74,16 @@ function Billing({ id, b, policyId, setPolicyId, shift, onShift, onReceipt, relo
     } catch { setVch(0); setF((o) => ({ ...o, voucher_code: '' })); }
   };
   const auto = b.auto_promotion;
+  // Quẹt mã: điền vào ô Voucher và kiểm tra ngay (cùng đường kiểm tra như gõ tay). Chạy một lần cho mỗi lần quẹt.
+  const [cam, setCam] = useState(false);
+  const scanSeq = useRef(null);
+  useEffect(() => {
+    if (!scan?.code || scanSeq.current === scan.seq || !chosen.length) return;
+    scanSeq.current = scan.seq;
+    setF((o) => ({ ...o, voucher_code: scan.code }));
+    checkVoucher(scan.code);
+    onScanUsed?.();
+  }, [scan, chosen.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [pay, paying] = useAction(async () => {
     if (!chosen.length) { toast('Chọn ít nhất một khoản', true); return; }
@@ -151,12 +164,17 @@ function Billing({ id, b, policyId, setPolicyId, shift, onShift, onReceipt, relo
             )}
             <Field label="Voucher" hint={auto && !f.voucher_code ? <span data-auto-promo={auto.code}>Khuyến mãi tự động: {auto.promotion}, giảm {money(auto.discount_vnd)}.{' '}
               <button type="button" className="link" id="apply-auto-promo" onClick={() => checkVoucher(auto.code)}>Áp dụng</button></span> : undefined}>
-              <input placeholder="Mã giảm giá" value={f.voucher_code} onChange={set('voucher_code')} onBlur={() => checkVoucher()} />
+              <input placeholder="Mã giảm giá (có thể quẹt mã)" data-scan-target="voucher" autoComplete="off" value={f.voucher_code} onChange={set('voucher_code')} onBlur={() => checkVoucher()} />
             </Field>
             <Field label="Giảm giá (%)"><input type="number" min="0" max="100" step="0.1" value={f.discount_pct} onChange={set('discount_pct')} /></Field>
             <Field label="Lý do giảm"><input value={f.discount_reason} onChange={set('discount_reason')} /></Field>
             <Field label={`Mã phê duyệt (nếu vượt ${b.discount_limit_pct}%)`}><input type="number" value={f.approval_id} onChange={set('approval_id')} /></Field>
           </FormGrid>
+          <div className="toolbar">
+            <Button variant="ghost" icon="qr" id="scan-voucher-cam" onClick={() => setCam((c) => !c)}>{cam ? 'Đóng quét camera' : 'Quét voucher bằng camera'}</Button>
+            <span className="muted">Đầu đọc mã vạch: cứ quẹt, hệ thống tự điền và áp dụng voucher.</span>
+          </div>
+          {cam && <QrScan label="Mã voucher" placeholder="Quét hoặc gõ mã voucher rồi Enter" formats={['qr_code', 'code_128']} onText={(t) => { setCam(false); const c = cleanScan(t).toUpperCase(); setF((o) => ({ ...o, voucher_code: c })); checkVoucher(c); }} />}
           <label><input type="checkbox" checked={f.to_debt} onChange={set('to_debt')} /> Phần còn thiếu ghi công nợ</label>
           <div className="toolbar">
             {change ? <Tag tone={change[0]}>{change[1]}</Tag> : <span />}

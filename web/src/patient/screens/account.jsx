@@ -42,6 +42,12 @@ export default function Account({ me, profile }) {
         </div>
       </Section>
 
+      <Section title="Ưu đãi">
+        <div className="pa-list">
+          <Item icon="wallet" title="Ví voucher" sub="Voucher, nhập mã, hiện mã cho thu ngân quẹt" href="#vouchers" />
+        </div>
+      </Section>
+
       <Section title="Thông báo và chia sẻ">
         <div className="pa-list">
           <Item icon="bell" title="Hộp thư thông báo" right={unread ? <Badge tone="bad">{unread} mới</Badge> : null} href="#notifications" />

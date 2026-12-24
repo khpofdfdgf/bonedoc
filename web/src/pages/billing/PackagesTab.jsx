@@ -6,6 +6,8 @@ import { money, today } from '../../lib/format.js';
 import { useSession } from '../../lib/session.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Icon, Select, Table, Tag, promptBox, toast } from '../../ui/index.js';
 import { fin } from './common.js';
+import QrScan from '../reception/QrScan.jsx';
+import { cleanScan, useScanner } from '../../lib/scanner.js';
 
 const PK_STATUS = { active: 'Còn hạn', expired: 'Hết hạn', refunded: 'Đã hoàn' };
 
@@ -22,6 +24,20 @@ export function PackagesTab({ isBook }) {
   const curPk = f.package_id || String(firstPk?.id || '');
   // giá sau voucher + gợi ý khuyến mãi tự áp dụng (CRM) cho gói đang chọn
   const [code, setCode] = useState('');
+  // Quẹt mã voucher (đầu đọc mã vạch hoặc camera): điền ô mã giảm giá và tính giá ngay; chưa chọn bệnh nhân thì lấy khách của voucher (nếu voucher gắn riêng).
+  const [cam, setCam] = useState(false);
+  const applyScan = async (raw) => {
+    const c = cleanScan(raw).toUpperCase();
+    setF((o) => ({ ...o, voucher_code: c }));
+    setCode(c);
+    if (f.patient_id) return;
+    try {
+      const l = await fin('/vouchers/lookup?code=' + encodeURIComponent(c), 'GET', undefined, { quiet: true });
+      if (l.patient) { setPatients([[l.patient.id, l.patient.full_name]]); setF((o) => ({ ...o, patient_id: String(l.patient.id) })); toast('Voucher của ' + l.patient.full_name); }
+      else toast('Chọn bệnh nhân để áp dụng voucher', true);
+    } catch (e) { toast(e.message, true); }
+  };
+  useScanner(applyScan);
   const quote = useApi(curPk && f.patient_id ? `/api/finance/packages/${curPk}/quote?patient_id=${f.patient_id}${code ? '&code=' + encodeURIComponent(code) : ''}` : null);
   const [find] = useAction(async () => {
     const r = await fin(`/visits?date=all&q=${encodeURIComponent(pq)}`);
@@ -74,9 +90,11 @@ export function PackagesTab({ isBook }) {
                 options={[['cash', 'Tiền mặt'], ['card', 'Thẻ (POS)'], ...(isBook ? [['transfer', 'Chuyển khoản']] : [])]} />
               <input placeholder="Mã GD / chuẩn chi" value={f.ref_code} onChange={set('ref_code')} />
               <input placeholder="4 số cuối" maxLength={4} value={f.card_last4} onChange={set('card_last4')} />
-              <input placeholder="Mã giảm giá" aria-label="Mã giảm giá" value={f.voucher_code} onChange={set('voucher_code')} onBlur={() => setCode(f.voucher_code.trim())} />
+              <input placeholder="Mã giảm giá (có thể quẹt mã)" aria-label="Mã giảm giá" data-scan-target="voucher" autoComplete="off" value={f.voucher_code} onChange={set('voucher_code')} onBlur={() => setCode(f.voucher_code.trim())} />
+              <Button variant="ghost" type="button" icon="qr" id="pkg-scan-cam" onClick={() => setCam((c) => !c)}>{cam ? 'Đóng camera' : 'Quét voucher'}</Button>
               <Button variant="pri" type="submit" icon="banknote">Bán gói</Button>
             </form>
+            {cam && <QrScan label="Mã voucher" placeholder="Quét hoặc gõ mã voucher rồi Enter" formats={['qr_code', 'code_128']} onText={(t) => { setCam(false); applyScan(t); }} />}
             {f.patient_id && quote.error ? <p className="warn" role="alert">{quote.error.message}</p> : null}
             {qd && (
               <p data-pkg-quote="1">

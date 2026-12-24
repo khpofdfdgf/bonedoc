@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { patientIds, resolvePatient, appAudit } = require('./pa/common');
 const ext = require('./crm/ext');
 const referral = require('./crm/referral');
+const wallet = require('./crm/wallet');
 
 const STAFF = ['manager', 'receptionist', 'cashier'];
 const CAMPAIGN_ROLES = ['manager', 'receptionist'];
@@ -91,6 +92,7 @@ module.exports = {
     `);
     ext.migrate(db);
     referral.migrate(db);
+    wallet.migrate(db);
   },
 
   menu: [
@@ -655,6 +657,7 @@ module.exports = {
     });
 
     X = ext.routes(r, ctx, { STAFF, CAMPAIGN_ROLES, localDate, localIso, addDays, getPatient, balance, tableExists, CHANNELS, normPhone, optedOut, optOut, queryCustomers, maskPhone, isDnc, windowOf, adPrefix, nextWindow, smsGw, setting, clinicName, SOURCES, OPTOUT_HINT });
+    wallet.routes(r, ctx, { STAFF, getPatient, tableExists, localDate, addDays, balance }, X.voucherKit);   // ví voucher của người bệnh (app) và đổi điểm lấy voucher
     referral.routes(r, ctx, { STAFF, getPatient, tableExists, localDate, addDays });   // người giới thiệu (chỉ khách hàng, không cho bác sĩ / nhân viên)
   },
 };

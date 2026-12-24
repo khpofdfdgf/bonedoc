@@ -5,6 +5,7 @@ import { formData } from '../../lib/form.js';
 import { useAction, useApi } from '../../lib/hooks.js';
 import { money } from '../../lib/format.js';
 import { Async, Button, Card, Field, FormGrid, Select, Table, Tag, Toolbar, promptBox, toast } from '../../ui/index.js';
+import PointsVoucher from './PointsVoucher.jsx';
 
 export default function Promotions({ isMgr }) {
   const ps = useApi('/api/crm/promotions');
@@ -33,8 +34,8 @@ export default function Promotions({ isMgr }) {
               empty="Chưa có chương trình khuyến mãi"
               emptyIcon="receipt"
               columns={[
-                { key: 'name', label: 'Tên', render: (p) => <>{p.name}{p.auto ? <> <Tag tone="ok" title={'Mã hệ thống ' + p.auto_code}>Tự áp dụng</Tag></> : null}{p.system ? <> <Tag title="Do hệ thống tạo, cài đặt ở tab Người giới thiệu">Hệ thống</Tag></> : null}</> },
-                { key: 'value', label: 'Giảm', render: (p) => <>{p.system === 'referral' ? 'Theo từng voucher' : p.tiers?.length ? 'Theo bậc' : p.kind === 'percent' ? p.value + '%' : money(p.value)}{p.max_discount ? ` (tối đa ${money(p.max_discount)})` : ''}</> },
+                { key: 'name', label: 'Tên', render: (p) => <>{p.name}{p.auto ? <> <Tag tone="ok" title={'Mã hệ thống ' + p.auto_code}>Tự áp dụng</Tag></> : null}{p.system ? <> <Tag title={p.system === 'points' ? 'Do hệ thống tạo, cài đặt ở thẻ Đổi điểm lấy voucher' : 'Do hệ thống tạo, cài đặt ở tab Người giới thiệu'}>Hệ thống</Tag></> : null}</> },
+                { key: 'value', label: 'Giảm', render: (p) => <>{p.system ? 'Theo từng voucher' : p.tiers?.length ? 'Theo bậc' : p.kind === 'percent' ? p.value + '%' : money(p.value)}{p.max_discount ? ` (tối đa ${money(p.max_discount)})` : ''}</> },
                 { key: 'cond', label: 'Điều kiện', render: (p) => <small>{condText(p)}</small> },
                 { key: 'start_date', label: 'Hiệu lực', render: (p) => `${p.start_date ?? ''} ${p.end_date ? '→ ' + p.end_date : ''}` },
                 { key: 'vouchers', label: 'Voucher', num: true },
@@ -56,6 +57,7 @@ export default function Promotions({ isMgr }) {
           )}
         </Async>
       </Card>
+      <PointsVoucher isMgr={isMgr} />
       <CheckVoucher />
       <Card title="Voucher gần đây" icon="receipt">
         <Async state={vs}>
@@ -69,7 +71,7 @@ export default function Promotions({ isMgr }) {
                 { key: 'promotion_name', label: 'Chương trình' },
                 { key: 'expires_at', label: 'Hạn', render: (v) => (v.expires_at || '').slice(0, 10) },
                 { key: 'used', label: 'Đã dùng / tối đa', num: true, render: (v) => `${v.used_count} / ${v.max_uses}` },
-                { key: 'source', label: 'Nguồn', render: (v) => ({ birthday: 'Sinh nhật', auto: 'Tự áp dụng', referral: 'Thưởng giới thiệu' })[v.source] || 'Thủ công' },
+                { key: 'source', label: 'Nguồn', render: (v) => ({ birthday: 'Sinh nhật', auto: 'Tự áp dụng', referral: 'Thưởng giới thiệu', points: 'Đổi điểm' })[v.source] || 'Thủ công' },
               ]}
             />
           )}

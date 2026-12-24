@@ -1,13 +1,13 @@
 // Quét mã QR bằng camera (BarcodeDetector, nếu trình duyệt hỗ trợ). Luôn có ô nhập tay/dán mã thay thế
 // (đầu đọc mã vạch USB gõ như bàn phím nên cũng nhập được vào ô này).
-// Dùng: <QrScan label=".." placeholder=".." onText={(text) => ...} />
+// Dùng: <QrScan label=".." placeholder=".." onText={(text) => ...} formats={['qr_code', 'code_128']} />   (formats: loại mã camera đọc, mặc định chỉ QR)
 // Camera tự dừng khi quét được mã, khi bấm "Đóng camera" và khi rời trang / gỡ thành phần.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, toast } from '../../ui/index.js';
 
 export const qrSupported = () => typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
 
-export default function QrScan({ label = 'Mã quét', placeholder = 'Quét hoặc dán mã rồi nhấn Enter', onText, camera = true }) {
+export default function QrScan({ label = 'Mã quét', placeholder = 'Quét hoặc dán mã rồi nhấn Enter', onText, camera = true, formats = ['qr_code'] }) {
   const input = useRef(null);
   const video = useRef(null);
   const stream = useRef(null);
@@ -36,7 +36,7 @@ export default function QrScan({ label = 'Mã quét', placeholder = 'Quét hoặ
 
   const start = async () => {
     try {
-      const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const det = new window.BarcodeDetector({ formats });
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       if (!alive.current) { s.getTracks().forEach((t) => t.stop()); return; }
       stream.current = s;

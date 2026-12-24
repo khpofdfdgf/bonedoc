@@ -6,7 +6,7 @@ import './lk.css';
 
 export const camSupported = () => typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
 
-export default function QrCam({ onText, label = 'Quét mã QR bằng camera' }) {
+export default function QrCam({ onText, label = 'Quét mã QR bằng camera', formats = ['qr_code'] }) {
   const video = useRef(null);
   const stream = useRef(null);
   const raf = useRef(0);
@@ -28,7 +28,7 @@ export default function QrCam({ onText, label = 'Quét mã QR bằng camera' }) 
   const start = async () => {
     setErr('');
     try {
-      const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const det = new window.BarcodeDetector({ formats });
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       if (!alive.current) { s.getTracks().forEach((t) => t.stop()); return; }
       stream.current = s;

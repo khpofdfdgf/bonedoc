@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useAction, useApi, useDebounced } from '../lib/hooks.js';
 import { money, today } from '../lib/format.js';
+import { api } from '../lib/api.js';
+import { cleanScan, useScanner } from '../lib/scanner.js';
 import { Async, Button, Card, Table, Tag, Icon, confirmBox, toast } from '../ui/index.js';
 import { fin, PAYER } from './billing/common.js';
 import VisitBilling from './billing/VisitBilling.jsx';
@@ -34,6 +36,33 @@ export default function FinBilling() {
   });
   const cur = shift.data?.shift;
 
+  // Quẹt mã voucher (đầu đọc mã vạch giả bàn phím): đang mở hóa đơn thì áp dụng vào hóa đơn đó; chưa mở thì tra mã -> khách -> lượt khám hôm nay chưa thu.
+  // Mã không phải voucher (vd. mã bệnh nhân quẹt vào ô tìm) thì coi như gõ vào ô tìm.
+  const [scan, setScan] = useState(null);
+  const onScanned = async (raw) => {
+    const code = cleanScan(raw).toUpperCase();
+    if (vid) { setScan({ code, seq: Date.now() }); return; }
+    let l;
+    try { l = await api('/api/finance/vouchers/lookup?code=' + encodeURIComponent(code), 'GET', undefined, { quiet: true }); }
+    catch {
+      const text = cleanScan(raw);
+      setQ(text);
+      try {
+        const rows = await fin(`/visits?date=${all ? 'all' : (date || today())}&q=${encodeURIComponent(text)}`);
+        list.setData(rows);
+        if (rows.length === 1) openVisit(rows[0].id);
+      } catch { /* đã có thông báo lỗi */ }
+      return;
+    }
+    if (l.auto) { toast('Đây là khuyến mãi tự áp dụng, không cần quẹt mã.', true); return; }
+    const who = l.patient ? l.patient.full_name : null;
+    if (l.visits.length === 1) { openVisit(l.visits[0].id); setScan({ code, seq: Date.now() }); toast(`Voucher của ${who}: mở lượt khám ${l.visits[0].code}`); }
+    else if (l.visits.length > 1) toast(`Voucher của ${who}: hôm nay có ${l.visits.length} lượt khám chưa thu. Chọn lượt cần thu rồi quẹt lại.`, true);
+    else if (who) toast(`Voucher của ${who} nhưng hôm nay chưa có lượt khám nào cần thu.`, true);
+    else toast('Mở hóa đơn cần thu rồi quẹt lại mã này.', true);
+  };
+  useScanner(onScanned);
+
   return (
     <div data-page="fin_billing">
       <form className="toolbar" onSubmit={(e) => { e.preventDefault(); search(); }}>
@@ -62,7 +91,7 @@ export default function FinBilling() {
 
       {vid && (
         <VisitBilling id={vid} policyId={policyId} setPolicyId={setPolicyId} shift={cur} reloadKey={tick}
-          onShift={() => shift.reload()} onReceipt={(id) => setRid(id)} />
+          onShift={() => shift.reload()} onReceipt={(id) => setRid(id)} scan={scan} onScanUsed={() => setScan(null)} />
       )}
       {rid && <ReceiptPanel key={rid} id={rid} onChanged={() => { shift.reload(); setTick((n) => n + 1); }} onRefundRequested={() => setTick((n) => n + 1)} />}
       <ApprovalsPanel refreshKey={tick} />

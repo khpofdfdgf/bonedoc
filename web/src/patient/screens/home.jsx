@@ -18,6 +18,7 @@ const QUICK = [
   { href: '#meds', icon: 'pill', label: 'Thuốc' },
   { href: '#link_claim', icon: 'qr', label: 'Nhận hồ sơ' },
   { href: '#my_code', icon: 'id-card', label: 'Mã của tôi' },
+  { href: '#vouchers', icon: 'wallet', label: 'Ví voucher' },
 ];
 
 let loaded = null;

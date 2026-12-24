@@ -27,6 +27,8 @@ Menu **Thu ngân** dùng để thu tiền một lượt khám: chọn các kho�
 - Nhập mã vào ô **Voucher**, rời khỏi ô để hệ thống tính số giảm.
 - Voucher chỉ dành cho một nhóm dịch vụ hay một gói thì chỉ giảm trên các khoản phù hợp đang chọn.
 - Bệnh nhân hợp một khuyến mãi tự động thì dưới ô **Voucher** hiện tên khuyến mãi và số giảm. Bấm **Áp dụng** để dùng.
+- **Quẹt mã:** khách mở voucher trong app (mã QR hoặc mã vạch), thu ngân quẹt bằng đầu đọc mã vạch cắm USB hoặc Bluetooth. Không cần bấm vào ô nào: hệ thống tự điền ô **Voucher** và tính số giảm ngay. Chưa mở hóa đơn mà quẹt mã gắn riêng cho khách thì hệ thống mở luôn lượt khám chưa thu hôm nay của khách đó (nếu chỉ có một). Không có đầu đọc thì bấm **Quét voucher bằng camera** (máy tính bảng, điện thoại) hoặc gõ mã.
+- Quẹt sai báo rõ: mã không đúng, hết hạn, của khách khác, chưa đạt điều kiện. Mã giảm giá vẫn được kiểm tra như khi gõ tay. Bán gói ở trang Gói khám cũng quẹt được.
 - Khách có voucher **Thưởng giới thiệu** (do giới thiệu khách mới) cũng hiện gợi ý ở đây.
 - Thưởng giới thiệu bằng tiền mặt hiện ở thẻ **Thưởng giới thiệu chờ chi** cuối trang. Kiểm đúng người, bấm **Chi tiền**. Xem [Người giới thiệu](/huong-dan/cham-soc-khach-hang/nguoi-gioi-thieu).
 - Hoặc nhập **Giảm giá (%)** và **Lý do giảm**.

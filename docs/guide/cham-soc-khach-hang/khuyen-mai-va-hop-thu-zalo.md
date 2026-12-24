@@ -20,6 +20,15 @@ Hai tab của menu **Chiến dịch**: **Khuyến mãi và voucher** và **Zalo 
 4. Ở thẻ **Chương trình**, bấm **Phát voucher** và nhập số voucher (1-500). Bấm **Tạm dừng** hoặc **Kích hoạt** để đổi trạng thái.
 5. Khi khách đưa mã, vào thẻ **Kiểm tra voucher**, nhập **Mã voucher** và **Số tiền hóa đơn (đ)**, bấm **Kiểm tra** để biết số còn phải thu.
 
+## Voucher điện tử trong app và đổi điểm
+
+Voucher gắn riêng cho khách (phát riêng, thưởng giới thiệu, sinh nhật, đổi điểm) và mã khách đã nhập tự hiện trong [Ví voucher](/huong-dan/app-nguoi-benh/vi-voucher) của app. Khách nhập mã dùng một lần thì mã được gắn riêng cho khách đó. Mã dùng chung nhiều lượt chỉ được lưu vào ví. Ở quầy thu ngân [quẹt mã](/huong-dan/tai-chinh/thu-ngan-thu-tien) là xong. Nhập sai quá 10 lần mỗi giờ thì tài khoản bị khóa tạm.
+
+Thẻ **Đổi điểm lấy voucher** (tab **Khuyến mãi và voucher**, chỉ quản lý chỉnh, mặc định tắt):
+- Bật, rồi đặt số điểm mỗi bậc, số tiền giảm mỗi bậc, số điểm tối thiểu và hạn voucher.
+- Khách tích 1 điểm cho mỗi 10.000đ thanh toán, nên hãy đặt mức giảm thấp hơn số tiền đã chi (ví dụ 100 điểm = 100.000đ là khoảng 10%).
+- Điểm trừ ngay khi khách đổi; voucher gắn riêng khách, dùng một lần. Chương trình **Đổi điểm lấy voucher** (nhãn **Hệ thống**) tự tạo, không bật/tắt ở bảng chương trình.
+
 ## Zalo và hộp thư
 1. Tab **Zalo và hộp thư** cho biết kết nối Zalo OA đang hoạt động hay mất kết nối và số giờ token còn lại. Quản lý bấm **Làm mới token** khi cần.
 2. Thẻ **Gửi thông báo ZNS**: nhập **ID bệnh nhân**, **Mã mẫu ZNS**, **Tham số**, bấm **Gửi ZNS**.

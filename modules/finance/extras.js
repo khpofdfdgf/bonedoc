@@ -163,6 +163,21 @@ function routes(r, ctx, H) {
     }
     return checkVoucher(q, q.query.code, base, today(), q.query.patient_id ? Number(q.query.patient_id) : null, items);
   });
+  // Quét mã ở quầy khi chưa mở hóa đơn nào: mã thuộc khách nào, khách đó có đúng một lượt khám hôm nay chưa thu thì mở luôn. Không ghi gì (việc giảm giá vẫn qua /vouchers/check).
+  r.get(`${P}/vouchers/lookup`, CASH, (q) => {
+    const svc = ctx.services.vouchers;
+    if (!svc?.lookup) q.fail(404, 'Mã không đúng: chưa có kho voucher');
+    const l = svc.lookup(q.query.code);
+    const patient = l.patient_id ? db.get('SELECT id, code, full_name FROM patients WHERE id = ? AND deleted_at IS NULL', l.patient_id) ?? null : null;
+    let visits = [];
+    if (patient) {
+      const sc = L.opScope(db, q, 'v.branch_id');
+      visits = db.all(`SELECT v.id, v.code FROM visits v WHERE v.patient_id = ? AND v.status <> 'cancelled' AND substr(v.registered_at,1,10) = ? AND ${sc.sql}
+        AND NOT EXISTS (SELECT 1 FROM fin_receipts x WHERE x.visit_id = v.id AND x.status = 'active') ORDER BY v.id`, patient.id, today(), ...sc.params);
+    }
+    q.audit('view', 'voucher_scan', l.code, { patient_id: patient?.id ?? null });
+    return { code: l.code, promotion: l.promotion, auto: l.auto, patient, visits };
+  });
   r.get(`${P}/reports/discounts`, H.REPORT, (q) => {   // giảm giá theo lý do và người áp dụng (phạm vi báo cáo khu vực)
     const { from, to } = period(q); q.audit('report', 'discounts', null, { from, to, region_id: q.query.region_id ?? null, branch_id: q.query.branch_id ?? null });
     const rs = L.reportScope(db, q, 'r.branch_id');

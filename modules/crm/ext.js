@@ -355,7 +355,8 @@ function routes(r, ctx, H) {
   r.get('/api/crm/promotions', STAFF, () => db.all('SELECT * FROM crm_promotions ORDER BY id DESC').map(promoView));
   r.put('/api/crm/promotions/:id', MGR, (q) => {
     if (!['active', 'paused'].includes(q.body.status)) fail(400, 'Trạng thái không hợp lệ');
-    if (db.get('SELECT system FROM crm_promotions WHERE id = ?', Number(q.params.id))?.system) fail(409, 'Chương trình do hệ thống tạo: bật / tắt ở tab Người giới thiệu');
+    const sys = db.get('SELECT system FROM crm_promotions WHERE id = ?', Number(q.params.id))?.system;
+    if (sys) fail(409, sys === 'points' ? 'Chương trình do hệ thống tạo: bật / tắt ở mục "Đổi điểm lấy voucher" (tab Khuyến mãi và voucher)' : 'Chương trình do hệ thống tạo: bật / tắt ở tab Người giới thiệu');
     if (!db.run('UPDATE crm_promotions SET status = ? WHERE id = ?', q.body.status, Number(q.params.id)).changes) fail(404, 'Không thấy chương trình');
     q.audit('update', 'crm_promotion', q.params.id, { status: q.body.status }); return { ok: true };
   });
@@ -377,7 +378,7 @@ function routes(r, ctx, H) {
   // ref: mã giao dịch đang tạo (để điều kiện "khách mới" không tính chính giao dịch này).
   function checkVoucher(code, amount, patientId, items = null, ref = null) {
     const v = db.get('SELECT * FROM crm_vouchers WHERE code = ?', String(code || '').trim().toUpperCase());
-    if (!v) fail(404, 'Voucher không tồn tại');
+    if (!v) fail(404, 'Mã không đúng: không có voucher này trong hệ thống. Kiểm tra lại mã hoặc quẹt lại.');
     const pr = db.get('SELECT * FROM crm_promotions WHERE id = ?', v.promotion_id), today = localDate();
     if (v.status !== 'active') fail(409, 'Voucher đã bị hủy');
     if (v.expires_at && today > v.expires_at.slice(0, 10)) fail(409, `Voucher đã hết hạn (${v.expires_at.slice(0, 10)})`);
@@ -462,6 +463,12 @@ function routes(r, ctx, H) {
     redeem: (q, o = {}) => redeemCore(q, { code: o.code, amount: o.amount, patientId: o.patient_id ?? null, ref: o.ref ?? null, items: o.items ?? null }),
     void: (q, useId, reason) => voidUse(q, useId, reason),
     auto: (amount, patientId, items) => bestAuto(amount, patientId, items),
+    // Tra mã vừa quét ở quầy (chưa biết đơn): voucher thuộc khách nào, chương trình nào, còn dùng được không. Không ghi gì.
+    lookup: (code) => {
+      const v = db.get('SELECT * FROM crm_vouchers WHERE code = ?', String(code || '').trim().toUpperCase()) || fail(404, 'Mã không đúng: không có voucher này trong hệ thống');
+      const pr = db.get('SELECT * FROM crm_promotions WHERE id = ?', v.promotion_id);
+      return { code: v.code, promotion: pr.name, source: v.source, auto: v.source === 'auto', patient_id: v.patient_id ?? null };
+    },
   };
   // Khoản của một phiếu thu (để tính "Áp dụng cho" khi ghi nhận theo receipt_id)
   const receiptItems = (rid) => db.all(`SELECT i.kind, i.patient_amount AS amount, vs.service_id, s.category FROM fin_receipt_items i
@@ -861,6 +868,8 @@ function routes(r, ctx, H) {
     costOf: (channel) => COST_PER_MSG[channel] ?? 0,
     zaloEnsure,
     refreshSegment,
+    // Cho ví voucher của người bệnh (modules/crm/wallet.js): đọc điều kiện chương trình, không đổi luật kiểm tra voucher.
+    voucherKit: { scopeOf, tiersOf, scopeLabel, isNewPatient },
   };
 }
 
