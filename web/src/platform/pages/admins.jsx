@@ -25,6 +25,11 @@ export default function Admins() {
   const [act] = useAction(async (a, kind) => {
     const pw = await askPw();
     if (pw == null) return;
+    if (kind === 'logout') {
+      const r = await api(`/api/platform/admins/${a.id}/logout-all`, 'POST', { confirm_password: pw });
+      toast(r.count ? `Đã đăng xuất ${r.count} phiên của ${a.username}` : `${a.username} không có phiên nào đang đăng nhập`);
+      return;
+    }
     if (kind === 'reset') {
       const r = await api(`/api/platform/admins/${a.id}/reset`, 'POST', { confirm_password: pw });
       setTemp({ username: r.username, password: r.temp_password });
@@ -68,12 +73,14 @@ export default function Admins() {
             { key: 'role', label: 'Vai trò', render: (a) => <Tag tone={a.role === 'super' ? 'warn' : undefined}>{ROLE_NAME[a.role] || a.role}</Tag> },
             { key: 'status', label: 'Trạng thái', render: (a) => (!a.active ? <Tag tone="bad">Đã khóa</Tag> : a.must_change_password ? <Tag>Chờ đổi mật khẩu</Tag> : <Tag tone="ok">Đang dùng</Tag>) },
             { key: 'totp', label: '2FA', render: (a) => (a.totp_enabled ? 'Bật' : 'Chưa') },
+            { key: 'sessions', label: 'Phiên đang mở', render: (a) => <span data-f="sessions">{a.sessions}</span> },
             { key: 'last_login', label: 'Đăng nhập gần nhất', render: (a) => (a.last_login ? date(a.last_login) : '') },
             {
               key: 'act', label: '', render: (a) => (a.id === admin.id ? <span className="muted">Tài khoản của bạn</span> : (
                 <span className="inline">
                   <Button variant="ghost" data-act="role" onClick={() => act(a, 'role')}>{a.role === 'super' ? 'Đổi thành Quản lý' : 'Đổi thành Toàn quyền'}</Button>
                   <Button variant="ghost" data-act="active" onClick={() => act(a, 'active')}>{a.active ? 'Khóa' : 'Mở khóa'}</Button>
+                  <Button variant="ghost" data-act="logout" disabled={!a.sessions} onClick={() => act(a, 'logout')}>Đăng xuất mọi thiết bị</Button>
                   <Button variant="ghost" data-act="reset" onClick={() => act(a, 'reset')}>Đặt lại mật khẩu</Button>
                 </span>
               )),

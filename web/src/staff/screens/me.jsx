@@ -47,6 +47,12 @@ export default function Me({ me }) {
           <Item icon="receipt" title="Phiếu lương, hợp đồng" sub="Tải PDF của chính mình" href="#me_payslips" />
         </div>
       </Section>)}
+      <Section title="Bảo mật đăng nhập">
+        <div className="pa-list">
+          <Item icon="shield" title="Phiên đăng nhập" sub="Thiết bị đang đăng nhập, đăng xuất từ xa" href="#me_sessions" />
+          {me.user.kind !== 'partner' && <Item icon="qr" title="Quét mã đăng nhập máy tính" sub="Đăng nhập máy tính bằng điện thoại này" href="#me_qrlogin" />}
+        </div>
+      </Section>
       <Section title="Trên máy này">
         <div className="pa-list">
           <Toggle label="Thông báo đẩy" sub={push === 'unsupported' ? 'Trình duyệt chưa hỗ trợ (iPhone: cài app vào màn hình chính trước)' : push === 'denied' ? 'Đã bị chặn trong cài đặt trình duyệt' : 'Kết quả nguy kịch, việc mới cần làm'}

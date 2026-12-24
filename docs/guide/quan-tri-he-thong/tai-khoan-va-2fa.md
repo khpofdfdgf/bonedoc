@@ -16,6 +16,12 @@ Mục **Tài khoản & 2FA** cho biết tên đăng nhập và trạng thái **X
 2. Nhập mã 6 số hiện trong ứng dụng.
 3. App hiện các **mã dự phòng**. Chép và cất ở nơi an toàn, rồi xác nhận. App báo "Đã bật xác thực 2 lớp".
 
+## Phiên đăng nhập và cảnh báo thiết bị mới
+Phần **Phiên đăng nhập** ngay dưới biểu mẫu liệt kê các thiết bị đang đăng nhập tài khoản của bạn (thiết bị, mạng đã che bớt, giờ đăng nhập, lần hoạt động gần nhất; máy đang dùng có nhãn **Thiết bị này**).
+- **Đăng xuất phiên này** tắt một thiết bị; **Đăng xuất mọi thiết bị khác** chỉ giữ máy đang dùng.
+- Đăng nhập từ thiết bị mà 90 ngày qua chưa thấy thì hiện cảnh báo ở đầu trang. Tài khoản có email và hệ thống đã cấu hình gửi email thì nhận thêm thư. Không phải bạn thì đổi mật khẩu ngay.
+- Tài khoản **Toàn quyền** có thêm nút **Đăng xuất mọi thiết bị** của quản trị khác ở [Tài khoản quản trị](/huong-dan/quan-tri-he-thong/tai-khoan-quan-tri) (cần nhập mật khẩu của mình). Xem thêm [Phiên đăng nhập, cảnh báo và đăng nhập bằng mã QR](/huong-dan/bat-dau/phien-dang-nhap).
+
 ## Lưu ý
 - Cổng này chưa có chức năng tự tắt 2FA hay tạo lại mã dự phòng. Mất cả điện thoại lẫn mã dự phòng thì nhờ một tài khoản **Toàn quyền** khác bấm **Đặt lại mật khẩu** ở [Tài khoản quản trị](/huong-dan/quan-tri-he-thong/tai-khoan-quan-tri). Không còn ai thì liên hệ nhà phát triển, không tự sửa `platform.db`.
 - Lần cài đầu, đổi mật khẩu và bật 2FA ngay, rồi xóa tệp `sysadmin-initial-password.txt`. Xem [Cài đặt lần đầu](/huong-dan/van-hanh/cai-dat).

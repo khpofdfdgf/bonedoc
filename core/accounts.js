@@ -117,7 +117,7 @@ function registerAccountRoutes(r, env) {
   function finishLogin(q, u, via) {
     db.run('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?', u.id);
     db.run('DELETE FROM sessions WHERE expires_at < ?', nowIso());
-    newSession(q, u.id);
+    newSession(q, u.id, { login: true });   // login: so thiết bị, báo thiết bị lạ (core/sessions.js)
     audit(u, q.ip)('login', 'user', u.id, via ? { second_factor: via } : null);
     return { ok: true, must_change_password: !!u.must_change_password, must_setup_2fa: require2fa(u) && !u.totp_enabled };
   }
@@ -250,6 +250,7 @@ function registerAccountRoutes(r, env) {
       menu: menus.filter(m => visibleMenu(m, q.user)),
       tenant: t ? { code: t.code, name: t.name, status: t.status, plan_code: t.plan_code, plan_name: t.plan_name, features: t.features, limits: t.limits } : null,
       must_setup_2fa: require2fa(q.user) && !q.user.totp_enabled,
+      login_alerts: db.get('SELECT COUNT(*) n FROM login_alerts WHERE user_id = ? AND read_at IS NULL', q.user.id).n,   // cảnh báo đăng nhập thiết bị lạ chưa xem
       scope: q.scope.summary(),
     };
   });

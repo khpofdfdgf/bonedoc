@@ -9,6 +9,7 @@ import { Icon, Logo, Loading, toast } from '../ui/index.js';
 import { organize } from './organize.js';
 import PageHost from './PageHost.jsx';
 import { AuthCard, BackupCodes, ContactForm, PasswordForm, TotpManage, TotpSetup } from './auth/index.jsx';
+import { SessionsPanel } from './auth/Sessions.jsx';
 
 function useMedia(q) {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -31,14 +32,15 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
   const [stored, setStored] = useStored('clinic.nav.collapsed', 0);
   const collapsed = !narrow && !!stored;
   const [drawer, setDrawer] = useState(false);
-  const [panel, setPanel] = useState(null);   // 'password' | '2fa' | 'contact' | null
+  const [panel, setPanel] = useState(null);   // 'password' | '2fa' | 'contact' | 'sessions' | null
+  const sessRoute = route.key === 'phien-dang-nhap';   // đường dẫn #phien-dang-nhap (trong thư báo thiết bị lạ) mở thẳng Phiên đăng nhập
   const item = items.find((m) => m.key === route.key) || null;
 
   // Địa chỉ trống/không hợp lệ -> mục đầu tiên (không thêm lịch sử)
   useEffect(() => {
-    if (!item && items.length) { history.replaceState(null, '', href(items[0].key)); window.dispatchEvent(new HashChangeEvent('hashchange')); }
-  }, [item, items]);
-  useEffect(() => { setPanel(null); setDrawer(false); }, [route.key, route.nonce]);
+    if (!item && items.length && !sessRoute) { history.replaceState(null, '', href(items[0].key)); window.dispatchEvent(new HashChangeEvent('hashchange')); }
+  }, [item, items, sessRoute]);
+  useEffect(() => { setPanel(sessRoute ? 'sessions' : null); setDrawer(false); }, [route.key, route.nonce]);   // eslint-disable-line react-hooks/exhaustive-deps -- chỉ khi đổi trang
   useEffect(() => { document.body.classList.remove('bare'); return () => { document.body.classList.add('bare'); document.body.classList.remove('collapsed', 'drawer-open'); }; }, []);
   useEffect(() => { document.body.classList.toggle('collapsed', collapsed); }, [collapsed]);
   useEffect(() => { document.body.classList.toggle('drawer-open', narrow && drawer); }, [narrow, drawer]);
@@ -49,7 +51,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
     return () => document.removeEventListener('keydown', k);
   }, []);
   useEffect(() => {
-    const t = panel === 'password' ? 'Đổi mật khẩu' : panel === '2fa' ? 'Bảo mật (2FA)' : panel === 'contact' ? 'Email, số điện thoại đăng nhập' : item?.label;
+    const t = panel === 'password' ? 'Đổi mật khẩu' : panel === '2fa' ? 'Bảo mật (2FA)' : panel === 'contact' ? 'Email, số điện thoại đăng nhập' : panel === 'sessions' ? 'Phiên đăng nhập' : item?.label;
     document.title = t ? t + ' - Phòng khám' : 'Phòng khám';
   }, [panel, item]);
 
@@ -57,7 +59,8 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
   const menuTitle = narrow ? 'Mở menu' : collapsed ? 'Mở rộng menu' : 'Thu gọn menu';
   const shown = (me.user.roles || []).filter((r) => !(me.user.kind === 'owner' && r === 'admin'));
   const t = me.tenant;
-  const open = (p) => { setPanel(p); setDrawer(false); };
+  const open = (p) => { if (p === 'sessions') go('phien-dang-nhap'); else setPanel(p); setDrawer(false); };
+  const closeSessions = () => { setPanel(null); if (sessRoute && items.length) go(items[0].key); };
 
   let content;
   if (panel === 'password') {
@@ -66,6 +69,8 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
     content = <TwoFactorPanel onBack={() => setPanel(null)} onDone={() => { setPanel(null); reload(); }} />;
   } else if (panel === 'contact') {
     content = <ContactPanel onBack={() => setPanel(null)} />;
+  } else if (panel === 'sessions') {
+    content = <SessionsPanel onBack={closeSessions} onSeen={reload} />;
   } else if (item) {
     content = <PageHost key={item.key + ':' + route.nonce} item={item} params={route.params} />;
   } else if (!items.length) {
@@ -108,6 +113,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
             <button id="hd" type="button" className="ghost btn-icon" data-href={`/api/platform/public/guide/go${item ? '?menu=' + encodeURIComponent(item.key) : ''}`} onClick={(e) => window.open(e.currentTarget.dataset.href, '_blank', 'noopener')} title="Hướng dẫn" aria-label="Hướng dẫn"><b aria-hidden="true">?</b></button>
             <button id="sec" type="button" className="ghost btn-icon" title="Bảo mật (2FA)" aria-label="Bảo mật (2FA)" onClick={() => open('2fa')}><Icon name="shield" /></button>
             {me.user.kind !== 'partner' && <button id="ct" type="button" className="ghost btn-icon" title="Email, số điện thoại đăng nhập" aria-label="Email, số điện thoại đăng nhập" onClick={() => open('contact')}><Icon name="id-card" /></button>}
+            <button id="ses" type="button" className="ghost btn-icon" title="Phiên đăng nhập" aria-label="Phiên đăng nhập" onClick={() => open('sessions')}><Icon name="globe" />{me.login_alerts > 0 && <span className="role bad" aria-label="Có cảnh báo">{me.login_alerts}</span>}</button>
             <button id="pw" type="button" className="ghost btn-icon" title="Đổi mật khẩu" aria-label="Đổi mật khẩu" onClick={() => open('password')}><Icon name="key" /></button>
             <button id="lo" type="button" className="ghost btn-icon" title="Thoát" aria-label="Thoát" onClick={onLogout}><Icon name="logout" /></button>
           </span>
@@ -116,7 +122,15 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
           <span className="ph-icon"><Icon name={item.icon} size={22} /></span>
           <div><h2>{item.label}</h2><div className="ph-group">{item.groupLabel}</div></div>
         </>}</div>
-        <main id="main">{content}</main>
+        <main id="main">
+          {me.login_alerts > 0 && panel !== 'sessions' && (
+            <div className="card warn" id="login-alert-banner" role="alert">
+              Có đăng nhập vào tài khoản của bạn từ thiết bị mới. Nếu không phải bạn, hãy đổi mật khẩu ngay.{' '}
+              <button type="button" className="link" onClick={() => open('sessions')}>Xem phiên đăng nhập</button>
+            </div>
+          )}
+          {content}
+        </main>
       </div>
     </SessionContext.Provider>
   );

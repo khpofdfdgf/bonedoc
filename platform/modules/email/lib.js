@@ -43,6 +43,9 @@ const TEMPLATES = {
     text: 'Phiếu lương kỳ {period} của bạn tại {clinic} đã sẵn sàng.\nĐăng nhập phần mềm để xem: {link}\n\nThư này không kèm số tiền.' },
   backup_alert: { kind: 'notice', label: 'Cảnh báo sao lưu (gửi quản trị)', subject: 'Cảnh báo sao lưu: {problem}',
     text: '{clinic}: {problem} (lúc {time}).\nĐăng nhập phần mềm, vào mục sao lưu để kiểm tra.' },
+  // Cảnh báo đăng nhập từ thiết bị mới (nhân viên và quản trị nền tảng). Chỉ nêu giờ, loại thiết bị, mạng đã che bớt; không có mật khẩu hay mã.
+  login_alert: { kind: 'notice', label: 'Cảnh báo đăng nhập từ thiết bị mới (gửi nhân viên, quản trị)', subject: 'Đăng nhập mới vào tài khoản {clinic}',
+    text: 'Tài khoản của bạn tại {clinic} vừa đăng nhập từ một thiết bị mới.\n\nLúc: {time} (giờ Việt Nam)\nThiết bị: {device}\nMạng: {network}\n\nXem và đăng xuất các thiết bị đang đăng nhập: {link}\n\nNếu không phải bạn, hãy đổi mật khẩu ngay và báo quản trị phòng khám.' },
   test: { kind: 'notice', label: 'Thư thử của admin hệ thống', subject: 'Bonedoc: thư thử nghiệm',
     text: 'Đây là thư thử nghiệm của hệ thống Bonedoc, gửi lúc {time}.' },
 };

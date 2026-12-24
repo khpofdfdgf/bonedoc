@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { clinic, onAuthEvent, raw, setClinic } from '../lib/api.js';
 import { AskHost, Loading, Toaster, toast } from '../ui/index.js';
 import { AuthCard, BackupCodes, LoginForm, OtpForm, PasswordForm, TotpSetup } from './auth/index.jsx';
+import { QrLogin } from './auth/QrLogin.jsx';
 import Layout from './Layout.jsx';
 
 const q = (code) => (code ? '?clinic=' + encodeURIComponent(code) : '');
@@ -78,7 +79,11 @@ export default function App({ Main = Layout } = {}) {
     else if (view.name === 'setup2fa') inner = <ForcedTwoFactor onLogout={logout} onDone={boot} />;
     else {
       inner = <LoginForm withClinic defaultClinic={clinic()} onSubmit={login}
-        footer={<p className="muted gap-top">Quản trị hệ thống: <a href="/platform">cổng quản trị nền tảng</a></p>} />;
+        footer={<>
+          {/* Đăng nhập bằng mã QR: dùng app nhân viên trên điện thoại đã đăng nhập (chỉ có ở bản máy tính; /m chạy trên chính điện thoại) */}
+          {Main === Layout && <div className="gap-top"><QrLogin getClinic={() => document.getElementById('lf_c')?.value} onApproved={afterLogin} /></div>}
+          <p className="muted gap-top">Quản trị hệ thống: <a href="/platform">cổng quản trị nền tảng</a></p>
+        </>} />;
     }
     screen = <div id="shell"><main id="main"><AuthCard>{view.error && <div className="card warn">{view.error}</div>}{inner}</AuthCard></main></div>;
   }

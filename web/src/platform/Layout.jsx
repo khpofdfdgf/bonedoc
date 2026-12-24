@@ -93,7 +93,15 @@ export default function Layout({ me, reload, onLogout }) {
           <span className="ph-icon"><Icon name={item[2]} size={22} /></span>
           <div><h2>{item[1]}</h2><div className="ph-group">Quản trị hệ thống</div></div>
         </>}</div>
-        <main id="main">{content}</main>
+        <main id="main">
+          {me.login_alerts > 0 && navKey !== 'account' && (
+            <div className="card warn" id="login-alert-banner" role="alert">
+              Có đăng nhập vào tài khoản của bạn từ thiết bị mới. Nếu không phải bạn, hãy đổi mật khẩu ngay.{' '}
+              <button type="button" className="link" onClick={() => go('account')}>Xem phiên đăng nhập</button>
+            </div>
+          )}
+          {content}
+        </main>
       </div>
     </PlatformContext.Provider>
   );

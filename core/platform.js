@@ -18,6 +18,8 @@ const T = require('./totp');
 const QR = require('./qr');
 const { createApp, serveStatic, clientIp, rateLimiter, SEC, PROD, HttpError, PUBLIC, WEB_DIST, STAFF_PATH } = require('./app');
 const { createSite } = require('./site-html');
+const { createPlatformSessions } = require('./platform-sessions');
+const { describeUa } = require('./device');
 
 const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 30);
 // Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
@@ -255,10 +257,16 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   const require2fa = () => PROD || process.env.PLATFORM_REQUIRE_2FA === '1';
   const challenges = new Map();
   setInterval(() => { const t = Date.now(); for (const [k, v] of challenges) if (v.exp < t) challenges.delete(k); }, 60e3).unref();
-  const newSession = (q, adminId) => {
-    const token = C.randomToken();
-    pdb.run('INSERT INTO platform_sessions(token_hash, admin_id, expires_at, ip) VALUES (?,?,?,?)', C.sha256(token), adminId, new Date(Date.now() + SESSION_HOURS * 3600e3).toISOString(), q.ip);
+  // Phiên đăng nhập + cảnh báo thiết bị lạ của quản trị nền tảng: trạng thái trong platform.db (core/platform-sessions.js).
+  const psess = createPlatformSessions({ pdb, PC, fail, paudit, getServices: () => pservices, idleMin: IDLE_MIN, log });
+  psess.migrate(); psess.registerRoutes(pr);
+  // opts.login: đăng nhập thật (so thiết bị, báo thiết bị lạ). Lưu User-Agent cắt ngắn + nhãn thiết bị để hiện ở Tài khoản & 2FA.
+  const newSession = (q, adminId, opts = {}) => {
+    const token = C.randomToken(), now = new Date(), ua = String(q.ua || '').slice(0, 200), dev = describeUa(ua);
+    pdb.run('INSERT INTO platform_sessions(token_hash, admin_id, created_at, expires_at, ip, last_seen, ua, device) VALUES (?,?,?,?,?,?,?,?)',
+      C.sha256(token), adminId, now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3600e3).toISOString(), q.ip, now.toISOString(), ua, dev.label);
     q.setCookie(token);
+    if (opts.login) psess.afterLogin(q, adminId, dev);
   };
   const secretOf = (a) => (a.totp_secret_enc ? C.decrypt(a.totp_secret_enc) : null);
   function verifySecond(a, code) {
@@ -268,7 +276,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (rest != null) { pdb.run('UPDATE platform_admins SET backup_codes = ? WHERE id = ?', rest, a.id); return 'backup'; }
     return null;
   }
-  const finish = (q, a, via) => { newSession(q, a.id); paudit(a, q.ip, 'login', null, via ? { second_factor: via } : null); return { ok: true, must_change_password: !!a.must_change_password, must_setup_2fa: require2fa() && !a.totp_enabled }; };
+  const finish = (q, a, via) => { newSession(q, a.id, { login: true }); paudit(a, q.ip, 'login', null, via ? { second_factor: via } : null); return { ok: true, must_change_password: !!a.must_change_password, must_setup_2fa: require2fa() && !a.totp_enabled }; };
   pr.post('/api/platform/login', PUBLIC, (q) => {
     const username = String(q.body.username || '').slice(0, 100), password = String(q.body.password || '').slice(0, 200);
     const k1 = `p:${q.ip}|${username.toLowerCase()}`, k2 = `i:${q.ip}`;
@@ -290,7 +298,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     challenges.delete(id); return finish(q, a, via);
   });
   pr.post('/api/platform/logout', 'sysadmin', (q) => { pdb.run('DELETE FROM platform_sessions WHERE token_hash = ?', q.tokenHash); q.setCookie(''); return { ok: true }; });
-  pr.get('/api/platform/me', 'sysadmin', (q) => ({ admin: q.admin, must_setup_2fa: require2fa() && !q.admin.totp_enabled, features: FEATURES, statuses: STATUSES, admin_roles: ADMIN_ROLES }));
+  pr.get('/api/platform/me', 'sysadmin', (q) => ({ admin: q.admin, login_alerts: pdb.get('SELECT COUNT(*) n FROM platform_login_alerts WHERE admin_id = ? AND read_at IS NULL', q.admin.id).n, must_setup_2fa: require2fa() && !q.admin.totp_enabled, features: FEATURES, statuses: STATUSES, admin_roles: ADMIN_ROLES }));
   pr.post('/api/platform/password', 'sysadmin', (q) => {
     const a = pdb.get('SELECT * FROM platform_admins WHERE id = ?', q.admin.id), np = q.body.new_password, k = `c:${a.id}`;
     if (rl.count(k) >= rl.MAX_PAIR) fail(429, 'Nhập sai quá nhiều lần. Thử lại sau 15 phút.');
@@ -357,7 +365,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
   // Thao tác đổi quyền phải nhập lại mật khẩu của chính mình (confirm_password): phiên bị lộ không đủ để tạo thêm tài khoản quản trị.
   const SUPER = { super: true };
   const adminOut = (a) => ({ id: a.id, username: a.username, full_name: a.full_name, email: a.email || null, role: a.role, active: !!a.active,
-    totp_enabled: !!a.totp_enabled, must_change_password: !!a.must_change_password, created_at: a.created_at,
+    totp_enabled: !!a.totp_enabled, must_change_password: !!a.must_change_password, created_at: a.created_at, sessions: psess.countByAdmin()[a.id] || 0,
     last_login: pdb.get("SELECT MAX(at) at FROM platform_audit WHERE admin_id = ? AND action = 'login'", a.id)?.at ?? null });
   const adminRow = (id) => pdb.get('SELECT * FROM platform_admins WHERE id = ?', Number(id)) || fail(404, 'Không thấy tài khoản');
   const confirmSelf = (q) => {
@@ -408,6 +416,16 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     pdb.run('DELETE FROM platform_sessions WHERE admin_id = ?', a.id);
     paudit(q.admin, q.ip, 'admin_reset', null, { id: a.id, username: a.username });
     return { username: a.username, temp_password: pw };
+  }, SUPER);
+
+  // Đăng xuất mọi thiết bị của một tài khoản quản trị khác (nghi lộ mật khẩu, mất máy). Cần mật khẩu của chính mình như các thao tác quyền khác.
+  pr.post('/api/platform/admins/:id/logout-all', 'sysadmin', (q) => {
+    const a = adminRow(q.params.id);
+    if (a.id === q.admin.id) fail(409, 'Đăng xuất thiết bị của mình ở mục Tài khoản & 2FA > Phiên đăng nhập');
+    confirmSelf(q);
+    const n = pdb.run('DELETE FROM platform_sessions WHERE admin_id = ?', a.id).changes;
+    paudit(q.admin, q.ip, 'admin_logout_all', null, { id: a.id, username: a.username, count: n });
+    return { ok: true, count: n };
   }, SUPER);
 
   // Phòng khám

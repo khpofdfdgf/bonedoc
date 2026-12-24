@@ -11,8 +11,27 @@ const KIND = { bulk_read: 'Đọc hàng loạt hồ sơ', bulk_export: 'Xuất d
 const SEV = { high: ['bad', 'Cao'], medium: ['warn', 'Trung bình'], low: [undefined, 'Thấp'] };
 const Sev = ({ s }) => (SEV[s] ? <Tag tone={SEV[s][0]}>{SEV[s][1]}</Tag> : s);
 
+// Cài đặt đăng nhập của phòng khám: cảnh báo đăng nhập từ thiết bị mới, đăng nhập máy tính bằng mã QR (chủ phòng khám đổi; mặc định bật).
+function LoginSettings({ owner }) {
+  const st = useApi('/api/adm/security/login-settings');
+  const [save, saving] = useAction(async (patch) => { await api('/api/adm/security/login-settings', 'POST', patch); toast('Đã lưu'); }, { after: () => st.reload() });
+  return (
+    <Card title="Đăng nhập: cảnh báo và mã QR" icon="lock" id="login-settings">
+      <Async state={st}>{(s) => (
+        <>
+          <label className="check"><input type="checkbox" id="ls-alert" checked={s.login_alert} disabled={!owner || saving} onChange={(e) => save({ login_alert: e.target.checked })} />
+            {' '}Báo khi có đăng nhập từ thiết bị mới (trong phần mềm, và qua email nếu tài khoản có email và hệ thống đã cấu hình gửi email)</label>
+          <label className="check"><input type="checkbox" id="ls-qr" checked={s.qr_login} disabled={!owner || saving} onChange={(e) => save({ qr_login: e.target.checked })} />
+            {' '}Cho đăng nhập máy tính bằng mã QR (quét bằng app nhân viên trên điện thoại đã đăng nhập)</label>
+          {!owner && <p className="muted">Chỉ chủ phòng khám đổi được các cài đặt này.</p>}
+        </>
+      )}</Async>
+    </Card>
+  );
+}
+
 export default function AdmSecurity() {
-  const { roles: roleNames } = useSession();
+  const { roles: roleNames, user } = useSession();
   const [status, setStatus] = useState('open');
   const events = useApi('/api/adm/security/events' + (status ? '?status=' + status : ''));
   const alerts = useApi('/api/adm/alerts?open=1');
@@ -36,6 +55,7 @@ export default function AdmSecurity() {
               <Stat label="Tài khoản bắt buộc 2FA chưa bật" value={t.required_without_2fa} />
               <Stat label="Tài khoản đã bật 2FA" value={`${t.enabled}/${t.total_accounts}`} />
             </Stats>
+            <LoginSettings owner={!!user.owner} />
             <Card title="Sự kiện an ninh" icon="shield">
               <Toolbar>
                 <Field label="Trạng thái">

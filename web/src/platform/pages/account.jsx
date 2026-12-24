@@ -1,8 +1,9 @@
-// Tài khoản admin hệ thống: đổi mật khẩu, bật 2FA bằng QR (cổng nền tảng chưa có API tắt 2FA hay tạo lại mã dự phòng).
+// Tài khoản admin hệ thống: đổi mật khẩu, bật 2FA bằng QR (cổng nền tảng chưa có API tắt 2FA hay tạo lại mã dự phòng), phiên đăng nhập và cảnh báo thiết bị mới.
 import { useEffect, useState } from 'react';
 import { raw } from '../../lib/api.js';
 import { Icon, Loading, Stat, Stats, toast } from '../../ui/index.js';
 import { BackupCodes, PasswordForm, TotpSetup } from '../../shell/auth/index.jsx';
+import { SessionsPanel } from '../../shell/auth/Sessions.jsx';
 import { usePlatform } from '../ctx.js';
 
 export default function Account() {
@@ -27,6 +28,7 @@ export default function Account() {
           ? <div className="card login"><h3 className="inline"><Icon name="shield" /> Xác thực 2 lớp đang bật</h3><p className="muted">Tài khoản này đã bật 2FA.</p></div>
           : <Enable2fa onDone={reload} />}</div>
       </div>
+      <SessionsPanel base="/api/platform/sessions" onSeen={reload} />
     </>
   );
 }

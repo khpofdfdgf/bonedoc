@@ -26,6 +26,8 @@ const C = require('./crypto');
 const legal = require('./legal');
 const { makeScope } = require('./scope');
 const { registerAccountRoutes, PARTNER_ROLES, partnerRoleOf } = require('./accounts');
+const { createSessions, SESSION_PATHS } = require('./sessions');
+const { describeUa } = require('./device');
 
 const ROLES = {
   owner: 'Chủ phòng khám', admin: 'Quản trị khu vực', manager: 'Quản lý', doctor: 'Bác sĩ', nurse: 'Điều dưỡng',
@@ -57,7 +59,8 @@ const SESSION_HOURS = 8;
 // Thông báo đẩy (modules/push.js): đối tác đăng ký máy của mình; tin tới đối tác chỉ gửi theo danh sách người nhận cụ thể, không theo vai trò.
 const PARTNER_ANY = new Set(['/api/me', '/api/auth/logout', '/api/auth/password', '/api/auth/2fa', '/api/auth/2fa/setup',
   '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes',
-  '/api/push/key', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/check', '/api/push/test']);
+  '/api/push/key', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/check', '/api/push/test',
+  '/api/auth/sessions', '/api/auth/sessions/revoke', '/api/auth/sessions/revoke-others', '/api/auth/sessions/alerts/read']);   // phiên đăng nhập của chính mình
 const SETUP_2FA_OK = new Set(['/api/me', '/api/auth/logout', '/api/auth/password', '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
 // Phòng khám bị hạn chế do quá hạn thanh toán: tính năng bị khóa (mọi yêu cầu, hoặc chỉ ghi).
 const RESTRICTED_ALL = new Set(['reports']);
@@ -65,7 +68,7 @@ const RESTRICTED_WRITE = new Set(['crm', 'partner_sales', 'api']);
 // push: nhân viên đăng ký/hủy thông báo đẩy trên máy của mình (định danh thiết bị, không phải dữ liệu người bệnh).
 const DPA_FREE = new Set(['core', 'admin', 'subscription', 'push', 'setup']);
 const AUTH_PATHS = new Set(['/api/auth/login', '/api/auth/login/otp', '/api/auth/logout', '/api/auth/password', '/api/me',
-  '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes']);
+  '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable', '/api/auth/2fa/disable', '/api/auth/2fa/backup-codes', ...SESSION_PATHS]);
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };   // extra: vd. { field: 'new_password' } để giao diện báo đúng ô
@@ -197,17 +200,26 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
   const rl = rateLimiter();
   const DUMMY_HASH = C.hashPassword(C.randomToken());
   const cookieOf = (token) => (token && tenant ? `${tenant.code}.${token}` : token);
-  const newSession = (q, userId) => {
-    const token = C.randomToken();
-    db.run('INSERT INTO sessions(token_hash, user_id, expires_at, ip) VALUES (?,?,?,?)',
-      C.sha256(token), userId, new Date(Date.now() + SESSION_HOURS * 3600e3).toISOString(), q.ip);
+  // opts: { login: true } khi là đăng nhập thật (so thiết bị, báo thiết bị lạ); { via: 'qr' } khi đăng nhập bằng mã QR.
+  // Lưu thêm User-Agent (cắt ngắn) và nhãn thiết bị để người dùng thấy "đang đăng nhập ở đâu" (core/sessions.js).
+  const newSession = (q, userId, opts = {}) => {
+    const token = C.randomToken(), now = new Date(), ua = String(q.headers?.['user-agent'] || '').slice(0, 200), dev = describeUa(ua);
+    db.run('INSERT INTO sessions(token_hash, user_id, created_at, expires_at, ip, last_seen, ua, device, via) VALUES (?,?,?,?,?,?,?,?,?)',
+      C.sha256(token), userId, now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3600e3).toISOString(), q.ip, now.toISOString(), ua, dev.label, opts.via || 'password');
     q.setCookie(token);
+    if (opts.login) sess.afterLogin(q, userId, dev, opts.via || 'password');
   };
+  // Phiên đăng nhập, cảnh báo thiết bị lạ, đăng nhập bằng mã QR: toàn bộ trạng thái trong CSDL (core/sessions.js).
+  const sess = createSessions({ db, C: Cx, fail, ANY, PUBLIC, audit, getTenant, getPlatform: () => platform, getServices: () => ctxRef?.services || {},
+    idleMinutes: IDLE_MINUTES, getNewSession: () => newSession, log });
+  sess.migrate();
+  sess.registerRoutes(r);
   const accounts = registerAccountRoutes(r, { db, C: Cx, ROLES, ROLE_SCOPE, fail, ANY, PUBLIC, audit, passwordOk, rl, newSession, PERMS,
-    effectivePerms, overridesOf, menus, routes, visibleMenu, getTenant, require2fa, legal, DUMMY_HASH });
+    effectivePerms, overridesOf, menus, routes, visibleMenu, getTenant, require2fa, legal, DUMMY_HASH, sessions: sess });
 
   // ---- Nạp module
   const { checkLicense } = require('./license');
+  let ctxRef = null;
   const ctx = { db, crypto: Cx, legal, ROLES, fail, checkLicense: (userId, onDate) => checkLicense(db, userId, onDate),
     get tenant() { return tenant; }, scopeOf: (user) => makeScope(db, user), accounts, hasFeature,
     // services: hàm module đăng ký cho module khác gọi lúc xử lý yêu cầu (riêng từng phòng khám), vd.
@@ -215,7 +227,8 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     // Không gọi lúc nạp module (module khác có thể chưa nạp). Luôn dùng ?. và có đường lùi khi chưa có.
     services: {},
     // platform: { code, db } khi chạy nhiều phòng khám (null ở chế độ một phòng khám). Chỉ đọc/ghi dòng WHERE tenant_code = code.
-    platform };
+    platform, sessions: sess };
+  ctxRef = ctx;
   const files = fs.existsSync(modulesDir) ? fs.readdirSync(modulesDir).filter(f => f.endsWith('.js')).sort() : [];
   for (const f of files) {
     const m = require(path.join(modulesDir, f));
@@ -240,11 +253,15 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     const url = new URL(req.url, 'http://x');
     const ip = clientIp(req);
     let cookie = null;
+    const extraCookies = [];   // cookie phụ (vd. qrn của đăng nhập bằng mã QR): [{ name, value, maxAge, path }]
     const send = (code, obj, headers = {}) => {
       if (res.headersSent) return res.end();
       const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC, ...headers };
       const secure = PROD || req.headers['x-forwarded-proto'] === 'https';
-      if (cookie !== null) h['Set-Cookie'] = `sid=${cookieOf(cookie)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${cookie ? SESSION_HOURS * 3600 : 0}${secure ? '; Secure' : ''}`;
+      const setC = [];
+      if (cookie !== null) setC.push(`sid=${cookieOf(cookie)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${cookie ? SESSION_HOURS * 3600 : 0}${secure ? '; Secure' : ''}`);
+      for (const c of extraCookies) setC.push(`${c.name}=${c.value}; HttpOnly; SameSite=Strict; Path=${c.path}; Max-Age=${c.value ? c.maxAge : 0}${secure ? '; Secure' : ''}`);
+      if (setC.length) h['Set-Cookie'] = setC;
       if (obj && obj.__raw) {
         h['Content-Type'] = obj.type;
         if (obj.filename) h['Content-Disposition'] = `attachment; filename="${String(obj.filename).replace(/[^\w.\-]/g, '_')}"`;
@@ -320,7 +337,9 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     const q = { user, body, rawBody: raw, params, query: Object.fromEntries(url.searchParams), ip, db, tokenHash, legal: legal.get(), crypto: Cx, tenant,
       headers: { host: req.headers.host, origin: req.headers.origin, 'user-agent': req.headers['user-agent'], 'x-forwarded-proto': req.headers['x-forwarded-proto'],
         'x-zevent-signature': req.headers['x-zevent-signature'] },   // chữ ký webhook Zalo OA (module zalobot kiểm tra trên q.rawBody)
-      audit: audit(user, ip), fail, setCookie: (t) => { cookie = t; }, checkLicense: ctx.checkLicense,
+      audit: audit(user, ip), fail, setCookie: (t) => { cookie = t; },
+      setExtraCookie: (name, value, maxAge, p) => { extraCookies.push({ name, value, maxAge, path: p }); },
+      getCookie: (name) => new RegExp('(?:^|;\\s*)' + name + '=([^;]+)').exec(req.headers.cookie || '')?.[1] || null, checkLicense: ctx.checkLicense,
       file: (b, type, filename, o = {}) => ({ __raw: true, body: b, type, filename, cache: o.cache }) };
     let scope;
     Object.defineProperty(q, 'scope', { get: () => (scope ??= user ? makeScope(db, user) : null) });

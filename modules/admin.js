@@ -204,12 +204,12 @@ module.exports = {
       const extra = {};
       for (const x of db.all('SELECT user_id, region_id, is_admin FROM user_regions ORDER BY region_id')) (extra[x.user_id] ??= []).push({ region_id: x.region_id, is_admin: x.is_admin });
       const fr = q.query.region_id ? Number(q.query.region_id) : null, fk = ['staff', 'partner', 'owner'].includes(q.query.kind) ? q.query.kind : null;
-      const nowIso = new Date().toISOString();
+      const nowIso = new Date().toISOString(), live = ctx.sessions.countByUser();   // số phiên đăng nhập còn sống của từng tài khoản
       return db.all(`SELECT id, username, full_name, roles, branch_id, kind, partner_type, partner_id, partner_role, expires_at, totp_enabled, practice_license_no, license_expires_at, active, failed_logins, locked_until, created_at FROM users ORDER BY id`)
         .filter(u => q.user.isOwner || u.id === q.user.id || q.scope.canAdminBranch(u.branch_id || 1))
         .map(u => ({ ...u, region_id: regionOf[u.branch_id || 1] ?? 1, extra_regions: extra[u.id] || [] }))
         .filter(u => (fr == null || u.region_id === fr || u.extra_regions.some(x => x.region_id === fr)) && (!fk || u.kind === fk))
-        .map(u => ({ ...u, can_manage: u.id !== q.user.id && ctx.accounts.canManage(q, u), expired: !!(u.expires_at && u.expires_at <= nowIso),
+        .map(u => ({ ...u, sessions: live[u.id] || 0, can_manage: u.id !== q.user.id && ctx.accounts.canManage(q, u), expired: !!(u.expires_at && u.expires_at <= nowIso),
           locked: !!(u.locked_until && u.locked_until > nowIso), warnings: roleWarnings(u.roles.split(',').filter(Boolean), u.practice_license_no) }));
     });
     // Hồ sơ đối tác để gắn vào tài khoản đối tác (ph_partners của module dược; chưa có bảng thì UI cho nhập id).
@@ -266,6 +266,16 @@ module.exports = {
       if (!active) db.run('DELETE FROM sessions WHERE user_id = ?', id);   // không xóa vật lý, chỉ vô hiệu hóa
       q.audit(active ? 'unlock_account' : 'disable_account', 'user', id, { reason: String(q.body.reason || '').slice(0, 300) });
       return { ok: true };
+    });
+    // Đăng xuất mọi thiết bị của một tài khoản (nghi lộ mật khẩu, mất máy, nhân viên nghỉ việc). Cùng quyền quản lý như khóa / đặt lại mật khẩu.
+    r.post('/api/adm/users/:id/logout-all', ['admin'], (q) => {
+      const id = Number(q.params.id), target = db.get('SELECT * FROM users WHERE id = ?', id);
+      if (!target) fail(404, 'Không thấy người dùng');
+      if (id === q.user.id) fail(400, 'Muốn đăng xuất thiết bị của chính mình, dùng mục Phiên đăng nhập ở góc trên');
+      ctx.accounts.assertManage(q, target);
+      const n = db.run('DELETE FROM sessions WHERE user_id = ?', id).changes;
+      q.audit('logout_all', 'user', id, { count: n, reason: String(q.body.reason || '').slice(0, 300) || undefined });
+      return { ok: true, count: n };
     });
     r.post('/api/adm/users/:id/unlock', ['admin'], (q) => {
       const id = Number(q.params.id), target = db.get('SELECT * FROM users WHERE id = ?', id);

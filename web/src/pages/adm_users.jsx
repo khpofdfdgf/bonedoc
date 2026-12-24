@@ -207,6 +207,11 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
     await api(`/api/adm/users/${u.id}/status`, 'POST', { active: !u.active, reason });
     return 'Đã cập nhật';
   });
+  const logoutAll = () => run(async () => {
+    if (!(await confirmBox(`Đăng xuất ${u.username} khỏi mọi thiết bị (${u.sessions} phiên đang mở)? Người này cần đăng nhập lại.`, { danger: true, okText: 'Đăng xuất mọi thiết bị' }))) return null;
+    const r = await api(`/api/adm/users/${u.id}/logout-all`, 'POST', {});
+    return r.count ? `Đã đăng xuất ${r.count} phiên của ${u.username}` : 'Người này không có phiên nào đang mở';
+  });
   const clearLock = () => run(async () => { await api(`/api/adm/users/${u.id}/unlock`, 'POST'); return 'Đã cập nhật'; });
   const resetPw = () => run(async () => {
     if (Number(u.id) === me.id) { toast('Dùng nút "Đổi mật khẩu" ở góc trên để đổi mật khẩu của chính mình', true); return null; }
@@ -256,13 +261,15 @@ function UserRow({ u, me, roleList, scope, roleNames, partnerTypes, partnerRoles
       <td>
         {u.active ? <Tag tone="ok">Hoạt động</Tag> : <Tag tone="bad">Đã khóa</Tag>}{' '}
         {u.locked && <Tag tone="warn">Khóa đăng nhập tạm</Tag>}{' '}
-        {u.totp_enabled ? <Tag tone="ok">2FA</Tag> : <Tag tone="warn">Chưa bật 2FA</Tag>}
+        {u.totp_enabled ? <Tag tone="ok">2FA</Tag> : <Tag tone="warn">Chưa bật 2FA</Tag>}{' '}
+        <Tag data-f="sessions" title="Số thiết bị đang đăng nhập">{u.sessions || 0} phiên đang mở</Tag>
       </td>
       <td>
         {m ? (
           <Toolbar>
             <Button variant="ghost" icon="save" data-a="roles" onClick={saveRoles} disabled={busy}>Lưu vai trò / hạn</Button>
             <Button variant={u.active ? 'danger' : 'ghost'} icon={u.active ? 'lock' : 'check'} data-a="lock" onClick={toggleActive} disabled={busy}>{u.active ? 'Khóa' : 'Mở khóa'}</Button>
+            <Button variant="ghost" icon="logout" data-a="logout-all" onClick={logoutAll} disabled={busy || !u.sessions}>Đăng xuất mọi thiết bị</Button>
             <Button variant="ghost" icon="key" data-a="clear" onClick={clearLock} disabled={busy}>Gỡ khóa đăng nhập</Button>
             <Button variant="ghost" icon="key" data-a="pw" onClick={resetPw} disabled={busy}>Đặt lại mật khẩu</Button>
             <Button variant="ghost" icon="shield" data-a="r2fa" onClick={reset2fa} disabled={busy}>Đặt lại 2FA</Button>
