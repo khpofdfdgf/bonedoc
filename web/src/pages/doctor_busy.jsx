@@ -2,7 +2,7 @@
 // Bác sĩ thêm giờ bận của mình; quản lý thêm giúp bác sĩ trong phạm vi; lễ tân, điều dưỡng chỉ xem.
 // Giờ bận không nhận lịch hẹn (nhân viên đặt, app, web, Zalo). Lịch hẹn đã có trong giờ bận không tự hủy: báo để dời.
 // API: GET /api/reception/busy?from=&days=7, POST /api/reception/busy, DELETE /api/reception/busy/:id
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { addDays, dmy, qs, today } from '../lib/format.js';
 import { useAction, useApi } from '../lib/hooks.js';
@@ -71,6 +71,65 @@ function Cell({ d, x, onDel }) {
   );
 }
 
+function BookingHours() {
+  const st = useApi('/api/reception/booking-hours');
+  return <Async state={st}>{(d) => <BookingHoursForm data={d} onSaved={st.reload} />}</Async>;
+}
+
+function BookingHoursForm({ data, onSaved }) {
+  const [f, setF] = useState({ open_time: data.open_time, close_time: data.close_time, lunch_start: data.lunch_start, lunch_end: data.lunch_end });
+  const [deps, setDeps] = useState(data.departments);
+  const [pick, setPick] = useState('');
+  useEffect(() => {
+    setF({ open_time: data.open_time, close_time: data.close_time, lunch_start: data.lunch_start, lunch_end: data.lunch_end });
+    setDeps(data.departments);
+  }, [data]);
+  const setDep = (i, k, v) => setDeps((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const addDep = () => {
+    const name = pick || data.available.find((n) => !deps.some((d) => d.name === n));
+    if (!name || deps.some((d) => d.name === name)) return;
+    setDeps((xs) => [...xs, { name, lunch_start: '', lunch_end: '' }]);
+    setPick('');
+  };
+  const [save, saving] = useAction(async (e) => {
+    e.preventDefault();
+    await api('/api/reception/booking-hours', 'PUT', { ...f, departments: deps });
+    toast('Đã lưu giờ đặt lịch');
+    onSaved();
+  });
+  const missing = data.available.filter((n) => !deps.some((d) => d.name === n));
+  return (
+    <Card title="Giờ đặt lịch và nghỉ trưa" icon="clock" id="booking-hours">
+      <form onSubmit={save} data-form="booking-hours">
+        <FormGrid>
+          <Field label="Mở cửa"><input type="time" name="open_time" value={f.open_time} onChange={(e) => setF({ ...f, open_time: e.target.value })} /></Field>
+          <Field label="Đóng cửa"><input type="time" name="close_time" value={f.close_time} onChange={(e) => setF({ ...f, close_time: e.target.value })} /></Field>
+          <Field label="Nghỉ trưa từ"><input type="time" name="lunch_start" value={f.lunch_start} onChange={(e) => setF({ ...f, lunch_start: e.target.value })} /></Field>
+          <Field label="Nghỉ trưa đến"><input type="time" name="lunch_end" value={f.lunch_end} onChange={(e) => setF({ ...f, lunch_end: e.target.value })} /></Field>
+        </FormGrid>
+        <Muted>Bỏ trống giờ nghỉ trưa nếu không áp dụng. Đặt lịch ngoài giờ mở/đóng hoặc trùng giờ nghỉ trưa sẽ bị từ chối ở mọi kênh.</Muted>
+        <h4>Nghỉ trưa theo bộ phận</h4>
+        {deps.map((d, i) => (
+          <FormGrid key={d.name}>
+            <Field label="Bộ phận"><input value={d.name} readOnly /></Field>
+            <Field label="Từ giờ"><input type="time" value={d.lunch_start} onChange={(e) => setDep(i, 'lunch_start', e.target.value)} /></Field>
+            <Field label="Đến giờ"><input type="time" value={d.lunch_end} onChange={(e) => setDep(i, 'lunch_end', e.target.value)} /></Field>
+            <div style={{ alignSelf: 'end' }}><Button variant="ghost" icon="trash" onClick={() => setDeps((xs) => xs.filter((_, j) => j !== i))}>Bỏ</Button></div>
+          </FormGrid>
+        ))}
+        {missing.length > 0 && (
+          <div className="toolbar">
+            <Select aria-label="Chọn bộ phận" value={pick} onChange={(e) => setPick(e.target.value)} options={[{ value: '', label: 'Chọn bộ phận…' }, ...missing.map((n) => ({ value: n, label: n }))]} />
+            <Button icon="plus" onClick={addDep}>Thêm bộ phận</Button>
+          </div>
+        )}
+        <Muted>Bộ phận chưa có dòng sẽ dùng giờ nghỉ trưa chung. Dòng để trống cả hai giờ nghĩa là bộ phận không nghỉ trưa.</Muted>
+        <Button variant="pri" type="submit" icon="save" busy={saving}>Lưu giờ đặt lịch</Button>
+      </form>
+    </Card>
+  );
+}
+
 export default function DoctorBusy() {
   const [from, setFrom] = useState(() => mondayOf(today()));
   const st = useApi('/api/reception/busy' + qs({ from, days: 7 }));
@@ -81,6 +140,7 @@ export default function DoctorBusy() {
   return (
     <Async state={st}>{(board) => (
       <>
+        {board.manage_all && <BookingHours />}
         <AddBusy board={board} onDone={st.reload} />
         <Card title="Bảng lịch tuần" icon="calendar" id="busy-board">
           <Toolbar>

@@ -17,6 +17,8 @@ const FIELDS = {
   clinic_website: { type: 'url', max: 200, group: 'Thông tin phòng khám', desc: 'Địa chỉ web đầy đủ, bắt đầu bằng https://.' },
   clinic_open_time: { type: 'time', group: 'Thông tin phòng khám', desc: 'Giờ mở cửa chung (HH:MM). Chi nhánh có thể ghi đè.' },
   clinic_close_time: { type: 'time', group: 'Thông tin phòng khám', desc: 'Giờ đóng cửa chung (HH:MM).' },
+  clinic_lunch_start: { type: 'time', group: 'Thông tin phòng khám', desc: 'Nghỉ trưa chung từ giờ này. Bộ phận có thể đặt giờ riêng ở Bảng lịch bác sĩ.' },
+  clinic_lunch_end: { type: 'time', group: 'Thông tin phòng khám', desc: 'Nghỉ trưa chung đến giờ này. Để trống cả hai ô nếu không nghỉ trưa.' },
   kcb_code: { type: 'text', max: 20, pattern: /^[0-9A-Za-z]{0,20}$/, patternMessage: 'Mã chỉ gồm chữ và số, tối đa 20 ký tự', group: 'Thông tin phòng khám', desc: 'Mã cơ sở khám chữa bệnh do cơ quan bảo hiểm cấp (để trống nếu chưa có).' },
   timezone: { type: 'select', options: [['Asia/Ho_Chi_Minh', 'Việt Nam (UTC+7)'], ['Asia/Bangkok', 'Bangkok (UTC+7)'], ['UTC', 'UTC']], check: tzOk, checkMessage: 'Múi giờ không đúng (ví dụ Asia/Ho_Chi_Minh)', group: 'Định dạng', desc: 'Múi giờ dùng cho báo cáo.' },
   currency: { type: 'select', options: [['VND', 'Đồng Việt Nam (VND)'], ['USD', 'Đô la Mỹ (USD)']], pattern: /^[A-Z]{3}$/, patternMessage: 'Mã tiền tệ gồm 3 chữ in hoa (VND)', group: 'Định dạng', desc: 'Đơn vị tiền hiển thị.' },
@@ -98,6 +100,9 @@ function validate(key, raw, labelOf = key) {
 function crossCheck(get) {
   const o = get('clinic_open_time'), c = get('clinic_close_time');
   if (o && c && c <= o) return { field: 'clinic_close_time', message: 'Giờ đóng cửa: phải sau giờ mở cửa' };
+  const ls = get('clinic_lunch_start'), le = get('clinic_lunch_end');
+  if ((ls && !le) || (!ls && le)) return { field: 'clinic_lunch_start', message: 'Nghỉ trưa: cần đủ giờ bắt đầu và kết thúc (hoặc để trống cả hai)' };
+  if (ls && le && le <= ls) return { field: 'clinic_lunch_end', message: 'Giờ kết thúc nghỉ trưa phải sau giờ bắt đầu' };
   return null;
 }
 

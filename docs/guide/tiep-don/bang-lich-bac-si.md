@@ -33,5 +33,14 @@ Lịch hẹn cũ không tự hủy. Trang báo số lịch hẹn trùng giờ. L
 ## Xóa giờ bận
 Bấm dấu **×** trên ô giờ bận, rồi xác nhận. Giờ đó lại nhận lịch hẹn theo ca làm việc.
 
+## Giờ đặt lịch và nghỉ trưa
+Quản lý thấy thêm khung **Giờ đặt lịch và nghỉ trưa** ở đầu trang.
+
+- **Mở cửa / Đóng cửa**: lịch hẹn phải nằm trong khoảng này. Ví dụ đóng cửa 20:00 thì không nhận lịch 21:00.
+- **Nghỉ trưa từ / đến**: áp dụng cho cả phòng khám nếu bộ phận chưa có dòng riêng.
+- **Nghỉ trưa theo bộ phận**: bấm **Thêm bộ phận**, chọn bộ phận, nhập giờ. Bộ phận chưa có dòng dùng giờ chung. Dòng để trống cả hai giờ nghĩa là không nghỉ trưa.
+
+Giờ này áp dụng cho lễ tân đặt, app bệnh nhân, trang đặt lịch trên web và Zalo. Giờ trống trên trang đặt lịch cũng tự ẩn các khung giờ bị chặn.
+
 ## Bệnh nhân chọn bác sĩ
 Mặc định bệnh nhân không chọn bác sĩ: phòng khám tự xếp bác sĩ còn trống. Muốn cho bệnh nhân chọn, bật **Cho bệnh nhân chọn bác sĩ** ở [Cài đặt app bệnh nhân](/huong-dan/cham-soc-khach-hang/cai-dat-app-benh-nhan). Khi bật, bác sĩ bận cả ngày hiện **Bận ngày này** để bệnh nhân chọn người khác.

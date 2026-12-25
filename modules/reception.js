@@ -178,6 +178,10 @@ function migrate(db) {
     id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES users(id), start_at TEXT NOT NULL, end_at TEXT NOT NULL, note TEXT,
     created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   CREATE INDEX IF NOT EXISTS ix_doctor_busy ON doctor_busy(doctor_id, start_at);
+  -- Giờ nghỉ trưa theo bộ phận (hr_departments.name). Không có dòng = dùng giờ nghỉ trưa chung.
+  CREATE TABLE IF NOT EXISTS booking_department_hours(
+    id INTEGER PRIMARY KEY, department TEXT NOT NULL UNIQUE, lunch_start TEXT, lunch_end TEXT,
+    active INTEGER NOT NULL DEFAULT 1, updated_at TEXT);
 
   CREATE TABLE IF NOT EXISTS appointments(
     id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, branch_id INTEGER DEFAULT 1,
@@ -792,6 +796,52 @@ function routes(r, ctx) {
   r.del('/api/reception/schedules/:id', ['manager'], (q) => {
     db.run('UPDATE doctor_schedules SET active = 0 WHERE id = ?', Number(q.params.id)); q.audit('deactivate', 'doctor_schedule', q.params.id); return { ok: true };
   });
+
+  // ---------- Giờ đặt lịch: mở/đóng cửa + nghỉ trưa chung và theo bộ phận ----------
+  const hhmm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
+  const validRange = (s, e) => (!s && !e) || (hhmm(s) && hhmm(e) && e > s);
+  r.get('/api/reception/booking-hours', ['manager', 'admin', 'owner'], () => {
+    const h = clinicHoursFor(null);
+    const depts = hasTable('hr_departments') ? db.all('SELECT name FROM hr_departments WHERE active = 1 ORDER BY name') : [];
+    const rows = db.all('SELECT * FROM booking_department_hours WHERE active = 1 ORDER BY department');
+    return { open_time: h.open, close_time: h.close, lunch_start: h.lunchStart, lunch_end: h.lunchEnd,
+      departments: rows.map((r) => ({ name: r.department, lunch_start: r.lunch_start || '', lunch_end: r.lunch_end || '' })),
+      available: depts.map((d) => d.name) };
+  });
+  r.put('/api/reception/booking-hours', ['manager', 'admin', 'owner'], (q) => {
+    const b = q.body || {};
+    const open = String(b.open_time ?? '').trim(), close = String(b.close_time ?? '').trim();
+    const lunchStart = String(b.lunch_start ?? '').trim(), lunchEnd = String(b.lunch_end ?? '').trim();
+    if ((open && !hhmm(open)) || (close && !hhmm(close)) || (open && !close) || (!open && close)) fail(400, 'Giờ mở/đóng cửa cần dạng HH:MM và đủ cả hai ô', { field: 'open_time' });
+    if (open && close && close <= open) fail(400, 'Giờ đóng cửa phải sau giờ mở cửa', { field: 'close_time' });
+    if (!validRange(lunchStart, lunchEnd)) fail(400, 'Giờ nghỉ trưa phải đủ hai ô và giờ kết thúc sau giờ bắt đầu', { field: 'lunch_start' });
+    if (!hasTable('adm_config')) fail(503, 'Chưa có bảng cấu hình phòng khám');
+    const putCfg = (key, value) => db.run(`INSERT INTO adm_config(key, value, updated_by, updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`, key, value, q.user.id);
+    const depts = Array.isArray(b.departments) ? b.departments : [];
+    const replaceDepts = Array.isArray(b.departments);
+    const seen = new Set();
+    const clean = [];
+    for (const d of depts) {
+      const name = String(d?.name ?? '').trim().slice(0, 120);
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      const s = String(d?.lunch_start ?? '').trim(), e = String(d?.lunch_end ?? '').trim();
+      if (!validRange(s, e)) fail(400, `Giờ nghỉ trưa của bộ phận "${name}" không hợp lệ`, { field: 'departments' });
+      if (hasTable('hr_departments') && db.get('SELECT COUNT(*) n FROM hr_departments').n && !db.get('SELECT 1 FROM hr_departments WHERE name = ? AND active = 1', name)) fail(400, `Bộ phận không có: ${name}`, { field: 'departments' });
+      clean.push({ name, lunch_start: s || null, lunch_end: e || null });
+    }
+    db.tx(() => {
+      putCfg('clinic_open_time', open); putCfg('clinic_close_time', close);
+      putCfg('clinic_lunch_start', lunchStart); putCfg('clinic_lunch_end', lunchEnd);
+      if (replaceDepts) {
+        db.run('DELETE FROM booking_department_hours');
+        for (const d of clean) db.run('INSERT INTO booking_department_hours(department, lunch_start, lunch_end, active, updated_at) VALUES (?,?,?,1,CURRENT_TIMESTAMP)', d.name, d.lunch_start, d.lunch_end);
+      }
+    });
+    q.audit('update', 'booking_hours', null, { open, close, lunch_start: lunchStart, lunch_end: lunchEnd, departments: clean.length });
+    return { ok: true };
+  });
   r.post('/api/reception/leaves', ['manager'], (q) => {
     const b = q.body; if (!isDate(b.date)) fail(400, 'date: YYYY-MM-DD');
     const docId = b.doctor_id ? Number(b.doctor_id) : null;
@@ -808,6 +858,44 @@ function routes(r, ctx) {
   const busyOf = (doctorId, from, to) => db.all('SELECT id, doctor_id, start_at, end_at, note FROM doctor_busy WHERE doctor_id = ? AND start_at < ? AND end_at > ? ORDER BY start_at', Number(doctorId), to, from);
   const busyAt = (doctorId, start, end) => busyOf(doctorId, start, end)[0] ?? null;
   const BUSY_MSG = 'Bác sĩ bận vào giờ này. Hãy chọn giờ khác hoặc bác sĩ khác.';
+  // Giờ mở/đóng cửa và nghỉ trưa chung: adm_config, ghi đè theo chi nhánh. Chưa đặt thì không siết thêm.
+  function clinicHoursFor(branchId) {
+    const get = (key) => {
+      let v;
+      if (branchId && hasTable('adm_config_branch')) v = db.get('SELECT value FROM adm_config_branch WHERE branch_id = ? AND key = ?', branchId, key)?.value;
+      if (v === undefined && hasTable('adm_config')) v = db.get('SELECT value FROM adm_config WHERE key = ?', key)?.value;
+      return v || '';
+    };
+    return { open: get('clinic_open_time'), close: get('clinic_close_time'), lunchStart: get('clinic_lunch_start'), lunchEnd: get('clinic_lunch_end') };
+  }
+  function departmentOfDoctor(doctorId) {
+    if (!hasTable('hr_employees')) return null;
+    return db.get("SELECT department FROM hr_employees WHERE user_id = ? AND status <> 'resigned' ORDER BY id DESC LIMIT 1", doctorId)?.department || null;
+  }
+  function lunchFor(doctorId, branchId) {
+    const dept = departmentOfDoctor(doctorId);
+    if (dept && hasTable('booking_department_hours')) {
+      const row = db.get('SELECT * FROM booking_department_hours WHERE department = ? AND active = 1', dept);
+      if (row) return row.lunch_start && row.lunch_end ? { start: row.lunch_start, end: row.lunch_end, department: dept } : null;
+    }
+    const h = clinicHoursFor(branchId);
+    return h.lunchStart && h.lunchEnd ? { start: h.lunchStart, end: h.lunchEnd, department: null } : null;
+  }
+  // Lý do không nhận lịch: ngoài giờ mở cửa hoặc trùng giờ nghỉ trưa (chung / bộ phận). null = nhận được.
+  function bookingHoursBlock(q, doctorId, start, end) {
+    const date = String(start || '').slice(0, 10);
+    if (!isLocal(start) || String(end || '').slice(0, 10) !== date) return null;
+    const doc = doctorId ? db.get('SELECT COALESCE(branch_id, 1) AS branch_id FROM users WHERE id = ?', Number(doctorId)) : null;
+    const h = clinicHoursFor(doc?.branch_id ?? null);
+    if (h.open && h.close && h.close > h.open && (start < `${date}T${h.open}` || end > `${date}T${h.close}`))
+      return `Phòng khám chỉ nhận lịch từ ${h.open} đến ${h.close}.`;
+    const lunch = doctorId ? lunchFor(doctorId, doc?.branch_id ?? null)
+      : (h.lunchStart && h.lunchEnd ? { start: h.lunchStart, end: h.lunchEnd } : null);
+    if (lunch && start < `${date}T${lunch.end}` && end > `${date}T${lunch.start}`)
+      return lunch.department ? `Bộ phận ${lunch.department} nghỉ trưa từ ${lunch.start} đến ${lunch.end}, vui lòng chọn giờ khác.`
+        : `Phòng khám nghỉ trưa từ ${lunch.start} đến ${lunch.end}, vui lòng chọn giờ khác.`;
+    return null;
+  }
   function shiftsFor(q, doctorId, date) {
     if (db.get('SELECT 1 FROM doctor_leaves WHERE date = ? AND (doctor_id IS NULL OR doctor_id = ?)', date, doctorId)) return { shifts: [], leave: true };
     const has = db.get('SELECT 1 FROM doctor_schedules WHERE doctor_id = ? AND active = 1', doctorId);
@@ -829,6 +917,7 @@ function routes(r, ctx) {
       for (let t = toMin(sh.s); t + duration <= toMin(sh.e); t += step) {
         const start = `${date}T${fromMin(t)}`, end = addMinutes(start, duration);
         if (start <= nowS) continue;
+        if (bookingHoursBlock(q, doctorId, start, end)) continue;
         if (busy.some(b => b.start_at < end && b.end_at > start)) continue;
         const room = opt.room || sh.room;
         if (room && RM.roomBlocked(room, start, end)) continue;
@@ -842,7 +931,8 @@ function routes(r, ctx) {
   const withinShift = (q, doctorId, start, end) => {
     const date = start.slice(0, 10);
     if (end.slice(0, 10) !== date) return false;
-    return shiftsFor(q, doctorId, date).shifts.some(sh => toMin(start.slice(11)) >= toMin(sh.s) && toMin(end.slice(11)) <= toMin(sh.e));
+    return shiftsFor(q, doctorId, date).shifts.some(sh => toMin(start.slice(11)) >= toMin(sh.s) && toMin(end.slice(11)) <= toMin(sh.e))
+      && !bookingHoursBlock(q, doctorId, start, end);
   };
   const isWorkingDay = (q, doctorId, date) => shiftsFor(q, doctorId ?? 0, date).shifts.length > 0;
   const nextWorkingDay = (q, doctorId, date) => { for (let i = 0; i < 60; i++) { const d = addDays(date, i); if (isWorkingDay(q, doctorId, d)) return d; } return date; };
@@ -956,6 +1046,8 @@ function routes(r, ctx) {
     return db.tx(() => {
       if (db.get('SELECT 1 FROM doctor_leaves WHERE date = ? AND (doctor_id IS NULL OR doctor_id = ?)', start.slice(0, 10), doctorId)) fail(409, 'Bác sĩ nghỉ hoặc phòng khám nghỉ ngày này');
       if (busyAt(doctorId, start, end)) fail(409, BUSY_MSG, { busy: true });
+      const hoursBlock = bookingHoursBlock(q, doctorId, start, end);
+      if (hoursBlock) fail(409, hoursBlock, { hours: true });
       if (!withinShift(q, doctorId, start, end)) fail(409, 'Khung giờ nằm ngoài ca làm việc của bác sĩ');
       hrCanBook(q, doctorId, start);
       // TD-16: phòng bảo trì/tắt bị loại; dịch vụ cần thiết bị riêng chỉ đặt vào phòng có thiết bị rảnh
@@ -1020,6 +1112,8 @@ function routes(r, ctx) {
       if (!doctorInScope(q, doctorId)) fail(403, 'Bác sĩ thuộc khu vực ngoài phạm vi của bạn');
       if (db.get('SELECT 1 FROM doctor_leaves WHERE date = ? AND (doctor_id IS NULL OR doctor_id = ?)', b.start_at.slice(0, 10), doctorId)) fail(409, 'Bác sĩ nghỉ ngày này');
       if (busyAt(doctorId, b.start_at, end)) fail(409, BUSY_MSG, { busy: true });
+      const hoursBlock = bookingHoursBlock(q, doctorId, b.start_at, end);
+      if (hoursBlock) fail(409, hoursBlock, { hours: true });
       if (!withinShift(q, doctorId, b.start_at, end)) fail(409, 'Khung giờ nằm ngoài ca làm việc của bác sĩ');
       hrCanBook(q, doctorId, b.start_at);
       const sr = RM.serviceRoom(a.service_id, a.room, b.start_at, end, a.id); if (sr.error) fail(409, sr.error);
@@ -1632,7 +1726,7 @@ function routes(r, ctx) {
     if (!hasBranch && doc) branch = doc.branch_id;
     let res;
     try { res = createAppointment(q, { doctor_id: doctorId, start_at: b.start_at, reason: b.reason ? String(b.reason).slice(0, 300) : null, guest_name: name, guest_phone: phone, guest_dob: String(b.dob), duration_min: 15, consent_version: cv }, { source: 'online', user: null, branch_id: branch }); }
-    catch (e) { if (e.status === 409) fail(409, e.message === BUSY_MSG ? BUSY_MSG : 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác', e.message === BUSY_MSG ? { busy: true } : undefined); throw e; }
+    catch (e) { if (e.status === 409) fail(409, e.extra?.hours ? e.message : (e.message === BUSY_MSG ? BUSY_MSG : 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác'), e.extra?.hours ? { hours: true } : (e.message === BUSY_MSG ? { busy: true } : undefined)); throw e; }
     db.run("INSERT INTO audit_log(action, entity, entity_id, ip, detail) VALUES ('online_booking','appointment',?,?,?)", String(res.id), clientIp(q), JSON.stringify({ code: res.code, branch_id: branch }));
     // TD-11: mã QR của lịch hẹn để check-in nhanh tại quầy hoặc kiosk
     return { code: res.code, start_at: res.start_at, doctor: db.get('SELECT full_name FROM users WHERE id = ?', doctorId).full_name, branch_id: branch, status: 'pending', qr_text: 'APPT:' + res.code, qr_svg: qrOf('APPT:' + res.code, 4) };   // không lộ cờ vắng liên tiếp ra ngoài: lịch online luôn chờ phòng khám xác nhận
@@ -1707,6 +1801,8 @@ function routes(r, ctx) {
     doctors: (branchId) => db.all("SELECT id, full_name, roles, COALESCE(branch_id, 1) AS branch_id FROM users WHERE active = 1 AND kind <> 'partner'")
       .filter(u => u.roles.split(',').includes('doctor') && (branchId == null || branchId === '' || u.branch_id === Number(branchId))).map(({ roles, ...u }) => u),
     consent: () => { const q = svcQ(); return { version: consentVersion(q), text: q.legal.data_protection?.consent_text ?? DEFAULT_CONSENT_TEXT(clinicName()) }; },
+    // Giờ mở/đóng và nghỉ trưa đang áp dụng (có ghi đè chi nhánh nếu truyền branchId).
+    hours: (branchId) => { const h = clinicHoursFor(branchId); return { open_time: h.open, close_time: h.close, lunch_start: h.lunchStart, lunch_end: h.lunchEnd }; },
     // Khung giờ trống của bác sĩ trong ngày: ['YYYY-MM-DDTHH:mm', ...]
     slots: (doctorId, date, o = {}) => {
       const q = svcQ();
@@ -1764,6 +1860,7 @@ function routes(r, ctx) {
           status: source === 'app' && meta.auto_confirm !== false ? 'confirmed' : 'pending' }, { source, user: null, branch_id: branch });
       } catch (e) {
         if (e.status === 409 && e.message === BUSY_MSG) fail(409, BUSY_MSG, { busy: true, field: 'start_at' });
+        if (e.status === 409 && e.extra?.hours) fail(409, e.message, { hours: true, field: 'start_at' });
         if (e.status === 409 && !/tối đa|đồng ý/.test(e.message)) fail(409, 'Khung giờ này đã đầy hoặc không khả dụng, vui lòng chọn giờ khác');
         throw e;
       }

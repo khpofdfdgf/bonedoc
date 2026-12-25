@@ -17,6 +17,7 @@ const CONFIG_KEYS = {
   alert_email: 'Email nhận cảnh báo sao lưu', alert_zalo_phone: 'SĐT Zalo nhận cảnh báo', backup_rpo_hours: 'Mục tiêu RPO (giờ)', backup_rto_hours: 'Mục tiêu RTO (giờ)', expiry_warn_days: 'Cảnh báo lô thuốc sắp hết hạn (ngày)',
   // Đợt 9 (nhóm CH): khóa thêm, giữ nguyên các khóa cũ ở trên. Kiểu và giới hạn từng khóa: modules/setup/config-schema.js
   clinic_website: 'Trang web phòng khám', clinic_open_time: 'Giờ mở cửa', clinic_close_time: 'Giờ đóng cửa',
+  clinic_lunch_start: 'Nghỉ trưa từ', clinic_lunch_end: 'Nghỉ trưa đến',
 };
 const CONFIG_SCHEMA = require('./setup/config-schema');
 const DSR_TYPES = { view: 'Xem dữ liệu', export: 'Sao chép/xuất dữ liệu', rectify: 'Chỉnh sửa', withdraw_consent: 'Rút đồng ý tiếp thị', delete: 'Xóa dữ liệu' };

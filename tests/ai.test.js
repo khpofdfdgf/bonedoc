@@ -82,7 +82,11 @@ test('AI: bệnh nhân hỏi lịch, đặt lịch qua bước xác nhận', asy
     const bn = await s.patient('0901234567', { full_name: 'Bệnh Nhân Thử', dob: '1990-01-15', gender: 'female' });
     const me = await bn.me();
     const profileId = me.profiles[0].id;
-    const chat = await bn.post('/api/patient/ai/chat', { message: 'TOOL:book_appointment {"clinic_code":"PKA","start_at":"2026-12-25T09:00","reason":"Khám tổng quát"}', profile_id: profileId });
+    const d = new Date(Date.now() + 2 * 864e5);
+    while (d.getDay() === 0) d.setDate(d.getDate() + 1);
+    const day = new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const start = `${day}T09:00`;
+    const chat = await bn.post('/api/patient/ai/chat', { message: 'TOOL:book_appointment ' + JSON.stringify({ clinic_code: 'PKA', start_at: start, reason: 'Khám tổng quát' }), profile_id: profileId });
     assert.equal(chat.status, 200, JSON.stringify(chat.data));
     assert.equal(chat.data.pending.length, 1, JSON.stringify(chat.data));
     const p = chat.data.pending[0];

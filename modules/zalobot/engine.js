@@ -107,6 +107,11 @@ Gõ 0 bất cứ lúc nào để về menu.`;
     const custom = setting('hours_text'); if (custom) return custom;
     const ch = ctx.legal.get().clinic_hours || {}, closed = ch.closed_weekdays ?? [0], shifts = ch.shifts ?? [['07:30', '11:30'], ['13:30', '17:00']];
     const open = [1, 2, 3, 4, 5, 6, 0].filter(d => !closed.includes(d)).map(d => WD[d]);
+    const bh = ctx.services.booking?.hours?.();
+    if (bh?.open_time && bh?.close_time) {
+      const lunch = bh.lunch_start && bh.lunch_end ? `, nghỉ trưa ${bh.lunch_start}-${bh.lunch_end}` : '';
+      return `${open.length === 7 ? 'Mọi ngày' : open[0] + ' đến ' + open[open.length - 1]}: ${bh.open_time}-${bh.close_time}${lunch}${closed.length ? `. Nghỉ ${closed.map(d => WD[d]).join(', ')}` : ''}.`;
+    }
     return `${open.length === 7 ? 'Mọi ngày' : open[0] + ' đến ' + open[open.length - 1]}: ${shifts.map(([a, b]) => `${a}-${b}`).join(', ')}${closed.length ? `. Nghỉ ${closed.map(d => WD[d]).join(', ')}` : ''}.`;
   }
   function infoText() {
