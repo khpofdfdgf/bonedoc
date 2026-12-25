@@ -45,6 +45,7 @@ export default function Account({ me, profile }) {
       <Section title="Ưu đãi">
         <div className="pa-list">
           <Item icon="message" title="Trợ lý AI" sub="Hỏi đáp, đặt lịch, xem thuốc" href="#ai" />
+          <Item icon="stethoscope" title="Nhắn bác sĩ" sub="Trao đổi với bác sĩ của phòng khám" onClick={() => { try { localStorage.setItem('pa.ai.mode', JSON.stringify('split')); } catch { /* riêng tư */ } location.hash = '#ai'; }} />
           <Item icon="wallet" title="Ví voucher" sub="Voucher, nhập mã, hiện mã cho thu ngân quẹt" href="#vouchers" />
         </div>
       </Section>

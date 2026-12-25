@@ -17,6 +17,7 @@ import { AskHost, Empty, Sheet, Spinner, Item } from './ui.jsx';
 import Login from './Login.jsx';
 import Onboard from './Onboard.jsx';
 import ElevateHost from './Elevate.jsx';
+import { AiPopup } from '../ai/AiPopup.jsx';
 
 export const TABS = [
   { key: 'home', label: 'Trang chủ', icon: 'home' },
@@ -89,6 +90,7 @@ function Main({ me, reloadMe }) {
             </a>
           ))}
         </nav>
+        <AiPopup patient profileId={profile?.id} request={papi} onAction={(a) => { if (a?.type === 'navigate' && a.page) location.hash = '#' + a.page; }} hidden={key === 'ai'} />
         <Sheet open={pick} title="Xem hồ sơ của" onClose={() => setPick(false)}>
           {profiles.map((p) => (
             <Item key={p.id} icon={p.is_self ? 'user' : 'users'} title={p.full_name} sub={p.relation_label + (p.dob ? ' · ' + String(p.dob).slice(0, 4) : '')}

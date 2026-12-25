@@ -156,6 +156,47 @@ test('AI: Gemini native generateContent + function call', async () => {
   }
 });
 
+test('AI: Gemini gửi lại thought_signature khi gọi công cụ', async () => {
+  const bodies = [];
+  const srv = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      bodies.push(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (bodies.length === 1) {
+        res.end(JSON.stringify({ candidates: [{ content: { parts: [{ functionCall: { name: 'knowledge_search', args: { query: 'sot' } }, thoughtSignature: 'SIG-123' }] } }] }));
+      } else {
+        res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Đã tìm xong' }] } }] }));
+      }
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const old = process.env.AI_ALLOW_LOCAL;
+  process.env.AI_ALLOW_LOCAL = '1';
+  const s = await startPA({ clinics: ['PKA'] });
+  try {
+    const a = await sys(s.base);
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    await a.post('/api/platform/ai/providers', { provider: 'gemini', label: 'gem', api_key: 'k', model: 'gemini-test', base_url: base });
+    const ai = s.p.tenants.open('PKA').app.ctx.platform.services.ai;
+    const r = await ai.runChat({
+      realm: 'staff', tenant: 'PKA', system: 'Bạn là trợ lý.', messages: [{ role: 'user', content: 'tìm sốt' }],
+      tools: [{ name: 'knowledge_search', description: 'tìm', parameters: { type: 'object', properties: { query: { type: 'string' } } } }],
+      executeTool: async () => ({ ok: true, items: [] }), maxTurns: 3,
+    });
+    assert.equal(r.text, 'Đã tìm xong');
+    assert.equal(bodies.length, 2);
+    const callPart = bodies[1].contents.find((c) => c.role === 'model')?.parts?.find((p) => p.functionCall);
+    assert.equal(callPart.thoughtSignature, 'SIG-123');
+  } finally {
+    await s.stop();
+    await new Promise((r) => srv.close(r));
+    if (old === undefined) delete process.env.AI_ALLOW_LOCAL; else process.env.AI_ALLOW_LOCAL = old;
+  }
+});
+
 test('AI: xoay khóa khi nhà cung cấp đầu bị 429', async () => {
   const hits = [];
   const mk = (code, body) => http.createServer((req, res) => { hits.push(code); res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); });

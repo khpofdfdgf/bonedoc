@@ -3,8 +3,10 @@
 // Dữ liệu bệnh nhân chỉ lấy theo vai trò + phạm vi khu vực; không gửi họ tên/SĐT/ngày sinh cho nhà cung cấp AI.
 const L = require('../platform/modules/ai/lib');
 const R = require('../platform/modules/ai/rag');
+const P = require('../platform/modules/ai');
 
 const STAFF_ANY = '*';
+const DOCTOR_CHAT_ROLES = ['doctor', 'nurse', 'receptionist', 'manager', 'admin', 'owner'];
 const OPEN_PAGES = new Set(['home', 'patients', 'register', 'appointments', 'queue', 'clin_records', 'clin_orders', 'clin_lab', 'ph_drugs', 'ph_stock', 'fin_billing', 'hr_portal', 'ai']);
 const PATIENT_ROLES = new Set(['doctor', 'nurse', 'receptionist', 'manager', 'admin', 'owner']);
 
@@ -28,7 +30,10 @@ const TOOL_ROLE = {
 
 module.exports = {
   name: 'ai',
-  menu: [{ key: 'ai', label: 'Trợ lý AI', roles: STAFF_ANY, icon: 'message', group: 'ai', order: 1 }],
+  menu: [
+    { key: 'ai', label: 'Trợ lý AI', roles: STAFF_ANY, icon: 'message', group: 'ai', order: 1 },
+    { key: 'doctor_chat', label: 'Tin nhắn bác sĩ', roles: DOCTOR_CHAT_ROLES, icon: 'message', group: 'ai', order: 2 },
+  ],
   routes(r, ctx) {
     const { db, fail } = ctx;
     const svc = () => ctx.platform?.services?.ai || fail(503, 'Dịch vụ AI chưa sẵn sàng');
@@ -154,29 +159,50 @@ module.exports = {
       };
     }
 
-    function systemFor(q) {
-      return `${svc().settings().system_prompt}\n\nNgười dùng là nhân viên phòng khám ${ctx.tenant?.name || ''} (${ctx.tenant?.code || ''}), vai trò: ${rolesOf(q).join(', ')}. Chỉ trả dữ liệu trong quyền. Không nêu họ tên, SĐT, CCCD hay ngày sinh của bệnh nhân trong câu trả lời.`;
+    function systemFor(q, language) {
+      return P.withLanguage(`${svc().settings().system_prompt}\n\nNgười dùng là nhân viên phòng khám ${ctx.tenant?.name || ''} (${ctx.tenant?.code || ''}), vai trò: ${rolesOf(q).join(', ')}. Chỉ trả dữ liệu trong quyền. Không nêu họ tên, SĐT, CCCD hay ngày sinh của bệnh nhân trong câu trả lời.`, language);
     }
 
     r.get('/api/ai/status', STAFF_ANY, () => ({ live: svc().providers.live(), providers: svc().providers.status(), internet: svc().settings().internet_enabled }));
     r.get('/api/ai/conversations', STAFF_ANY, (q) => ({ items: svc().conversations('staff', ctx.tenant?.code, q.user.id) }));
     r.get('/api/ai/conversations/:id', STAFF_ANY, async (q) => {
       const c = await aiCall(() => svc().conversationOwned(q.params.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }));
-      return { conversation: { id: c.id, title: c.title }, messages: svc().history(c.id, 100) };
+      return { conversation: { id: c.id, title: c.title, language: c.language }, messages: svc().history(c.id, 100) };
     });
     r.post('/api/ai/chat', STAFF_ANY, async (q) => {
       const message = L.oneLine(q.body?.message, 4000);
       if (message.length < 2) fail(400, 'Nhập câu hỏi');
-      const convId = q.body?.conversation_id
-        ? (await aiCall(() => svc().conversationOwned(q.body.conversation_id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }))).id
-        : svc().newConversation({ realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id, title: message });
+      let convId, language;
+      if (q.body?.conversation_id) {
+        const c = await aiCall(() => svc().conversationOwned(q.body.conversation_id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }));
+        convId = c.id;
+        language = q.body?.language !== undefined ? svc().setConversationLanguage(convId, q.body.language) : P.normLanguage(c.language);
+      } else {
+        language = P.normLanguage(q.body?.language);
+        convId = svc().newConversation({ realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id, title: message, language });
+      }
       const msgs = svc().history(convId, 20).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
       msgs.push({ role: 'user', content: message });
-      const out = await aiCall(() => svc().runChat({ realm: 'staff', tenant: ctx.tenant?.code, userKey: 's:' + q.user.id, system: systemFor(q), messages: msgs, tools: toolsFor(q), executeTool: executor(q), maxTurns: 5 }));
+      const out = await aiCall(() => svc().runChat({ realm: 'staff', tenant: ctx.tenant?.code, userKey: 's:' + q.user.id, system: systemFor(q, language), messages: msgs, tools: toolsFor(q), executeTool: executor(q), maxTurns: 5 }));
       svc().addMessage(convId, 'user', message);
       svc().addMessage(convId, 'assistant', out.text, { sources: out.sources, provider: out.provider, model: out.model });
-      return { conversation_id: convId, ...out };
+      return { conversation_id: convId, language, ...out };
     });
+    // ---------- Tin nhắn bác sĩ - bệnh nhân ----------
+    const doctorAll = (q) => hasRole(q, ['owner', 'admin', 'manager']);
+    r.get('/api/ai/doctor/conversations', STAFF_ANY, async (q) => aiCall(() =>
+      svc().doctorChat.staffConversations(ctx.tenant?.code, q.user, { all: doctorAll(q) })));
+    r.get('/api/ai/doctor/conversations/:id', STAFF_ANY, async (q) => aiCall(() =>
+      svc().doctorChat.staffConversation(ctx.tenant?.code, q.user, { all: doctorAll(q) }, q.params.id)));
+    r.post('/api/ai/doctor/conversations/:id/messages', STAFF_ANY, async (q) => {
+      const out = await aiCall(() => svc().doctorChat.staffSend(ctx.tenant?.code, q.user, { all: doctorAll(q) }, q.params.id, q.body?.body));
+      q.audit('create', 'doctor_message', out.message.id, { conversation_id: q.params.id });
+      return out;
+    });
+    r.post('/api/ai/doctor/conversations/:id/read', STAFF_ANY, async (q) => aiCall(() =>
+      svc().doctorChat.staffRead(ctx.tenant?.code, q.user, { all: doctorAll(q) }, q.params.id)));
+    r.post('/api/ai/doctor/conversations/:id/status', STAFF_ANY, async (q) => aiCall(() =>
+      svc().doctorChat.staffStatus(ctx.tenant?.code, q.user, { all: doctorAll(q) }, q.params.id, q.body?.status)));
     r.post('/api/ai/confirm', STAFF_ANY, async (q) => {
       const p = await aiCall(() => svc().takePending(q.body?.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }));
       if (p.action !== 'add_knowledge') fail(400, 'Việc này không hỗ trợ');

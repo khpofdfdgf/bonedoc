@@ -10,6 +10,7 @@ import { organize } from './organize.js';
 import PageHost from './PageHost.jsx';
 import { AuthCard, BackupCodes, ContactForm, PasswordForm, TotpManage, TotpSetup } from './auth/index.jsx';
 import { SessionsPanel } from './auth/Sessions.jsx';
+import { AiPopup } from '../ai/AiPopup.jsx';
 
 function useMedia(q) {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -132,6 +133,7 @@ export default function Layout({ me, reload, onLogout, onPassword }) {
           {content}
         </main>
       </div>
+      {item?.key !== 'ai' && <AiPopup request={api} userId={me.user.id} onAction={(a) => { if (a?.type === 'navigate' && a.page) go(a.page); }} />}
     </SessionContext.Provider>
   );
 }

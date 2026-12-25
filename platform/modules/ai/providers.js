@@ -62,6 +62,7 @@ function createProviders({ pdb, PC, log = () => {}, env = process.env }) {
 
   async function complete(opts = {}) {
     const all = configs();
+    if (!all.length) { const e = new Error('Chưa cấu hình nhà cung cấp AI. Vào /platform > AI & RAG để thêm khóa.'); e.status = 503; throw e; }
     const errors = [];
     for (let attempt = 0; attempt < all.length; attempt++) {
       const c = pick();
@@ -132,7 +133,13 @@ function geminiContents(messages) {
     if (m.role === 'assistant') {
       const parts = [];
       if (m.content) parts.push({ text: String(m.content) });
-      for (const t of m.tool_calls || []) parts.push({ functionCall: { name: t.name, args: t.args || {} } });
+      for (const t of m.tool_calls || []) {
+        const part = { functionCall: { name: t.name, args: t.args || {} } };
+        const sig = t.thought_signature ?? t.thoughtSignature;
+        if (sig) part.thoughtSignature = sig;
+        if (t.thought !== undefined) part.thought = t.thought;
+        parts.push(part);
+      }
       if (parts.length) contents.push({ role: 'model', parts });
       continue;
     }
@@ -154,7 +161,17 @@ async function geminiCall(c, base, { messages, system, tools, temperature, maxTo
   const parts = j.candidates?.[0]?.content?.parts || [];
   const text = parts.filter((p) => p.text).map((p) => p.text).join('');
   const calls = [];
-  for (const p of parts) if (p.functionCall?.name) calls.push({ id: 'g' + Date.now() + '_' + calls.length, name: p.functionCall.name, args: p.functionCall.args || {} });
+  for (const p of parts) {
+    if (p.functionCall?.name) {
+      calls.push({
+        id: 'g' + Date.now() + '_' + calls.length,
+        name: p.functionCall.name,
+        args: p.functionCall.args || {},
+        thought_signature: p.thoughtSignature ?? p.thought_signature ?? p.functionCall.thoughtSignature ?? p.functionCall.thought_signature ?? null,
+        thought: p.thought,
+      });
+    }
+  }
   return { text, toolCalls: calls, usage: { input: j.usageMetadata?.promptTokenCount || 0, output: j.usageMetadata?.candidatesTokenCount || 0 } };
 }
 

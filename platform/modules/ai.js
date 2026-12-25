@@ -8,6 +8,24 @@ const R = require('./ai/rag');
 const { createProviders } = require('./ai/providers');
 
 const REALMS = { staff: 'Nhân viên', patient: 'Bệnh nhân' };
+const LANGUAGES = {
+  vi: 'Vietnamese (Tiếng Việt)',
+  en: 'English',
+  zh: 'Chinese (中文)',
+  ko: 'Korean (한국어)',
+  ja: 'Japanese (日本語)',
+  fr: 'French (Français)',
+};
+const DEFAULT_LANGUAGE = 'vi';
+const normLanguage = (value) => {
+  const code = String(value ?? '').trim().toLowerCase();
+  return Object.hasOwn(LANGUAGES, code) ? code : DEFAULT_LANGUAGE;
+};
+const languageName = (value) => LANGUAGES[normLanguage(value)];
+const withLanguage = (system, language) => {
+  const code = normLanguage(language);
+  return `${system}\n\nNgôn ngữ trả lời đã chọn: ${languageName(code)} (${code}). Luôn trả lời bằng ${languageName(code)}. Always respond in ${languageName(code)}.`;
+};
 const DEFAULT_PROMPT = [
   'Bạn là trợ lý AI của phần mềm phòng khám Bonedoc. Trả lời tiếng Việt, rõ và ngắn.',
   'Chỉ trả lời dựa trên dữ liệu và nguồn được cung cấp. Không bịa. Không đủ dữ liệu thì nói rõ.',
@@ -37,7 +55,7 @@ function migrate(pdb) {
     CREATE INDEX IF NOT EXISTS ai_usage_user ON ai_usage(realm, tenant_code, user_key, at);
     CREATE TABLE IF NOT EXISTS ai_conversations(
       id TEXT PRIMARY KEY, realm TEXT NOT NULL, tenant_code TEXT, owner_id TEXT NOT NULL,
-      title TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      title TEXT, language TEXT NOT NULL DEFAULT 'vi', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS ai_conv_owner ON ai_conversations(realm, tenant_code, owner_id, updated_at);
     CREATE TABLE IF NOT EXISTS ai_messages(
       id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL, content_enc TEXT, meta_enc TEXT, created_at TEXT NOT NULL);
@@ -48,7 +66,37 @@ function migrate(pdb) {
     CREATE TABLE IF NOT EXISTS ai_mcp_tokens(
       id INTEGER PRIMARY KEY, label TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, can_write INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL, last_used_at TEXT);
+    CREATE TABLE IF NOT EXISTS doctor_conversations(
+      id TEXT PRIMARY KEY,
+      tenant_code TEXT NOT NULL,
+      patient_account_id TEXT NOT NULL,
+      patient_profile_id INTEGER NOT NULL,
+      doctor_id INTEGER NOT NULL,
+      doctor_name_enc TEXT NOT NULL,
+      patient_name_enc TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      last_message_at TEXT,
+      patient_last_read_at TEXT,
+      staff_last_read_at TEXT);
+    CREATE INDEX IF NOT EXISTS ix_doctor_conv_tenant ON doctor_conversations(tenant_code, updated_at);
+    CREATE INDEX IF NOT EXISTS ix_doctor_conv_doctor ON doctor_conversations(tenant_code, doctor_id, updated_at);
+    CREATE INDEX IF NOT EXISTS ix_doctor_conv_patient ON doctor_conversations(patient_account_id, patient_profile_id, updated_at);
+    CREATE TABLE IF NOT EXISTS doctor_messages(
+      id INTEGER PRIMARY KEY,
+      conversation_id TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      sender_id TEXT,
+      sender_name_enc TEXT NOT NULL,
+      body_enc TEXT NOT NULL,
+      created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS ix_doctor_messages_conv ON doctor_messages(conversation_id, id);
   `);
+  // CSDL cũ có thể chưa có cột language; thêm an toàn, không làm mất dữ liệu.
+  if (!pdb.all('PRAGMA table_info(ai_conversations)').some((c) => c.name === 'language')) {
+    pdb.exec("ALTER TABLE ai_conversations ADD COLUMN language TEXT NOT NULL DEFAULT 'vi'");
+  }
 }
 
 function routes(pr, pctx) {
@@ -168,16 +216,21 @@ function routes(pr, pctx) {
 
   // ---------- Hội thoại ----------
   const ownerKey = (realm, tenant, id) => `${realm}:${tenant || '-'}:${id}`;
-  function newConversation({ realm, tenant, ownerId, title }) {
-    const id = crypto.randomBytes(12).toString('hex'), t = iso();
-    pdb.run('INSERT INTO ai_conversations(id, realm, tenant_code, owner_id, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
-      id, realm, tenant || null, String(ownerId), enc(L.oneLine(title || 'Cuộc trò chuyện', 120)), t, t);
+  function newConversation({ realm, tenant, ownerId, title, language }) {
+    const id = crypto.randomBytes(12).toString('hex'), t = iso(), lang = normLanguage(language);
+    pdb.run('INSERT INTO ai_conversations(id, realm, tenant_code, owner_id, title, language, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
+      id, realm, tenant || null, String(ownerId), enc(L.oneLine(title || 'Cuộc trò chuyện', 120)), lang, t, t);
     return id;
   }
   function conversationOwned(id, { realm, tenant, ownerId }) {
     const c = pdb.get('SELECT * FROM ai_conversations WHERE id = ?', String(id || ''));
     if (!c || c.realm !== realm || (c.tenant_code || null) !== (tenant || null) || c.owner_id !== String(ownerId)) fail(404, 'Không thấy cuộc trò chuyện');
-    return { ...c, title: decTitle(c.title) };
+    return { ...c, title: decTitle(c.title), language: normLanguage(c.language) };
+  }
+  function setConversationLanguage(id, language) {
+    const lang = normLanguage(language);
+    pdb.run('UPDATE ai_conversations SET language = ? WHERE id = ?', lang, id);
+    return lang;
   }
   function addMessage(convId, role, content, meta) {
     pdb.run('INSERT INTO ai_messages(conversation_id, role, content_enc, meta_enc, created_at) VALUES (?,?,?,?,?)',
@@ -189,8 +242,8 @@ function routes(pr, pctx) {
       .reverse().map((m) => ({ role: m.role, content: dec(m.content_enc), meta: m.meta_enc ? JSON.parse(dec(m.meta_enc) || '{}') : null, created_at: m.created_at }));
   }
   function conversations(realm, tenant, ownerId) {
-    return pdb.all('SELECT id, title, created_at, updated_at FROM ai_conversations WHERE realm = ? AND tenant_code IS ? AND owner_id = ? ORDER BY updated_at DESC LIMIT 50',
-      realm, tenant || null, String(ownerId)).map((c) => ({ ...c, title: decTitle(c.title) }));
+    return pdb.all('SELECT id, title, language, created_at, updated_at FROM ai_conversations WHERE realm = ? AND tenant_code IS ? AND owner_id = ? ORDER BY updated_at DESC LIMIT 50',
+      realm, tenant || null, String(ownerId)).map((c) => ({ ...c, title: decTitle(c.title), language: normLanguage(c.language) }));
   }
 
   // ---------- Chạy hội thoại có công cụ ----------
@@ -298,13 +351,204 @@ function routes(pr, pctx) {
     return row;
   }
 
+  // ---------- Nhắn tin bệnh nhân - bác sĩ ----------
+  // Nội dung và tên hiển thị luôn mã hóa bằng khóa nền tảng. Bảng hội thoại nằm ở CSDL nền tảng,
+  // còn danh sách bác sĩ đọc từ CSDL riêng của từng phòng khám.
+  const tenantCodeOf = (value) => String(value ?? '').trim().toUpperCase();
+  const tenantNameOf = (code) => pctx.tenants.rowOf?.(code)?.name || code;
+  // Dấu thời gian đơn điệu để tin gửi ngay sau khi đánh dấu đã đọc luôn mới hơn.
+  let chatClock = 0;
+  const chatNow = () => {
+    chatClock = Math.max(Date.now(), chatClock + 1);
+    return new Date(chatClock).toISOString();
+  };
+
+  function directoryRows(db) {
+    const cols = db.all('PRAGMA table_info(users)').map((c) => c.name);
+    const specialty = cols.includes('specialty') ? 'specialty' : "'' AS specialty";
+    return db.all(`SELECT id, full_name, username, ${specialty} FROM users
+      WHERE active = 1 AND (',' || COALESCE(roles, '') || ',') LIKE '%,doctor,%' ORDER BY full_name, id`)
+      .map((u) => ({ doctor_id: u.id, doctor_name: u.full_name || u.username || '', specialty: u.specialty || '' }));
+  }
+  function directory(tenant) {
+    const code = tenantCodeOf(tenant);
+    if (!code) fail(400, 'Thiếu phòng khám');
+    return pctx.tenants.withTenantDb(code, (db) => directoryRows(db));
+  }
+  function doctorConversationRow(id) {
+    return pdb.get('SELECT * FROM doctor_conversations WHERE id = ?', String(id || ''));
+  }
+  function staffConversationGuard(id, tenant, user, all, { send = false } = {}) {
+    const c = doctorConversationRow(id);
+    if (!c || c.tenant_code !== tenantCodeOf(tenant)) fail(404, 'Không thấy cuộc trò chuyện');
+    const mine = Number(c.doctor_id) === Number(user?.id);
+    if (send) {
+      if (!mine) fail(403, 'Chỉ bác sĩ phụ trách được gửi tin');
+    } else if (!all && !mine) fail(403, 'Bạn không có quyền xem cuộc trò chuyện này');
+    return c;
+  }
+  function doctorMessageOut(m, viewerRole) {
+    return {
+      id: m.id,
+      sender_role: m.sender_role,
+      sender_name: dec(m.sender_name_enc),
+      body: dec(m.body_enc),
+      created_at: m.created_at,
+      mine: m.sender_role === viewerRole,
+    };
+  }
+  function doctorConversationOut(c, viewerRole) {
+    const patientView = viewerRole === 'patient';
+    const readAt = patientView ? c.patient_last_read_at : c.staff_last_read_at;
+    const otherRole = patientView ? 'doctor' : 'patient';
+    const last = pdb.get('SELECT body_enc FROM doctor_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1', c.id);
+    const unread = pdb.get(`SELECT COUNT(*) n FROM doctor_messages
+      WHERE conversation_id = ? AND sender_role = ? AND (? IS NULL OR created_at > ?)`,
+    c.id, otherRole, readAt || null, readAt || null).n;
+    return {
+      id: c.id,
+      tenant_code: c.tenant_code,
+      tenant_name: tenantNameOf(c.tenant_code),
+      doctor_id: Number(c.doctor_id),
+      doctor_name: dec(c.doctor_name_enc),
+      patient_profile_id: Number(c.patient_profile_id),
+      patient_name: dec(c.patient_name_enc),
+      status: c.status || 'open',
+      created_at: c.created_at,
+      updated_at: c.updated_at,
+      last_message_at: c.last_message_at || null,
+      last_message: last ? dec(last.body_enc) : null,
+      unread: Number(unread || 0),
+    };
+  }
+  function doctorMessages(conversationId, viewerRole) {
+    return pdb.all(`SELECT id, sender_role, sender_name_enc, body_enc, created_at FROM doctor_messages
+      WHERE conversation_id = ? ORDER BY id DESC LIMIT 100`, conversationId)
+      .reverse().map((m) => doctorMessageOut(m, viewerRole));
+  }
+  function staffConversations(tenant, user, { all = false } = {}) {
+    const code = tenantCodeOf(tenant);
+    const args = [code];
+    let sql = 'SELECT * FROM doctor_conversations WHERE tenant_code = ?';
+    if (!all) {
+      sql += ' AND doctor_id = ?';
+      args.push(Number(user?.id));
+    }
+    sql += ' ORDER BY updated_at DESC LIMIT 50';
+    return { items: pdb.all(sql, ...args).map((c) => doctorConversationOut(c, 'doctor')) };
+  }
+  function staffConversation(tenant, user, { all = false } = {}, id) {
+    const c = staffConversationGuard(id, tenant, user, all);
+    return { conversation: doctorConversationOut(c, 'doctor'), messages: doctorMessages(c.id, 'doctor') };
+  }
+  function validMessageBody(body) {
+    const text = String(body ?? '');
+    if (!text.trim() || text.length > 2000) fail(400, 'Nội dung tin nhắn phải có 1-2000 ký tự');
+    return text;
+  }
+  function staffSend(tenant, user, { all = false } = {}, id, body) {
+    const c = staffConversationGuard(id, tenant, user, all, { send: true });
+    if ((c.status || 'open') !== 'open') fail(409, 'Cuộc trò chuyện đã đóng');
+    const text = validMessageBody(body), t = chatNow();
+    const mid = pdb.run(`INSERT INTO doctor_messages(conversation_id, sender_role, sender_id, sender_name_enc, body_enc, created_at)
+      VALUES (?,?,?,?,?,?)`, c.id, 'doctor', String(user.id), c.doctor_name_enc, enc(text), t).id;
+    pdb.run('UPDATE doctor_conversations SET updated_at = ?, last_message_at = ? WHERE id = ?', t, t, c.id);
+    const m = pdb.get('SELECT id, sender_role, sender_name_enc, body_enc, created_at FROM doctor_messages WHERE id = ?', mid);
+    return { message: doctorMessageOut(m, 'doctor') };
+  }
+  function staffRead(tenant, user, { all = false } = {}, id) {
+    const c = staffConversationGuard(id, tenant, user, all);
+    pdb.run('UPDATE doctor_conversations SET staff_last_read_at = ? WHERE id = ?', chatNow(), c.id);
+    return { ok: true };
+  }
+  function staffStatus(tenant, user, { all = false } = {}, id, status) {
+    const c = staffConversationGuard(id, tenant, user, all);
+    if (status !== 'open' && status !== 'closed') fail(400, 'Trạng thái không hợp lệ');
+    pdb.run('UPDATE doctor_conversations SET status = ?, updated_at = ? WHERE id = ?', status, chatNow(), c.id);
+    return { ok: true };
+  }
+  function patientDoctors(profile) {
+    const out = [], seen = new Set();
+    for (const l of patientLinks(profile.account_id, profile.id)) {
+      let docs = [];
+      try { docs = pctx.patient.callTenant(l.tenant_code, () => directory(l.tenant_code)) || []; }
+      catch { continue; }
+      for (const d of docs) {
+        const key = `${l.tenant_code}\u0000${d.doctor_id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ tenant_code: l.tenant_code, tenant_name: l.tenant_name, doctor_id: d.doctor_id, doctor_name: d.doctor_name });
+      }
+    }
+    return { items: out };
+  }
+  function patientConversations(profile) {
+    const items = pdb.all(`SELECT * FROM doctor_conversations
+      WHERE patient_account_id = ? AND patient_profile_id = ? ORDER BY updated_at DESC LIMIT 50`,
+    String(profile.account_id), Number(profile.id)).map((c) => doctorConversationOut(c, 'patient'));
+    return { items };
+  }
+  function patientConversationRow(profile, id) {
+    const c = pdb.get(`SELECT * FROM doctor_conversations
+      WHERE id = ? AND patient_account_id = ? AND patient_profile_id = ?`,
+    String(id || ''), String(profile.account_id), Number(profile.id));
+    if (!c) fail(404, 'Không thấy cuộc trò chuyện');
+    return c;
+  }
+  function patientCreateConversation(profile, body) {
+    const code = tenantCodeOf(body?.tenant_code);
+    const doctorId = Number(body?.doctor_id);
+    if (!code || !Number.isInteger(doctorId) || doctorId <= 0) fail(400, 'Thiếu phòng khám hoặc bác sĩ');
+    const link = patientLinks(profile.account_id, profile.id).find((l) => l.tenant_code === code);
+    if (!link) fail(403, 'Hồ sơ chưa liên kết với phòng khám này');
+    const docs = pctx.patient.callTenant(code, () => directory(code)) || [];
+    const doc = docs.find((d) => Number(d.doctor_id) === doctorId);
+    if (!doc) fail(404, 'Không thấy bác sĩ đang hoạt động');
+    let c = pdb.get(`SELECT * FROM doctor_conversations
+      WHERE tenant_code = ? AND patient_account_id = ? AND patient_profile_id = ? AND doctor_id = ?
+      ORDER BY updated_at DESC LIMIT 1`, code, String(profile.account_id), Number(profile.id), doctorId);
+    if (!c) {
+      const id = crypto.randomBytes(12).toString('hex'), t = chatNow();
+      pdb.run(`INSERT INTO doctor_conversations(id, tenant_code, patient_account_id, patient_profile_id,
+        doctor_id, doctor_name_enc, patient_name_enc, status, created_at, updated_at, last_message_at,
+        patient_last_read_at, staff_last_read_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, code, String(profile.account_id), Number(profile.id), doctorId, enc(doc.doctor_name), enc(profile.full_name), 'open', t, t, null, null, null);
+      c = doctorConversationRow(id);
+    }
+    return { conversation: doctorConversationOut(c, 'patient') };
+  }
+  function patientConversationDetail(profile, id) {
+    const c = patientConversationRow(profile, id);
+    return { conversation: doctorConversationOut(c, 'patient'), messages: doctorMessages(c.id, 'patient') };
+  }
+  function patientSend(q, profile, id, body) {
+    const c = patientConversationRow(profile, id);
+    if ((c.status || 'open') !== 'open') fail(409, 'Cuộc trò chuyện đã đóng');
+    const text = validMessageBody(body), t = chatNow();
+    const mid = pdb.run(`INSERT INTO doctor_messages(conversation_id, sender_role, sender_id, sender_name_enc, body_enc, created_at)
+      VALUES (?,?,?,?,?,?)`, c.id, 'patient', String(profile.account_id), c.patient_name_enc, enc(text), t).id;
+    pdb.run('UPDATE doctor_conversations SET updated_at = ?, last_message_at = ? WHERE id = ?', t, t, c.id);
+    pctx.patient.audit?.(q, 'doctor_message_send', { conversation_id: c.id, message_id: mid }, profile.account_id, c.tenant_code);
+    const m = pdb.get('SELECT id, sender_role, sender_name_enc, body_enc, created_at FROM doctor_messages WHERE id = ?', mid);
+    return { message: doctorMessageOut(m, 'patient') };
+  }
+  function patientRead(profile, id) {
+    const c = patientConversationRow(profile, id);
+    pdb.run('UPDATE doctor_conversations SET patient_last_read_at = ? WHERE id = ?', chatNow(), c.id);
+    return { ok: true };
+  }
+  const doctorChat = {
+    directory, staffConversations, staffConversation, staffSend, staffRead, staffStatus,
+    patientDoctors, patientConversations, patientCreateConversation, patientConversationDetail, patientSend, patientRead,
+  };
+
   // ---------- Dịch vụ cho module phòng khám / bệnh nhân ----------
   pctx.services.ai = {
     providers, settings, addKnowledge, canContribute,
     rag: { search: (q) => R.search(pdb, q), list: (q) => R.list(pdb, q), remove: (id) => R.remove(pdb, id), categories: R.CATEGORIES, audiences: R.AUDIENCES },
     web: { search: webSearch, fetch: webFetch },
-    runChat, conversations, conversationOwned, history, addMessage, newConversation,
-    createPending, takePending, toolDefs: TOOL_DEFS,
+    runChat, conversations, conversationOwned, history, addMessage, newConversation, setConversationLanguage,
+    createPending, takePending, toolDefs: TOOL_DEFS, doctorChat,
   };
 
   // ---------- Quản trị nền tảng ----------
@@ -499,25 +743,41 @@ function routes(pr, pctx) {
       fail(400, 'Công cụ không có');
     };
   }
-  function patientSystem(profile) {
-    return `${settings().system_prompt}\n\nNgười dùng là bệnh nhân hoặc người nhà. Chỉ dùng dữ liệu của hồ sơ đang chọn. Không nói về bệnh nhân khác. Không đưa dữ liệu cá nhân lên internet. Trả lời ngắn, dễ hiểu.`;
+  function patientSystem(profile, language) {
+    return withLanguage(`${settings().system_prompt}\n\nNgười dùng là bệnh nhân hoặc người nhà. Chỉ dùng dữ liệu của hồ sơ đang chọn. Không nói về bệnh nhân khác. Không đưa dữ liệu cá nhân lên internet. Trả lời ngắn, dễ hiểu.`, language);
   }
+  // ---------- Bác sĩ - bệnh nhân nhắn tin ----------
+  pr.get('/api/patient/doctor-chat/doctors', 'patient', (q) => doctorChat.patientDoctors(patientProfile(q)));
+  pr.get('/api/patient/doctor-chat/conversations', 'patient', (q) => doctorChat.patientConversations(patientProfile(q)));
+  pr.post('/api/patient/doctor-chat/conversations', 'patient', (q) => doctorChat.patientCreateConversation(patientProfile(q), q.body || {}));
+  pr.get('/api/patient/doctor-chat/conversations/:id', 'patient', (q) => doctorChat.patientConversationDetail(patientProfile(q), q.params.id));
+  pr.post('/api/patient/doctor-chat/conversations/:id/messages', 'patient', (q) => doctorChat.patientSend(q, patientProfile(q), q.params.id, q.body?.body));
+  pr.post('/api/patient/doctor-chat/conversations/:id/read', 'patient', (q) => doctorChat.patientRead(patientProfile(q), q.params.id));
+
   pr.post('/api/patient/ai/chat', 'patient', async (q) => {
     const profile = patientProfile(q);
     const message = L.oneLine(q.body?.message, 4000);
     if (message.length < 2) fail(400, 'Nhập câu hỏi');
-    const convId = q.body?.conversation_id ? conversationOwned(q.body.conversation_id, { realm: 'patient', tenant: null, ownerId: profile.account_id }).id : newConversation({ realm: 'patient', tenant: null, ownerId: profile.account_id, title: message });
+    let convId, language;
+    if (q.body?.conversation_id) {
+      const c = conversationOwned(q.body.conversation_id, { realm: 'patient', tenant: null, ownerId: profile.account_id });
+      convId = c.id;
+      language = q.body?.language !== undefined ? setConversationLanguage(convId, q.body.language) : normLanguage(c.language);
+    } else {
+      language = normLanguage(q.body?.language);
+      convId = newConversation({ realm: 'patient', tenant: null, ownerId: profile.account_id, title: message, language });
+    }
     const msgs = history(convId, 20).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
     msgs.push({ role: 'user', content: message });
-    const r = await runChat({ realm: 'patient', tenant: null, userKey: 'p:' + profile.account_id, system: patientSystem(profile), messages: msgs, tools: patientToolDefs(), executeTool: patientExecutor(q, profile), maxTurns: 5 });
+    const r = await runChat({ realm: 'patient', tenant: null, userKey: 'p:' + profile.account_id, system: patientSystem(profile, language), messages: msgs, tools: patientToolDefs(), executeTool: patientExecutor(q, profile), maxTurns: 5 });
     addMessage(convId, 'user', message);
     addMessage(convId, 'assistant', r.text, { sources: r.sources, provider: r.provider, model: r.model });
-    return { conversation_id: convId, ...r };
+    return { conversation_id: convId, language, ...r };
   });
   pr.get('/api/patient/ai/conversations', 'patient', (q) => ({ items: conversations('patient', null, q.patient.id) }));
   pr.get('/api/patient/ai/conversations/:id', 'patient', (q) => {
     const c = conversationOwned(q.params.id, { realm: 'patient', tenant: null, ownerId: q.patient.id });
-    return { conversation: { id: c.id, title: c.title }, messages: history(c.id, 100) };
+    return { conversation: { id: c.id, title: c.title, language: c.language }, messages: history(c.id, 100) };
   });
   pr.post('/api/patient/ai/confirm', 'patient', async (q) => {
     const profile = patientProfile(q);
@@ -549,4 +809,4 @@ function routes(pr, pctx) {
   pr.get('/api/patient/ai/status', 'patient', () => ({ live: providers.live(), internet: settings().internet_enabled }));
 }
 
-module.exports = { name: 'ai', migrate, routes, DEFAULT_PROMPT, REALMS };
+module.exports = { name: 'ai', migrate, routes, DEFAULT_PROMPT, REALMS, LANGUAGES, normLanguage, languageName, withLanguage };
