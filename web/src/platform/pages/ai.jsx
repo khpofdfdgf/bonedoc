@@ -21,10 +21,11 @@ function Status({ s }) {
 function Providers({ list, reload }) {
   const [add, adding] = useAction(async (e) => {
     e.preventDefault();
-    const b = formData(e.currentTarget);
+    const form = e.currentTarget;
+    const b = formData(form);
     if (!b.model) b.model = DEFAULT_MODEL[b.provider];
     await api('/api/platform/ai/providers', 'POST', b);
-    e.currentTarget.reset();
+    form.reset();
     toast('Đã thêm nhà cung cấp');
     reload();
   });
@@ -99,9 +100,10 @@ function Knowledge({ reload }) {
   const list = useApi('/api/platform/ai/knowledge');
   const [add, adding] = useAction(async (e) => {
     e.preventDefault();
-    const b = formData(e.currentTarget);
+    const form = e.currentTarget;
+    const b = formData(form);
     await api('/api/platform/ai/knowledge', 'POST', { ...b, scope: 'global', category: 'medical', audience: 'all' });
-    e.currentTarget.reset();
+    form.reset();
     toast('Đã thêm tri thức dùng chung');
     list.reload(); reload();
   });

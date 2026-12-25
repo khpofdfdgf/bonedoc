@@ -118,6 +118,44 @@ test('AI: MCP cần token; tools/list và knowledge_search chạy', async () => 
   } finally { await s.stop(); }
 });
 
+test('AI: lỗi dịch vụ trả đúng mã, không thành 500', async () => {
+  const s = await startPA({ clinics: ['PKA'] });
+  try {
+    const chu = await s.staff('PKA', 'chu');
+    const bad = await chu.post('/api/ai/knowledge', { scope: 'clinic', category: 'medical', title: 'x', body: 'ngắn' });
+    assert.equal(bad.status, 400, JSON.stringify(bad.data));
+    const conv = await chu.get('/api/ai/conversations/deadbeef');
+    assert.equal(conv.status, 404, JSON.stringify(conv.data));
+    const cf = await chu.post('/api/ai/confirm', { id: 'deadbeef' });
+    assert.equal(cf.status, 404, JSON.stringify(cf.data));
+  } finally { await s.stop(); }
+});
+
+test('AI: Gemini native generateContent + function call', async () => {
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ candidates: [{ content: { parts: [{ functionCall: { name: 'knowledge_search', args: { query: 'sot' } } }] } }], usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 2 } }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const old = process.env.AI_ALLOW_LOCAL;
+  process.env.AI_ALLOW_LOCAL = '1';
+  const s = await startPA({ clinics: ['PKA'] });
+  try {
+    const a = await sys(s.base);
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    await a.post('/api/platform/ai/providers', { provider: 'gemini', label: 'gem', api_key: 'k', model: 'gemini-test', base_url: base });
+    const ai = s.p.tenants.open('PKA').app.ctx.platform.services.ai;
+    const r = await ai.providers.complete({ messages: [{ role: 'user', content: 'tìm sốt' }], tools: [{ name: 'knowledge_search', description: 'tìm', parameters: { type: 'object', properties: { query: { type: 'string' } } } }] });
+    assert.equal(r.provider, 'gemini');
+    assert.equal(r.toolCalls[0].name, 'knowledge_search');
+    assert.deepEqual(r.toolCalls[0].args, { query: 'sot' });
+  } finally {
+    await s.stop();
+    await new Promise((r) => srv.close(r));
+    if (old === undefined) delete process.env.AI_ALLOW_LOCAL; else process.env.AI_ALLOW_LOCAL = old;
+  }
+});
+
 test('AI: xoay khóa khi nhà cung cấp đầu bị 429', async () => {
   const hits = [];
   const mk = (code, body) => http.createServer((req, res) => { hits.push(code); res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); });

@@ -95,7 +95,8 @@ function routes(pr, pctx) {
     const category = R.CATEGORIES[d.category] ? d.category : 'medical';
     if (scope === 'global' && category !== 'medical') fail(400, 'Tri thức toàn nền tảng chỉ dành cho y khoa');
     if (scope === 'global' && L.hasDirectId(String(d.title || '') + '\n' + String(d.body || ''))) fail(400, 'Tri thức dùng chung không được chứa email hoặc số điện thoại. Hãy bỏ dữ liệu nhận diện.');
-    return R.add(pdb, { ...d, scope, category, audience: d.audience || (scope === 'global' ? 'all' : 'staff') });
+    try { return R.add(pdb, { ...d, scope, category, audience: d.audience || (scope === 'global' ? 'all' : 'staff') }); }
+    catch (e) { fail(e.status || 400, e.message); }
   }
 
   // ---------- Internet ----------
@@ -148,7 +149,8 @@ function routes(pr, pctx) {
     for (let hop = 0; hop < 4; hop++) {
       const res = await fetch(u.href, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Bonedoc/1.0)' }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
       if ([301, 302, 303, 307, 308].includes(res.status)) {
-        const next = L.publicUrl(new URL(res.headers.get('location') || '', u).href);
+        let next;
+        try { next = L.publicUrl(new URL(res.headers.get('location') || '', u).href); } catch { next = null; }
         if (!next) fail(400, 'Trang chuyển hướng không an toàn');
         u = next; continue;
       }
@@ -280,8 +282,10 @@ function routes(pr, pctx) {
     }
     if (name === 'knowledge_add') {
       if (!canWrite) return { isError: true, content: [{ type: 'text', text: 'Token chỉ có quyền đọc' }] };
-      const doc = addKnowledge({ scope: 'global', category: 'medical', audience: 'all', title: args.title, body: args.body, source_url: args.source_url, source_name: args.source_name, created_by: 'MCP' });
-      return { content: [{ type: 'text', text: `Đã thêm tri thức #${doc.id}: ${doc.title}` }] };
+      try {
+        const doc = addKnowledge({ scope: 'global', category: 'medical', audience: 'all', title: args.title, body: args.body, source_url: args.source_url, source_name: args.source_name, created_by: 'MCP' });
+        return { content: [{ type: 'text', text: `Đã thêm tri thức #${doc.id}: ${doc.title}` }] };
+      } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message || 'Không thêm được tri thức' }] }; }
     }
     return { isError: true, content: [{ type: 'text', text: 'Công cụ không có' }] };
   }

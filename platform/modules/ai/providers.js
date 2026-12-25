@@ -140,7 +140,7 @@ function geminiContents(messages) {
   }
   return contents;
 }
-function safeJson(s) { try { return typeof s === 'string' ? JSON.parse(s) : (s || {}); } catch { return { result: String(s) }; } }
+function safeJson(s) { try { const v = typeof s === 'string' ? JSON.parse(s) : (s || {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : { result: v }; } catch { return { result: String(s) }; } }
 
 async function geminiCall(c, base, { messages, system, tools, temperature, maxTokens }) {
   const body = {

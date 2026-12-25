@@ -12,7 +12,7 @@ const TABS = [{ key: 'chat', label: 'Trò chuyện', icon: 'message' }, { key: '
 const SCOPE = { global: 'Dùng chung toàn nền tảng (y khoa)', clinic: 'Riêng phòng khám' };
 const CATEGORY = { medical: 'Y khoa', admin: 'Hành chính', revenue: 'Doanh thu', hr: 'Nhân sự', other: 'Khác' };
 const AUDIENCE = { staff: 'Nhân viên', patient: 'Bệnh nhân', all: 'Tất cả' };
-const CONTRIBUTOR = ['owner', 'admin', 'manager', 'doctor', 'pharmacist'];
+const CONTRIBUTOR = ['owner', 'admin', 'manager', 'doctor', 'pharmacist', 'accountant', 'hr'];
 
 function Sources({ list }) {
   if (!list?.length) return null;
@@ -120,8 +120,9 @@ function Knowledge() {
   const list = useApi('/api/ai/knowledge');
   const [add, adding] = useAction(async (e) => {
     e.preventDefault();
-    await api('/api/ai/knowledge', 'POST', formData(e.currentTarget));
-    e.currentTarget.reset();
+    const form = e.currentTarget;
+    await api('/api/ai/knowledge', 'POST', formData(form));
+    form.reset();
     toast('Đã thêm tri thức');
     list.reload();
   });

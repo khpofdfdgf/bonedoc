@@ -34,4 +34,13 @@ module.exports = async ({ B, base, pw, step, shot, login }) => {
     await shot('ai-tri-thuc');
     return 'ok';
   });
+  await step('thêm tri thức qua biểu mẫu, form không lỗi currentTarget', async () => {
+    await B.type('[data-form=ai-knowledge-add] input[name=title]', 'Tri thức phòng khám');
+    await B.type('[data-form=ai-knowledge-add] textarea[name=body]', 'Nội dung tri thức của phòng khám đủ dài để thêm mới.');
+    await B.click('[data-form=ai-knowledge-add] button[type=submit]');
+    if (!(await B.waitFor("document.querySelector('#toast') && /Đã thêm tri thức/.test(document.querySelector('#toast').textContent)", 10000))) throw new Error('không thêm được tri thức');
+    const t = await B.text('[data-page=ai] [data-card=ai-knowledge]');
+    if (!/Tri thức phòng khám/.test(t)) throw new Error('tri thức mới không hiện');
+    return 'ok';
+  });
 };

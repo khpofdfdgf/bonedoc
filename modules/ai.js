@@ -34,12 +34,26 @@ module.exports = {
     const svc = () => ctx.platform?.services?.ai || fail(503, 'Dịch vụ AI chưa sẵn sàng');
     const rolesOf = (q) => q.user.roles || [];
     const hasRole = (q, list) => !list || list.some((x) => rolesOf(q).includes(x));
+    // Dịch vụ AI nằm ở nền tảng; lỗi của nó có status nhưng không phải HttpError của phòng khám.
+    // Đổi sang lỗi của phòng khám để trả đúng mã thay vì 500.
+    const aiCall = async (fn) => {
+      try { return await fn(); } catch (e) { if (e?.status >= 400 && e?.status < 600) fail(e.status, e.message); throw e; }
+    };
     const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     const safeWebQuery = (raw) => {
       let q = L.redactQuery(raw);
       const names = db.all('SELECT full_name FROM patients LIMIT 2000').map((x) => x.full_name).filter((n) => n && n.length >= 4);
       for (const n of names) if (q.toLowerCase().includes(n.toLowerCase())) q = q.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '[bệnh nhân]');
       return q;
+    };
+    const safeWebUrl = (raw) => {
+      const u = L.publicUrl(raw);
+      if (!u) return raw;   // web.fetch sẽ báo lỗi địa chỉ
+      if (L.hasDirectId(u.search)) fail(400, 'Không gửi dữ liệu nhận diện bệnh nhân lên internet');
+      const names = db.all('SELECT full_name FROM patients LIMIT 2000').map((x) => x.full_name).filter((n) => n && n.length >= 4);
+      const href = u.href.toLowerCase();
+      if (names.some((n) => href.includes(n.toLowerCase()))) fail(400, 'Không gửi dữ liệu nhận diện bệnh nhân lên internet');
+      return u.href;
     };
     const age = (dob) => {
       const m = /^(\d{4})/.exec(String(dob || ''));
@@ -107,7 +121,7 @@ module.exports = {
           return { ...r, sources: r.results.map((x) => ({ title: x.title, url: x.url, kind: 'web' })) };
         }
         if (name === 'web_fetch') {
-          const r = await ai.web.fetch(String(args.url || ''));
+          const r = await ai.web.fetch(safeWebUrl(String(args.url || '')));
           return { ...r, sources: [{ title: r.url, url: r.url, kind: 'web' }] };
         }
         if (name === 'clinic_info') {
@@ -146,39 +160,39 @@ module.exports = {
 
     r.get('/api/ai/status', STAFF_ANY, () => ({ live: svc().providers.live(), providers: svc().providers.status(), internet: svc().settings().internet_enabled }));
     r.get('/api/ai/conversations', STAFF_ANY, (q) => ({ items: svc().conversations('staff', ctx.tenant?.code, q.user.id) }));
-    r.get('/api/ai/conversations/:id', STAFF_ANY, (q) => {
-      const c = svc().conversationOwned(q.params.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id });
+    r.get('/api/ai/conversations/:id', STAFF_ANY, async (q) => {
+      const c = await aiCall(() => svc().conversationOwned(q.params.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }));
       return { conversation: { id: c.id, title: c.title }, messages: svc().history(c.id, 100) };
     });
     r.post('/api/ai/chat', STAFF_ANY, async (q) => {
       const message = L.oneLine(q.body?.message, 4000);
       if (message.length < 2) fail(400, 'Nhập câu hỏi');
       const convId = q.body?.conversation_id
-        ? svc().conversationOwned(q.body.conversation_id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }).id
+        ? (await aiCall(() => svc().conversationOwned(q.body.conversation_id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }))).id
         : svc().newConversation({ realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id, title: message });
       const msgs = svc().history(convId, 20).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
       msgs.push({ role: 'user', content: message });
-      const out = await svc().runChat({ realm: 'staff', tenant: ctx.tenant?.code, userKey: 's:' + q.user.id, system: systemFor(q), messages: msgs, tools: toolsFor(q), executeTool: executor(q), maxTurns: 5 });
+      const out = await aiCall(() => svc().runChat({ realm: 'staff', tenant: ctx.tenant?.code, userKey: 's:' + q.user.id, system: systemFor(q), messages: msgs, tools: toolsFor(q), executeTool: executor(q), maxTurns: 5 }));
       svc().addMessage(convId, 'user', message);
       svc().addMessage(convId, 'assistant', out.text, { sources: out.sources, provider: out.provider, model: out.model });
       return { conversation_id: convId, ...out };
     });
     r.post('/api/ai/confirm', STAFF_ANY, async (q) => {
-      const p = svc().takePending(q.body?.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id });
+      const p = await aiCall(() => svc().takePending(q.body?.id, { realm: 'staff', tenant: ctx.tenant?.code, ownerId: q.user.id }));
       if (p.action !== 'add_knowledge') fail(400, 'Việc này không hỗ trợ');
       const a = p.args;
       if (!svc().canContribute(rolesOf(q), a.scope, a.category)) fail(403, 'Bạn không còn quyền thêm tri thức này');
-      const doc = svc().addKnowledge({ ...a, tenant_code: ctx.tenant?.code, created_by: q.user.username });
+      const doc = await aiCall(() => svc().addKnowledge({ ...a, tenant_code: ctx.tenant?.code, created_by: q.user.username }));
       q.audit('create', 'ai_knowledge', doc.id, { title: doc.title, scope: doc.scope, category: doc.category });
       return { ok: true, document: doc };
     });
     r.get('/api/ai/knowledge', STAFF_ANY, (q) => ({ items: svc().rag.list({ realm: 'staff', roles: rolesOf(q), tenant: ctx.tenant?.code, scope: q.query.scope || null, category: q.query.category || null }).map(stripBody) }));
-    r.post('/api/ai/knowledge', STAFF_ANY, (q) => {
+    r.post('/api/ai/knowledge', STAFF_ANY, async (q) => {
       const b = q.body || {};
       const scope = b.scope === 'global' ? 'global' : 'clinic';
       const category = R.CATEGORIES[b.category] ? b.category : 'medical';
       if (!svc().canContribute(rolesOf(q), scope, category)) fail(403, 'Bạn không có quyền thêm tri thức này');
-      const doc = svc().addKnowledge({ ...b, scope, category, tenant_code: ctx.tenant?.code, created_by: q.user.username });
+      const doc = await aiCall(() => svc().addKnowledge({ ...b, scope, category, tenant_code: ctx.tenant?.code, created_by: q.user.username }));
       q.audit('create', 'ai_knowledge', doc.id, { title: doc.title, scope, category });
       return doc;
     });

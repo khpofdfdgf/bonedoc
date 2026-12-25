@@ -56,6 +56,17 @@ function publicUrl(raw) {
   if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return null;
   const h = u.hostname.toLowerCase();
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '::1' || h === '[::1]') return null;
+  if (h.includes(':')) {
+    const x = h.replace(/^\[|\]$/g, '');
+    if (x === '::' || x === '::1' || x.startsWith('fc') || x.startsWith('fd') || x.startsWith('fe80')) return null;
+    if (x.startsWith('::ffff:')) {
+      const v4 = x.slice(7);
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(v4)) {
+        const p = v4.split('.').map(Number);
+        if (p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224) return null;
+      }
+    }
+  }
   if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
     const p = h.split('.').map(Number);
     if (p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224) return null;
