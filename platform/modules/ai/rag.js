@@ -17,6 +17,20 @@ function migrate(pdb) {
     CREATE VIRTUAL TABLE IF NOT EXISTS ai_knowledge_fts USING fts5(
       doc_id UNINDEXED, chunk_no UNINDEXED, title, body, search, tokenize = 'unicode61 remove_diacritics 2');
   `);
+  // CSDL cũ chưa có version: thêm an toàn để audit/vòng đời tài liệu có mốc.
+  if (!pdb.all('PRAGMA table_info(ai_knowledge)').some((c) => c.name === 'version')) {
+    pdb.exec('ALTER TABLE ai_knowledge ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+  }
+}
+
+// Placeholder cũ của upload PDF/DOCX/XLSX không phải tri thức thật; chặn cả client cũ.
+const PLACEHOLDER_RE = /^\s*\[(?:PDF|Office file|File):[^\]]*\]\s*-\s*(?:Cần|Định dạng)/i;
+function assertRealBody(body) {
+  if (PLACEHOLDER_RE.test(body)) {
+    const e = new Error('Tệp chưa được trích xuất nội dung thật. Chỉ hỗ trợ TXT, MD, HTML, CSV, JSON; PDF/DOCX/XLSX bị từ chối.');
+    e.status = 400;
+    throw e;
+  }
 }
 
 function indexDoc(pdb, doc) {
@@ -39,6 +53,7 @@ function add(pdb, d) {
   const body = String(d.body ?? '').trim();
   if (title.length < 3) { const e = new Error('Tiêu đề quá ngắn.'); e.status = 400; throw e; }
   if (body.length < 20) { const e = new Error('Nội dung cần ít nhất 20 ký tự.'); e.status = 400; throw e; }
+  assertRealBody(body);
   const sourceUrl = String(d.source_url ?? '').trim();
   if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) { const e = new Error('Đường dẫn nguồn phải bắt đầu bằng http:// hoặc https://'); e.status = 400; throw e; }
   const t = new Date().toISOString();
@@ -53,6 +68,33 @@ function add(pdb, d) {
 
 function remove(pdb, id) {
   pdb.tx(() => { pdb.run('DELETE FROM ai_knowledge_fts WHERE doc_id = ?', id); pdb.run('DELETE FROM ai_knowledge WHERE id = ?', id); });
+}
+
+function update(pdb, id, d) {
+  const old = pdb.get('SELECT * FROM ai_knowledge WHERE id = ?', id);
+  if (!old) return null;
+  const next = { ...old, ...d };
+  const category = CATEGORIES[next.category] ? next.category : old.category;
+  if (old.scope === 'global' && category !== 'medical') { const e = new Error('Tri thức dùng chung toàn nền tảng chỉ dành cho y khoa.'); e.status = 400; throw e; }
+  const title = L.oneLine(next.title, 200);
+  const body = String(next.body ?? '').trim();
+  if (title.length < 3) { const e = new Error('Tiêu đề quá ngắn.'); e.status = 400; throw e; }
+  if (body.length < 20) { const e = new Error('Nội dung cần ít nhất 20 ký tự.'); e.status = 400; throw e; }
+  assertRealBody(body);
+  const sourceUrl = String(next.source_url ?? '').trim();
+  if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) { const e = new Error('Đường dẫn nguồn phải bắt đầu bằng http:// hoặc https://'); e.status = 400; throw e; }
+  if (old.scope === 'global' && L.hasDirectId(title + '\n' + body)) {
+    const e = new Error('Tri thức dùng chung không được chứa email hoặc số điện thoại. Hãy bỏ dữ liệu nhận diện.');
+    e.status = 400;
+    throw e;
+  }
+  pdb.run(`UPDATE ai_knowledge SET category=?, audience=?, title=?, body=?, source_url=?, source_name=?, updated_at=?, version=? WHERE id=?`,
+    category, AUDIENCES[next.audience] ? next.audience : old.audience, title, body.slice(0, 200000),
+    sourceUrl ? sourceUrl.slice(0, 500) : null, next.source_name ? L.oneLine(next.source_name, 120) : null,
+    new Date().toISOString(), Number(old.version || 1) + 1, id);
+  const doc = pdb.get('SELECT * FROM ai_knowledge WHERE id = ?', id);
+  indexDoc(pdb, doc);
+  return doc;
 }
 
 function canRead(doc, { realm, roles = [], tenant }) {
@@ -98,4 +140,4 @@ function search(pdb, { tenant, realm, roles = [], query, limit = 6, categories =
   return out;
 }
 
-module.exports = { migrate, add, remove, indexDoc, list, search, canRead, CATEGORIES, AUDIENCES, CONTRIBUTOR_ROLES };
+module.exports = { migrate, add, update, remove, indexDoc, list, get: (pdb, id) => pdb.get('SELECT * FROM ai_knowledge WHERE id = ?', id), search, canRead, CATEGORIES, AUDIENCES, CONTRIBUTOR_ROLES };

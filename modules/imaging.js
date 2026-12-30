@@ -619,6 +619,10 @@ function routes(r, ctx) {
       db.run("UPDATE img_ext_orders SET status = 'completed', accepted_at = ?, accepted_by = ?, mismatch_ack_by = ?, mismatch_ack_at = ? WHERE id = ?", at, q.user.id, o.mismatch ? q.user.id : null, o.mismatch ? at : null, o.id);
       db.run("UPDATE visit_services SET status = 'done', result = ?, result_at = ? WHERE id = ? AND status = 'ordered'", `CĐHA đối tác ${o.partner_name}: ${String(o.conclusion || '').slice(0, 400)}`, at, o.visit_service_id);
       db.run("INSERT INTO clinical_imaging_studies(visit_service_id, kind, study_uid, accession, modality, linked_by) VALUES (?,?,?,?,?,?)", o.visit_service_id, 'partner', first?.study_uid ?? null, o.code, o.modality, q.user.id);
+      ctx.services.completions?.completeService(q, {
+        visit_service_id: o.visit_service_id, source_type: 'partner_accept', source_id: o.id,
+        transition: 'partner_accept', actor_user_id: q.user.id, occurred_at: at, external: true, credits: [],
+      });
     });
     q.audit('accept', 'img_ext_order', o.id, { code: o.code, mismatch_confirmed: !!o.mismatch, ...(pdfSource ? { pdf_signer_confirmed: true, radiologist_name: o.radiologist_name, radiologist_license: o.radiologist_license } : {}), ...(o.mismatch ? { level: 'high' } : {}) });
     return { status: 'completed' };

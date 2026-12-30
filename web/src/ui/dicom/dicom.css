@@ -2,7 +2,7 @@
 .dcm { display: flex; flex-direction: column; min-height: 240px; max-width: 100%; background: #0b0d10; color: #e6e8ea; border-radius: 8px; overflow: hidden; font-size: 14px; box-sizing: border-box; }
 .dcm-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 8px; background: #161a1f; border-bottom: 1px solid #262c33; }
 .dcm-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.dcm-btn, .dcm-sel { min-height: 36px; padding: 4px 10px; border: 1px solid #3a424b; border-radius: 6px; background: #20262d; color: #e6e8ea; font: inherit; cursor: pointer; }
+.dcm-btn, .dcm-sel { min-height: 36px; padding: 4px 10px; border: 1px solid #3a424b; border-radius: 6px; background: #20262d; color: #e6e8ea; font: inherit; cursor: pointer; white-space: nowrap; }
 .dcm-btn:hover, .dcm-sel:hover { background: #2a323b; }
 .dcm-btn[aria-pressed='true'] { background: #1d5fd1; border-color: #5b9bff; color: #fff; }
 .dcm-btn:focus-visible, .dcm-sel:focus-visible, .dcm-series:focus-visible, .dcm-stage:focus-visible, .dcm input:focus-visible { outline: 2px solid #ffd60a; outline-offset: 1px; }

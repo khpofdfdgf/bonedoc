@@ -36,6 +36,7 @@ const P = {
   heart: '<path d="M12 20.5S3 15 3 8.8A4.8 4.8 0 0112 6.5a4.8 4.8 0 019 2.3C21 15 12 20.5 12 20.5z"/>',
   megaphone: '<path d="M3 10v4a1 1 0 001 1h3l9 4V5L7 9H4a1 1 0 00-1 1z"/><path d="M19.5 9.5a4 4 0 010 5M7 15l1.5 5h2.5l-1-4.5"/>',
   message: '<path d="M21 12a8 8 0 01-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1121 12z"/><path d="M8.5 11h7M8.5 14.5h4"/>',
+  robot: '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M8 12h.01M16 12h.01M8 16h8"/><circle cx="12" cy="3" r="1"/>',
   shield: '<path d="M12 3l8 3v6c0 4.5-3.2 8-8 9.5C7.2 20 4 16.5 4 12V6z"/><path d="M9 12l2 2 4-4"/>',
   log: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/><path d="M9 12h6M9 15.5h6M9 19h3"/>',
   building: '<rect x="4" y="3" width="11" height="18" rx="1"/><path d="M15 9h4a1 1 0 011 1v11H15M8 7.5h3M8 11.5h3M8 15.5h3"/>',
@@ -105,7 +106,8 @@ const groups = [
 ];
 // key -> [nhóm, icon]; thứ tự khai báo = thứ tự hiển thị trong nhóm.
 const map = {
-  ai: ['ai', 'message'],
+  ai: ['ai', 'message'], doctor_chat: ['ai', 'message'], ai_permissions: ['ai', 'lock'],
+  ai_agent: ['ai', 'robot'], ai_approvals: ['ai', 'check'], ai_skills: ['ai', 'robot'],
   patients: ['reception', 'users'], register: ['reception', 'clipboard-list'], appointments: ['reception', 'calendar'],
   queue: ['reception', 'list-ordered'], followups: ['reception', 'repeat'],
   clin_exam: ['clinical', 'stethoscope'], clin_records: ['clinical', 'file-medical'], clin_templates: ['clinical', 'layout-template'],

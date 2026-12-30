@@ -65,12 +65,13 @@ module.exports = function (r, ctx, H) {
     H.referralSyncReceipt?.(sys, res.receipt_id);   // người giới thiệu (CRM): khách mới trả đủ qua liên kết
     // Hóa đơn tự động (nếu cấu hình bật và gói có hóa đơn điện tử): làm sau khi tiền đã ghi nhận; lỗi hóa đơn không làm mất khoản thu.
     res.invoice = null;
-    if (H.getSetting(db, 'online_auto_invoice', false) && ctx.hasFeature('einvoice')) {
-      try {
-        const rcRow = db.get('SELECT branch_id FROM fin_receipts WHERE id = ?', res.receipt_id);
-        const inv = H.invoiceApi.autoForReceipt({ ...sys, user: { id: null, branch_id: rcRow.branch_id, roles: [] } }, res.receipt_id);
-        if (inv) { res.invoice = inv; db.run('UPDATE fin_pay_links SET auto_invoice_id = ? WHERE id = ?', inv.id, res.link_id); }
-      } catch (e) { res.invoice_error = e.message; db.run('UPDATE fin_pay_links SET note = ? WHERE id = ?', `Chưa phát hành được hóa đơn tự động: ${e.message}`.slice(0, 300), res.link_id); }
+    const auto = H.invoiceApi?.maybeAutoForReceipt?.({ ...sys, user: { id: null, branch_id: db.get('SELECT branch_id FROM fin_receipts WHERE id = ?', res.receipt_id)?.branch_id, roles: [] } }, res.receipt_id, { online: true, trigger: 'online_payment' });
+    if (auto?.id) {
+      res.invoice = { id: auto.id, number: auto.number };
+      db.run('UPDATE fin_pay_links SET auto_invoice_id = ? WHERE id = ?', auto.id, res.link_id);
+    } else if (auto?.error) {
+      res.invoice_error = auto.error;
+      db.run('UPDATE fin_pay_links SET note = ? WHERE id = ?', `Chưa phát hành được hóa đơn tự động: ${auto.error}`.slice(0, 300), res.link_id);
     }
     return res;
   }

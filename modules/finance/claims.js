@@ -104,6 +104,7 @@ module.exports = {
     const { posInt, nowLocal, today } = L;
     const P = '/api/finance', RF = { feature: 'reports' };
     H.bhytGateway = bhytGateway;
+    const liveBhyt = () => { try { return ctx.liveIntegrations?.get(db, 'bhyt')?.enabled ? ctx.liveIntegrations : null; } catch { return null; } };
     // Dòng bên thứ ba mới (phiếu thu có bảo hiểm tư nhân) tự sinh hồ sơ công nợ ngay trong giao dịch lập phiếu; GET không ghi dữ liệu.
     const baseSave = H.saveThird;
     if (baseSave) H.saveThird = (receiptId, info) => { baseSave(receiptId, info); if (info?.type === 'private') syncIns(db, nowLocal()); };
@@ -198,7 +199,7 @@ module.exports = {
     });
     r.get(`${P}/claims/batches/:id`, BOOK, (q) => {
       const b = batchOf(q, q.params.id); q.audit('view', 'claim_batch', b.id);
-      return { batch: batchView(b), items: itemsOf(b.id).map(itemView), adjustments: db.all('SELECT * FROM fin_claim_adjustments WHERE batch_id = ? ORDER BY id', b.id), gateway: { mode: H.bhytGateway.mode, note: GATEWAY_NOTE } };
+      return { batch: batchView(b), items: itemsOf(b.id).map(itemView), adjustments: db.all('SELECT * FROM fin_claim_adjustments WHERE batch_id = ? ORDER BY id', b.id), gateway: { mode: liveBhyt() ? 'live' : H.bhytGateway.mode, note: GATEWAY_NOTE } };
     });
     r.put(`${P}/claims/batches/:id`, BOOK, (q) => {   // chỉ mã cơ sở KCB / ghi chú và chỉ khi lô còn nháp
       const b = batchOf(q, q.params.id); if (b.status !== 'draft') q.fail(409, 'Chỉ sửa được lô còn nháp');
@@ -220,15 +221,25 @@ module.exports = {
       q.audit('export', 'claim_batch_xml', b.id, { file: f, code: b.code });
       return q.file(x[f], 'application/xml; charset=utf-8', `${f.toUpperCase()}-${L.safeName(b.code)}.xml`);
     });
-    r.post(`${P}/claims/batches/:id/submit`, BOOK, (q) => {
+    r.post(`${P}/claims/batches/:id/submit`, BOOK, async (q) => {
       const b = batchOf(q, q.params.id);
       if (b.status !== 'validated') q.fail(409, 'Phải kiểm tra cấu trúc đạt (validate) trước khi gửi');
       const errors = validateBatch(q, b, itemsOf(b.id)).filter(e => e.blocking);
       if (errors.length) q.fail(409, 'Còn lỗi cấu trúc chặn gửi', { errors });
-      const res = H.bhytGateway.submit(b);
+      let res;
+      const live = liveBhyt();
+      if (live) {
+        const x = X.bhytXml({ facility: { code: b.facility_code }, records: records(itemsOf(b.id)) });
+        const out = await live.execute(db, 'bhyt', 'submit', {
+          batch: { code: b.code, period_from: b.period_from, period_to: b.period_to, facility_code: b.facility_code, record_count: b.record_count, total_claimed: b.total_claimed },
+          xml1: x.xml1, xml2: x.xml2, xml3: x.xml3,
+        }, { headers: { 'Idempotency-Key': `bhyt-batch-${b.id}-${b.code}` } });
+        const d = out.data || {}, m = out.mapped || {};
+        res = { ok: true, ref: m.ref ?? d.ref ?? d.receipt_id ?? `LIVE-${b.id}-${Date.now()}`, mode: 'live', mock: false, note: 'Đã gửi tới cổng BHYT đã cấu hình' };
+      } else res = H.bhytGateway.submit(b);
       if (!res.ok) q.fail(502, 'Cổng giám định từ chối: ' + (res.error || 'không rõ'));
-      db.run("UPDATE fin_claim_batches SET status = 'submitted', submitted_at = ?, submit_ref = ?, submit_mode = ? WHERE id = ?", nowLocal(), res.ref, H.bhytGateway.mode, b.id);
-      q.audit('submit', 'claim_batch', b.id, { code: b.code, ref: res.ref, mode: H.bhytGateway.mode, total: b.total_claimed });
+      db.run("UPDATE fin_claim_batches SET status = 'submitted', submitted_at = ?, submit_ref = ?, submit_mode = ? WHERE id = ?", nowLocal(), res.ref, res.mode || H.bhytGateway.mode, b.id);
+      q.audit('submit', 'claim_batch', b.id, { code: b.code, ref: res.ref, mode: res.mode || H.bhytGateway.mode, total: b.total_claimed });
       return { ok: true, ref: res.ref, mock: !!res.mock, note: res.note };
     });
     r.post(`${P}/claims/batches/:id/cancel`, BOOK, (q) => {   // hủy lô chưa gửi để lập lại sau khi sửa dữ liệu

@@ -10,7 +10,7 @@ import { Unlinked, useDo, useLinked } from './hr-pay/common.jsx';
 
 const ST = { draft: ['warn', 'Chờ tự đánh giá'], self_done: ['warn', 'Chờ quản lý chấm'], reviewed: ['ok', 'Đã chấm'], final: ['ok', 'Đã chốt'] };
 const GRADE_TONE = { A: 'ok', B: 'warn', C: 'bad' };
-const SOURCES = { manual: 'nhập tay', visits: 'số lượt khám', attendance: 'chấm công' };
+const SOURCES = { manual: 'nhập tay', visits: 'số lượt khám', attendance: 'chấm công', completed_work: 'việc hoàn thành' };
 
 export default function HrKpi() {
   const { user, hasRole, can } = useSession();
@@ -135,8 +135,8 @@ export default function HrKpi() {
               <FormGrid>
                 <Field label="Chức danh"><input name="position" required /></Field>
                 <Field label="Tên mẫu"><input name="name" required /></Field>
-                <Field label="Tiêu chí, mỗi dòng: tên;trọng số;mục tiêu;nguồn (manual|visits|attendance). Tổng trọng số = 100">
-                  <textarea name="items" rows={4} required placeholder={'Số ca khám;40;200;visits\nĐúng giờ;30;;attendance\nTuân thủ quy trình;30'} />
+                <Field label="Tiêu chí, mỗi dòng: tên;trọng số;mục tiêu;nguồn (manual|visits|attendance|completed_work). Tổng trọng số = 100">
+                  <textarea name="items" rows={4} required placeholder={'Số ca khám;40;200;visits\nViệc hoàn thành;30;100;completed_work\nĐúng giờ;30;;attendance'} />
                 </Field>
                 <div><Button variant="pri" type="submit" icon="plus" busy={busy}>Tạo mẫu</Button></div>
               </FormGrid>
@@ -171,8 +171,8 @@ export default function HrKpi() {
               const def = dlg.mode === 'self' ? dlg.r.self_scores[i.id] : (dlg.r.mgr_scores[i.id] ?? dlg.r.self_scores[i.id]);
               return (
                 <Field key={i.id} className="stack" label={`${i.name} (trọng số ${i.weight}%${i.source && i.source !== 'manual' ? ', nguồn: ' + (SOURCES[i.source] || i.source) : ''})`}
-                  hint={a ? `Gợi ý tự động: ${a.value}${a.score != null ? ' → ' + a.score + ' điểm' : ''}` : undefined}>
-                  <input name={'s_' + i.id} type="number" min="0" max="100" step="any" required defaultValue={def ?? (a?.score ?? '')} />
+                  hint={a ? (a.pre_contract ? 'Chưa áp dụng: kỳ trước ngày bắt đầu ghi nhận việc hoàn thành' : `Gợi ý tự động: ${a.value}${a.score != null ? ' → ' + a.score + ' điểm' : ''}${a.partial ? ' (kỳ có dữ liệu một phần)' : ''}`) : undefined}>
+                  <input name={'s_' + i.id} type="number" min="0" max="100" step="any" required defaultValue={def ?? (a?.score ?? '')} data-source={i.source || 'manual'} />
                 </Field>
               );
             })}

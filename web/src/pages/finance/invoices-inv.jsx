@@ -17,7 +17,7 @@ export function InvoicesTab({ canFix }) {
   const [newFor, setNewFor] = useState(null);
   const [viewId, setViewId] = useState(null);
   const reloadAll = () => { list.reload(); paid.reload(); };
-  const [retryAll, retrying] = useAction(async () => fin('/invoices/retry-all', 'POST', {}), { ok: (r) => `Thử lại ${r.retried}, thành công ${r.accepted}`, after: reloadAll });
+  const [retryAll, retrying] = useAction(async () => fin('/invoices/retry-all', 'POST', {}), { ok: (r) => `Thử lại ${r.retried}, thành công ${r.accepted}, đang gửi ${r.queued}`, after: reloadAll });
   return (
     <>
       <Warn>Chế độ mô phỏng (mock): cần đăng ký nhà cung cấp HĐĐT và cơ quan thuế để phát hành thật. Cấu trúc XML chưa đối chiếu với mẫu của nhà cung cấp.</Warn>
@@ -25,7 +25,7 @@ export function InvoicesTab({ canFix }) {
         {(inv, pd) => {
           const used = new Set(inv.filter((i) => i.kind === 'original' && ['draft', 'issued'].includes(i.state)).map((i) => i.receipt_id));
           const todo = pd.filter((r) => !used.has(r.id) && r.patient_due > 0);
-          const pending = inv.filter((i) => i.provider_status === 'pending_retry').length;
+          const pending = inv.filter((i) => ['pending_retry', 'sending'].includes(i.provider_status)).length;
           return (
             <>
               <Stats>
@@ -49,7 +49,7 @@ export function InvoicesTab({ canFix }) {
                   { key: 'buyer_name', label: 'Người mua', render: (i) => <>{i.buyer_name}{i.source ? <> <Tag tone="warn">đơn {i.source} #{i.source_id}</Tag></> : null}</> },
                   { key: 'total', label: 'Tổng', num: true, render: (i) => money(i.total) },
                   { key: 'state', label: 'Trạng thái', render: (i) => <Tag tone={ST[i.state][0]}>{ST[i.state][1]}</Tag> },
-                  { key: 'prov', label: 'Nhà cung cấp', render: (i) => (i.provider_status === 'accepted' ? `Mã CQT ${(i.cqt_code || '').slice(0, 8)}…` : i.provider_status === 'pending_retry' ? <Tag tone="bad">Chờ gửi lại</Tag> : '') },
+                  { key: 'prov', label: 'Nhà cung cấp', render: (i) => (i.provider_status === 'accepted' ? `Mã CQT ${(i.cqt_code || '').slice(0, 8)}…` : i.provider_status === 'sending' ? <Tag tone="warn">Đang gửi</Tag> : i.provider_status === 'pending_retry' ? <Tag tone="bad">Chờ gửi lại</Tag> : '') },
                   { key: 'act', label: '', render: (i) => <Button variant="ghost" iconOnly icon="eye" title="Xem" onClick={() => { setNewFor(null); setViewId(i.id); }} /> },
                 ]} />
               </Card>
@@ -111,7 +111,10 @@ function InvoiceView({ id, canFix, close, changed }) {
             { key: 'vat_rate', label: 'VAT', num: true, render: (l) => (l.vat_rate == null ? 'KCT' : Math.round(l.vat_rate * 100) + '%') },
           ]} />
           <p>Tổng: <b>{money(i.total)}</b> ({i.total_words}) · VAT {money(i.vat_amount)}</p>
+          {i.provider_status === 'sending' && <p><Tag tone="warn">Đang gửi tới nhà cung cấp</Tag></p>}
           {i.provider_error && <p className="tag bad">{i.provider_error}</p>}
+          {i.provider_attempts > 0 && <p className="muted">Số lần gửi tới nhà cung cấp: {i.provider_attempts}</p>}
+          {i.provider_attempts_log?.map((a, k) => <p key={k} className="muted">{a.at}: {a.action} · {a.ok ? 'thành công' : 'lỗi'} · lần {a.attempt ?? '-'}{a.error_code ? ` · ${a.error_code}` : ''}</p>)}
           {i.adjustments.length > 0 && <p>Điều chỉnh: {i.adjustments.map((a) => `số ${a.number} (${money(a.total)})`).join(', ')}</p>}
           {i.events.map((e, k) => <p key={k} className="muted">{e.action}: {e.reason}</p>)}
           <Toolbar>

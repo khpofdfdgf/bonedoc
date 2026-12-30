@@ -9,6 +9,7 @@ import { Async, Button, Card, Field, FormGrid, Muted, Select, Table, Tabs, Tag, 
 import { useAiChat } from '../ai/useAiChat.js';
 import { AiChatSurface } from '../ai/AiChatSurface.jsx';
 import DoctorChatPanel from '../ai/DoctorChatPanel.jsx';
+import KnowledgeManager from '../ai/KnowledgeManager.jsx';
 import { suggestions } from '../ai/suggestions.js';
 import { t } from '../ai/i18n.js';
 
@@ -66,57 +67,16 @@ function Chat({ status }) {
 }
 
 function Knowledge() {
-  const { user } = useSession();
-  const can = CONTRIBUTOR.some((r) => (user.roles || []).includes(r));
-  const list = useApi('/api/ai/knowledge');
-  const [add, adding] = useAction(async (e) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    await api('/api/ai/knowledge', 'POST', formData(form));
-    form.reset();
-    toast('Đã thêm tri thức');
-    list.reload();
-  });
-  return (
-    <Card title="Tri thức RAG" icon="database">
-      <div data-card="ai-knowledge">
-        <Async state={list}>{(d) => (
-          <Table rows={d.items} rowKey="id" empty={<span className="muted">Chưa có tri thức</span>} columns={[
-            { key: 'title', label: 'Tiêu đề' },
-            { key: 'scope', label: 'Phạm vi', render: (x) => (x.scope === 'global' ? 'Toàn nền tảng' : 'Phòng khám') },
-            { key: 'category', label: 'Nhóm', render: (x) => CATEGORY[x.category] || x.category },
-            { key: 'created_by', label: 'Người thêm' },
-            { key: 'preview', label: 'Nội dung', render: (x) => <span className="muted">{x.preview}</span> },
-          ]} />
-        )}</Async>
-        {can && (
-          <form onSubmit={add} data-form="ai-knowledge-add">
-            <FormGrid>
-              <Field label="Phạm vi"><Select name="scope" options={SCOPE} defaultValue="clinic" /></Field>
-              <Field label="Nhóm"><Select name="category" options={CATEGORY} defaultValue="medical" /></Field>
-              <Field label="Ai được xem"><Select name="audience" options={AUDIENCE} defaultValue="staff" /></Field>
-              <Field label="Tiêu đề"><input name="title" required maxLength={200} /></Field>
-              <Field label="Nguồn"><input name="source_name" maxLength={120} /></Field>
-              <Field label="Đường dẫn nguồn"><input name="source_url" maxLength={500} placeholder="https://..." /></Field>
-            </FormGrid>
-            <Field label="Nội dung"><textarea name="body" required rows={6} maxLength={200000} /></Field>
-            <Button variant="pri" type="submit" icon="plus" busy={adding}>Thêm tri thức</Button>
-            <Muted>Tri thức y khoa chọn “Dùng chung” sẽ hiện cho mọi phòng khám. Doanh thu và nhân sự chỉ nên để “Riêng phòng khám”.</Muted>
-          </form>
-        )}
-      </div>
-    </Card>
-  );
+  return <KnowledgeManager />;
 }
 
-export default function Ai() {
-  const [tab, setTab] = useState('chat');
-  const st = useApi('/api/ai/status');
+export default function AiPage() {
+  const [tab, setTab] = useStored('clinic.ai.tab', 'chat');
+  const status = useApi('/api/ai/status');
   return (
-    <div data-page="ai">
+    <div>
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'chat' && <Async state={st}>{(s) => <Chat status={s} />}</Async>}
-      {tab === 'knowledge' && <Knowledge />}
+      {tab === 'chat' ? <Chat status={status.data} /> : <Knowledge />}
     </div>
   );
 }

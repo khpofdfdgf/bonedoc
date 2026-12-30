@@ -17,6 +17,36 @@ const TOOL_HINT = {
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const r1 = (v) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
 
+// Hình học xoay: tọa độ màn hình y hướng xuống; góc dương = theo chiều kim đồng hồ.
+// Mọi điểm đo lưu theo tọa độ ảnh gốc nên xoay không làm sai khoảng cách.
+export const normRot = (rot) => ((Number(rot) || 0) % 360 + 360) % 360;
+export const nextRot = (rot) => (normRot(rot) + 90) % 360;
+export const rotateView = (view) => ({ ...view, rot: nextRot(view.rot) });
+export const resetRotation = (view) => ({ ...view, rot: 0 });
+export function rotatePoint(x, y, rot) {
+  switch (normRot(rot)) {
+    case 90: return [-y, x];
+    case 180: return [-x, -y];
+    case 270: return [y, -x];
+    default: return [x, y];
+  }
+}
+// Điểm ảnh -> điểm CSS trong khung nhìn (tâm ảnh + pan, phóng rồi xoay).
+export function imageToStage(x, y, frame, scale, view, size) {
+  const [rx, ry] = rotatePoint((x - frame.cols / 2) * scale, (y - frame.rows / 2) * scale, view.rot);
+  return [size.w / 2 + view.x + rx, size.h / 2 + view.y + ry];
+}
+// Điểm CSS trong khung nhìn -> điểm ảnh (nghịch đảo của imageToStage).
+export function stageToImage(px, py, frame, scale, view, size) {
+  const [ux, uy] = rotatePoint(px - size.w / 2 - view.x, py - size.h / 2 - view.y, (360 - normRot(view.rot)) % 360);
+  return [ux / scale + frame.cols / 2, uy / scale + frame.rows / 2];
+}
+// Hit-test: điểm ảnh dưới con trỏ và có nằm trong ảnh hay không.
+export function hitTestImage(px, py, frame, scale, view, size) {
+  const [x, y] = stageToImage(px, py, frame, scale, view, size);
+  return { x, y, inside: x >= 0 && x <= frame.cols && y >= 0 && y <= frame.rows };
+}
+
 function sortedFiles(files = []) {
   const f = files.map((x, i) => ({ ...x, _i: i }));
   if (f.length > 1 && f.every((x) => Number.isFinite(Number(x.instance_no)))) f.sort((a, b) => Number(a.instance_no) - Number(b.instance_no) || a._i - b._i);
@@ -38,7 +68,7 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
   const [pos, setPos] = useState({ f: 0, fr: 0 });
   const [wl, setWl] = useState(null);          // { c, w } hoặc null = theo ảnh
   const [invert, setInvert] = useState(false);
-  const [view, setView] = useState({ z: 1, x: 0, y: 0 });
+  const [view, setView] = useState({ z: 1, x: 0, y: 0, rot: 0 });
   const [tool, setTool] = useState(() => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'scroll' : 'wl'));
   const [playing, setPlaying] = useState(false);
   const [fps, setFps] = useState(10);
@@ -68,11 +98,10 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
   const isMono = frame?.kind === 'mono';
   const effC = wl ? wl.c : frame?.wc, effW = wl ? wl.w : frame?.ww;
   const R = useRef({});
-  R.current = { g, total, locate, frame, effC, effW, view, tool };
 
   // Đổi loạt: đặt lại trạng thái
   const curKey = cur?.key;
-  useEffect(() => { setPos({ f: 0, fr: 0 }); setWl(null); setInvert(false); setView({ z: 1, x: 0, y: 0 }); setPlaying(false); setDraft(null); }, [curKey, si]);
+  useEffect(() => { setPos({ f: 0, fr: 0 }); setWl(null); setInvert(false); setView({ z: 1, x: 0, y: 0, rot: 0 }); setPlaying(false); setDraft(null); }, [curKey, si]);
 
   // Tải lười: ảnh đang xem trước, rồi các ảnh lân cận; tối đa 4 song song
   const curUrl = file?.url;
@@ -95,11 +124,18 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
     return () => ro.disconnect();
   }, [!!cur]);
 
-  const fit = frame && size.w ? Math.min(size.w / frame.cols, size.h / frame.rows) : 1;
+  // Xoay 90°/270° đổi chỗ hai cạnh của khung bao nên fit phải tính theo cạnh đã xoay.
+  const rot = normRot(view.rot), swap = rot === 90 || rot === 270;
+  const fit = frame && size.w ? Math.min(size.w / (swap ? frame.rows : frame.cols), size.h / (swap ? frame.cols : frame.rows)) : 1;
   const scale = fit * view.z;
+  R.current = { g, total, locate, frame, effC, effW, view, tool, fit, scale, size };
   const toImg = (clientX, clientY) => {
-    const r = stage.current.getBoundingClientRect(), f = R.current.frame;
-    return [(clientX - r.left - r.width / 2 - R.current.view.x) / (fit * R.current.view.z) + f.cols / 2, (clientY - r.top - r.height / 2 - R.current.view.y) / (fit * R.current.view.z) + f.rows / 2];
+    const r = stage.current.getBoundingClientRect(), q = R.current;
+    return stageToImage(clientX - r.left, clientY - r.top, q.frame, q.scale, q.view, q.size);
+  };
+  const hitTest = (clientX, clientY) => {
+    const r = stage.current.getBoundingClientRect(), q = R.current;
+    return hitTestImage(clientX - r.left, clientY - r.top, q.frame, q.scale, q.view, q.size);
   };
   const mkey = file ? `${file.url}#${Math.min(pos.fr, (entry?.frames.length || 1) - 1)}` : '';
   const dist = (m) => {
@@ -130,12 +166,16 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
       octx.putImageData(win.current.img, 0, 0);
       win.current.key = key;
     }
-    // 2) vẽ ảnh với phóng/kéo
+    // 2) vẽ ảnh với phóng/kéo/xoay quanh tâm ảnh
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = scale < 3;
-    ctx.drawImage(oc, size.w / 2 + view.x - (frame.cols * scale) / 2, size.h / 2 + view.y - (frame.rows * scale) / 2, frame.cols * scale, frame.rows * scale);
-    // 3) số đo
-    const P = ([x, y]) => [size.w / 2 + view.x + (x - frame.cols / 2) * scale, size.h / 2 + view.y + (y - frame.rows / 2) * scale];
+    ctx.save();
+    ctx.translate(size.w / 2 + view.x, size.h / 2 + view.y);
+    ctx.rotate(rot * Math.PI / 180);
+    ctx.drawImage(oc, -(frame.cols * scale) / 2, -(frame.rows * scale) / 2, frame.cols * scale, frame.rows * scale);
+    ctx.restore();
+    // 3) số đo: điểm lưu theo tọa độ ảnh nên đi cùng phép xoay
+    const P = ([x, y]) => imageToStage(x, y, frame, scale, view, size);
     const all = [...(meas[mkey] || []), ...(draft ? [draft] : [])];
     ctx.lineWidth = 2; ctx.font = '13px sans-serif'; ctx.textBaseline = 'middle';
     for (const m of all) {
@@ -152,9 +192,9 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
   const step = (d) => go(R.current.g + d);
   const zoomAt = (factor, cx = 0, cy = 0) => setView((v) => {
     const z = clamp(v.z * factor, 0.2, 40), r = z / v.z;
-    return { z, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
+    return { ...v, z, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
   });
-  const resetAll = () => { setWl(null); setInvert(false); setView({ z: 1, x: 0, y: 0 }); };
+  const resetAll = () => { setWl(null); setInvert(false); setView({ z: 1, x: 0, y: 0, rot: 0 }); };
   const setWin = (c, w) => setWl({ c, w: Math.max(1, w) });
 
   // Con lăn: cuộn lát cắt, Ctrl+con lăn: phóng (cần listener không thụ động để chặn cuộn trang)
@@ -194,7 +234,10 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* giả lập */ }
     ptr.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     scrollAcc.current = 0;
-    if (ptr.current.size === 1 && R.current.tool === 'measure' && e.button === 0) { const p = toImg(e.clientX, e.clientY); setDraft({ a: p, b: p }); }
+    if (ptr.current.size === 1 && R.current.tool === 'measure' && e.button === 0) {
+      const hit = hitTest(e.clientX, e.clientY);
+      if (hit.inside) setDraft({ a: [hit.x, hit.y], b: [hit.x, hit.y] });
+    }
     if (ptr.current.size === 2) setDraft(null);
   };
   const onMove = (e) => {
@@ -275,9 +318,11 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
             </select>
           )}
           <button type="button" className="dcm-btn" aria-pressed={invert} onClick={() => setInvert((v) => !v)} title="Đảo màu (phím I)">Đảo màu</button>
+          <button type="button" className="dcm-btn" onClick={() => setView(rotateView)} aria-label="Xoay 90 độ" title="Xoay 90° theo chiều kim đồng hồ">Xoay 90°</button>
+          <button type="button" className="dcm-btn" onClick={() => setView(resetRotation)} aria-label="Đặt lại xoay" title="Góc xoay về 0°">Đặt lại xoay</button>
           <button type="button" className="dcm-btn" onClick={() => zoomAt(1.25)} aria-label="Phóng to" title="Phóng to (phím +)">＋</button>
           <button type="button" className="dcm-btn" onClick={() => zoomAt(0.8)} aria-label="Thu nhỏ" title="Thu nhỏ (phím -)">－</button>
-          <button type="button" className="dcm-btn" onClick={resetAll} title="Đặt lại cửa sổ, phóng, đảo màu (phím R)">Đặt lại</button>
+          <button type="button" className="dcm-btn" onClick={resetAll} title="Đặt lại cửa sổ, phóng, xoay, đảo màu (phím R)">Đặt lại</button>
           {mList.length > 0 && <button type="button" className="dcm-btn" onClick={() => setMeas((m) => ({ ...m, [mkey]: [] }))}>Xóa số đo</button>}
         </div>
         {total > 1 && (
@@ -324,7 +369,7 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
             onPointerUp={onUp}
             onPointerCancel={onUp}
             onKeyDown={onKey}
-            onDoubleClick={() => setView({ z: 1, x: 0, y: 0 })}
+            onDoubleClick={() => setView((v) => ({ ...v, z: 1, x: 0, y: 0 }))}
           >
             <canvas ref={canvas} aria-label="Ảnh chẩn đoán" />
             {!frame && (
@@ -337,7 +382,7 @@ export default function DicomViewer({ series = [], load, height = 480 }) {
                 <div className="dcm-ov dcm-tl">{cur.label || cur.key}</div>
                 <div className="dcm-ov dcm-tr">{modality && <span>{modality}</span>}<span>{pos1}</span></div>
                 <div className="dcm-ov dcm-bl">{isMono ? `WL ${r1(effC)} · WW ${r1(effW)}` : 'Ảnh màu'}</div>
-                <div className="dcm-ov dcm-br">{Math.round(view.z * 100)}%</div>
+                <div className="dcm-ov dcm-br">{Math.round(view.z * 100)}%{rot ? ` · xoay ${rot}°` : ''}</div>
               </>
             )}
           </div>

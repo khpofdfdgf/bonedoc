@@ -2,7 +2,7 @@
 title: Trợ lý AI trong phần mềm
 description: Chat ba kiểu, nhiều ngôn ngữ, voice AI, nhắn bệnh nhân cho bác sĩ và thêm tri thức RAG.
 roles: [owner, admin, manager, doctor, nurse, technician, pharmacist, receptionist, cashier, accountant, hr]
-menus: [ai, doctor_chat]
+menus: [ai, doctor_chat, ai_agent]
 apps: []
 order: 15
 ---
@@ -46,3 +46,18 @@ Vào thẻ **Tri thức**.
 Bác sĩ, dược sĩ, quản lý, quản trị và chủ phòng khám được thêm tri thức. Kế toán thêm tri thức doanh thu; nhân sự thêm tri thức nhân sự.
 
 AI không thay bác sĩ. Không kê đơn hoặc đổi liều theo câu trả lời của AI.
+
+## AI Agent và lịch sử thao tác
+Mở menu **AI Agent** để chọn mức AI được phép tự thực hiện thao tác trên dữ liệu.
+
+### Chế độ điều khiển
+- **Toàn quyền**: AI ưu tiên tự thực hiện. Thao tác có yêu cầu duyệt bắt buộc vẫn phải chờ người duyệt.
+- **Hỏi việc quan trọng**: tự động với việc rủi ro thấp, trung bình; hỏi trước việc rủi ro cao hoặc bắt buộc duyệt. Đây là chế độ mặc định.
+- **Luôn hỏi trước**: mọi thao tác đều vào danh sách chờ duyệt.
+
+Bấm một chế độ để lưu cho tài khoản của bạn. Thao tác ghi dữ liệu vẫn tuân theo **Phân quyền AI** và yêu cầu xác nhận của phòng khám.
+
+### Lịch sử thao tác
+Thẻ **Lịch sử thao tác của tôi** chỉ hiện thao tác do tài khoản của bạn yêu cầu, gồm loại thao tác, mức rủi ro, trạng thái và người duyệt. Bấm **Tải lại** để cập nhật.
+
+Quản lý, quản trị và chủ phòng khám bấm **Duyệt thao tác AI** để mở trang duyệt. Việc cấp vai trò và quyền ghi cho từng công cụ nằm ở menu **Phân quyền AI**.

@@ -13,22 +13,32 @@ const STAGES = { ordered: 'Chờ lấy mẫu', collected: 'Đã lấy mẫu', in
 const FLAG = { N: '', L: '↓ thấp', H: '↑ cao', LL: '↓↓ NGUY KỊCH', HH: '↑↑ NGUY KỊCH', A: 'bất thường' };
 const GENDER = { male: 'Nam', female: 'Nữ', other: 'Khác', M: 'Nam', F: 'Nữ' };
 
+// Thao tác lâm sàng cần máy chủ xác nhận: chặn ngay khi offline, không xếp hàng.
+const needNet = (what) => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    toast(`Cần có mạng để ${what}`, true);
+    return false;
+  }
+  return true;
+};
+
 export default function ClinLab() {
   const { hasRole } = useSession();
   const tech = hasRole('technician'), doctor = hasRole('doctor');
   const [f, setF] = useState({ date: '', stage: '', category: '' });
+  const [mine, setMine] = useState(false);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 400);
   const [panel, setPanel] = useState(null);   // { mode: 'mwl' | 'result' | 'view', id, cat, correct }
-  const rows = useApi(`${LAB}/worklist${qs({ ...f, q: dq })}`);
+  const rows = useApi(`${LAB}/worklist${qs({ ...f, mine: tech && mine ? 1 : '', q: dq })}`);
   const alerts = useApi(doctor ? `${LAB}/alerts?open=1` : null);
   const after = () => { rows.reload(); if (doctor) alerts.reload(); };
 
   const [act] = useAction(async (fn) => fn(), { after });
-  const collect = (o) => act(async () => { const r = await api(`${LAB}/${o.id}/collect`, 'POST', {}); toast(`Đã nhận mẫu ${r.sample_code}`); });
-  const start = (o) => act(() => api(`${LAB}/${o.id}/start`, 'POST', {}));
-  const approve = (o) => act(async () => { await api(`${LAB}/${o.id}/approve`, 'POST', {}); toast('Đã duyệt'); });
-  const ack = (a) => act(() => api(`${LAB}/alerts/${a.id}/ack`, 'POST', {}));
+  const collect = (o) => act(async () => { if (!needNet('nhận mẫu')) return null; const r = await api(`${LAB}/${o.id}/collect`, 'POST', {}); toast(`Đã nhận mẫu ${r.sample_code}`); });
+  const start = (o) => act(async () => { if (!needNet('bắt đầu')) return null; return api(`${LAB}/${o.id}/start`, 'POST', {}); });
+  const approve = (o) => act(async () => { if (!needNet('duyệt kết quả')) return null; await api(`${LAB}/${o.id}/approve`, 'POST', {}); toast('Đã duyệt'); });
+  const ack = (a) => act(async () => { if (!needNet('xác nhận cảnh báo')) return null; return api(`${LAB}/alerts/${a.id}/ack`, 'POST', {}); });
 
   return (
     <div data-page="clin_lab">
@@ -59,6 +69,11 @@ export default function ClinLab() {
                 <Select value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })} options={STAGES} placeholder="Mọi trạng thái" aria-label="Trạng thái" />
                 <Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} options={{ lab: 'Xét nghiệm', imaging: 'CĐHA' }} placeholder="Xét nghiệm + CĐHA" aria-label="Nhóm" />
                 <Button variant="ghost" icon="refresh" onClick={rows.reload}>Làm mới</Button>
+                {tech && (
+                  <label className="inline" style={{ gap: 6 }}>
+                    <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} data-f="mine" /> Chỉ việc của tôi
+                  </label>
+                )}
                 <span className="grow" />
                 <Button variant="ghost" icon="scan" onClick={() => setPanel({ mode: 'mwl' })}>Danh sách chờ chụp (DICOM, mô phỏng)</Button>
               </Toolbar>
@@ -74,11 +89,12 @@ export default function ClinLab() {
                   { key: 'stage', label: 'Trạng thái', render: (o) => <Tag tone={o.critical ? 'bad' : o.stage === 'approved' ? 'ok' : 'warn'}>{STAGES[o.stage] || o.stage}</Tag> },
                   { key: 'act', label: '', render: (o) => (
                     <>
-                      {tech && o.stage === 'ordered' && <Button icon="flask" iconSize={14} onClick={() => collect(o)}>Nhận mẫu</Button>}
-                      {tech && o.stage === 'collected' && <Button icon="timer" iconSize={14} onClick={() => start(o)}>Bắt đầu</Button>}
-                      {tech && ['collected', 'in_progress', 'resulted'].includes(o.stage) && <Button variant="pri" icon="edit" iconSize={14} onClick={() => setPanel({ mode: 'result', id: o.id, cat: o.category })}>Nhập kết quả</Button>}
-                      {tech && o.stage === 'resulted' && <Button icon="check" iconSize={14} onClick={() => approve(o)}>Duyệt</Button>}
-                      {o.stage === 'approved' && <Button icon="eye" iconSize={14} onClick={() => setPanel({ mode: 'view', id: o.id })}>Xem</Button>}
+                      {tech && o.stage === 'ordered' && <Button icon="flask" iconSize={14} onClick={() => collect(o)} data-act="collect">Nhận mẫu</Button>}
+                      {tech && o.stage === 'collected' && <Button icon="timer" iconSize={14} onClick={() => start(o)} data-act="start">Bắt đầu</Button>}
+                      {tech && ['collected', 'in_progress', 'resulted'].includes(o.stage) && <Button variant="pri" icon="edit" iconSize={14} onClick={() => setPanel({ mode: 'result', id: o.id, cat: o.category })} data-act="enter">Nhập kết quả</Button>}
+                      {tech && o.stage === 'resulted' && o.can_approve && <Button icon="check" iconSize={14} onClick={() => approve(o)} data-act="approve">Duyệt</Button>}
+                      {tech && o.stage === 'resulted' && o.is_enterer && <span className="muted" data-role="self-approve-note">Người khác duyệt</span>}
+                      {o.stage === 'approved' && <Button icon="eye" iconSize={14} onClick={() => setPanel({ mode: 'view', id: o.id })} data-act="view">Xem</Button>}
                     </>
                   ) },
                 ]} />
@@ -88,7 +104,7 @@ export default function ClinLab() {
         }}
       </Async>
       {panel?.mode === 'mwl' && <Mwl />}
-      {panel?.mode === 'result' && <ResultForm key={`${panel.id}:${panel.correct ? 1 : 0}`} id={panel.id} cat={panel.cat} correct={panel.correct} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); after(); }} />}
+      {panel?.mode === 'result' && <ResultForm key={`${panel.id}:${panel.correct ? 1 : 0}`} id={panel.id} cat={panel.cat} correct={panel.correct} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); after(); }} needNet={needNet} />}
       {panel?.mode === 'view' && <View key={panel.id} id={panel.id} tech={tech} onCorrect={(cat) => setPanel({ mode: 'result', id: panel.id, cat, correct: true })} />}
     </div>
   );
@@ -120,15 +136,17 @@ const VAL_COLS = [['name', 'Chỉ số'], ['value', 'Giá trị'], ['unit', 'Đ�
 let rowSeq = 0;
 const blankRow = () => ({ _k: ++rowSeq, name: '', value: '', unit: '', ref_low: '', ref_high: '', crit_low: '', crit_high: '' });
 
-function ResultForm({ id, cat, correct, onClose, onSaved }) {
+function ResultForm({ id, cat, correct, onClose, onSaved, needNet }) {
   const [rows, setRows] = useState(() => [blankRow()]);
   const [save, saving] = useAction(async (fm) => {
+    if (!needNet(correct ? 'sửa kết quả' : 'lưu kết quả')) return null;
     const body = { conclusion: fm.elements.conclusion.value, description: fm.elements.description?.value };
     if (correct) body.reason = fm.elements.reason.value;
     if (cat === 'lab') body.values = rows.filter((v) => v.name).map(({ _k, ...v }) => v);
     await api(`${LAB}/${id}/${correct ? 'correct' : 'result'}`, 'POST', body);
+    toast('Đã lưu');
     return true;
-  }, { ok: 'Đã lưu', after: (r) => { if (r) onSaved(); } });
+  }, { after: (r) => { if (r) onSaved(); } });
   const setCell = (k, name, v) => setRows((rs) => rs.map((r) => (r._k === k ? { ...r, [name]: v } : r)));
   return (
     <form className="card" onSubmit={(e) => { e.preventDefault(); save(e.currentTarget); }}>

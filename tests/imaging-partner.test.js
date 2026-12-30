@@ -345,7 +345,7 @@ test('HA: đối soát phía đối tác và phòng khám', async () => {
   assert.equal(st.open.sent, 1);   // ca không có tệp
   assert.equal((await ptA.get('/api/imaging/ptl/stats?month=2026-13')).status, 400);
   const today = new Date().toLocaleString('sv-SE').slice(0, 10);
-  const rc = await kt.get(`/api/imaging/reconcile?partner_id=${ids.partnerA}&from=${today.slice(0, 8)}01&to=${today.slice(0, 8)}28`);
+  const rc = await kt.get(`/api/imaging/reconcile?partner_id=${ids.partnerA}&from=${today.slice(0, 8)}01&to=${today}`);
   assert.equal(rc.status, 200, JSON.stringify(rc.data));
   assert.equal(rc.data.cases, 2); assert.equal(rc.data.total_cost, 1000000); assert.equal(rc.data.accepted, 2); assert.equal(rc.data.not_accepted, 0); assert.equal(rc.data.mismatches, 1);
   assert.equal((await ql.get(`/api/imaging/reconcile?partner_id=${ids.partnerB}&from=2026-01-01&to=2026-12-31`)).data.cases, 0);
@@ -396,6 +396,12 @@ test('FX-I B-7: máy chủ từ chối ảnh PNG/JPEG khai báo quá lớn và D
 
 test('FX-I B-12: PDF do đối tác nộp thì phòng khám phải xác nhận đã kiểm người ký mới nhận được, có ghi audit', async () => {
   ids.vsB12 = newVs();
+  // D7: giả lập assignment nội bộ đã có trước khi chuyển ca đối tác; accept không được đóng assignment này.
+  const aid = s.inClinic('PKA', (sv, db) => {
+    const ktvId = db.get("SELECT id FROM users WHERE username = 'ktv'").id;
+    return db.run(`INSERT INTO work_assignments(visit_service_id, assignee_user_id, status, method, assigned_by, assigned_at, candidate_json, version)
+      VALUES (?,?,'active','manual',?,?, '[]',1)`, ids.vsB12, ktvId, ktvId, new Date().toISOString()).id;
+  });
   const o = await mkOrder({}, 'vsB12');
   assert.equal((await ptA.post(`/api/imaging/ptl/orders/${o.id}/report`, { description: 'Bình thường', conclusion: 'Không có gì', radiologist_name: 'BS. Giả Mạo', radiologist_license: '999999/GIA-CCHN' })).status, 200);
   assert.equal((await upload(ptA, o.id, 'kq.pdf', PDF_BUF, 'report_pdf')).done.status, 200);
@@ -411,4 +417,16 @@ test('FX-I B-12: PDF do đối tác nộp thì phòng khám phải xác nhận �
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const au = s.inClinic('PKA', (sv, db) => db.all("SELECT detail FROM audit_log WHERE action = 'accept' AND entity = 'img_ext_order' AND entity_id = ?", String(o.id)));
   assert.ok(au.some((x) => /pdf_signer_confirmed/.test(x.detail) && /999999/.test(x.detail)), 'audit ghi cờ xác nhận và CCHN đã khai');
+  // CE-08: nhận ca đối tác ghi event external, không work credit; legacy visit_services.done giữ nguyên.
+  const ce = s.inClinic('PKA', (sv, db) => db.get("SELECT * FROM completion_events WHERE visit_service_id = ? AND source_type = 'partner_accept'", ids.vsB12));
+  assert.ok(ce); assert.equal(ce.event_type, 'service_completed');
+  assert.equal(JSON.parse(ce.payload_json).external, true);
+  const cr = s.inClinic('PKA', (sv, db) => db.all('SELECT * FROM completion_credits WHERE event_id = ?', ce.id));
+  assert.ok(cr.length > 0 && cr.every(x => x.work_qty === 0));
+  assert.ok(cr.some(x => x.credit_role === 'orderer' && x.pay_eligible === 1 && x.amount === 1500000));
+  assert.equal(s.inClinic('PKA', (sv, db) => db.get('SELECT status FROM visit_services WHERE id = ?', ids.vsB12).status), 'done');
+  const assignment = s.inClinic('PKA', (sv, db) => db.get('SELECT status FROM work_assignments WHERE id = ?', aid));
+  assert.equal(assignment.status, 'active', 'partner accept không đóng assignment KTV nội bộ');
+  assert.equal(s.inClinic('PKA', (sv, db) => db.get("SELECT COUNT(*) n FROM work_assignment_events WHERE assignment_id = ? AND type = 'completed'", aid).n), 0);
+  assert.equal(s.inClinic('PKA', (sv, db) => db.get("SELECT COUNT(*) n FROM audit_log WHERE action = 'assignment_complete' AND entity_id = ?", String(aid)).n), 0);
 });

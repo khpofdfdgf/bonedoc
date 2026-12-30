@@ -116,6 +116,7 @@ function Exam({ d, lists, reload, onChanged }) {
 
   const guarded = async (fn) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
   const finish = () => guarded(async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { toast('Cần có mạng để kết thúc khám', true); return; }
     if (!doc.dx.icd) { toast('Cần chẩn đoán chính (ICD-10) để kết thúc khám', true); return; }
     if (!(await saveAll(true))) return;
     try {

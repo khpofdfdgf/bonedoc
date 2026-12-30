@@ -24,6 +24,14 @@ function routes(pr, pctx) {
     const { items, errors } = PT().gather(profile.id, (s, l) => svc(s).visits({ ...o, patientId: l.patient_id }));
     return { items: items.sort(byDate('date')), errors };
   });
+  pr.get('/api/patient/records/:code/journey', 'patient', (q) => {
+    const { profile, link } = own(q, q.params.code);
+    const j = PT().callTenant(link.tenant_code, (s) => svc(s).journey({
+      ...who(q, profile), patientId: link.patient_id,
+      from: q.query.from, to: q.query.to, cursor: q.query.cursor, limit: q.query.limit,
+    }));
+    return { ...j, tenant_code: link.tenant_code, tenant_name: link.tenant_name };
+  });
   pr.get('/api/patient/records/:code/visits/:id', 'patient', (q) => {
     const { profile, link } = own(q, q.params.code), id = num(q.params.id, 'Mã lượt khám');
     const v = PT().callTenant(link.tenant_code, (s) => svc(s).visit({ ...who(q, profile), patientId: link.patient_id, visitId: id }));

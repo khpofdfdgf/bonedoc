@@ -1410,7 +1410,9 @@ function routes(r, ctx) {
       else if (to === 'lab_wait') { db.run("UPDATE visits SET status = 'waiting' WHERE id = ?", id); db.run("UPDATE reception_queue SET state = 'lab_wait' WHERE visit_id = ?", id); }
       else if (to === 'returned') { const boost = (db.get('SELECT COALESCE(MAX(boost),0) m FROM reception_queue').m) + 1; db.run("UPDATE reception_queue SET state = 'waiting', boost = ?, calls = 0 WHERE visit_id = ?", boost, id); }
       else if (to === 'done') { db.run("UPDATE visits SET status = 'done', finished_at = ? WHERE id = ?", nowLocal(), id);
-        db.run("UPDATE appointments SET status = 'done' WHERE id = (SELECT appointment_id FROM visits WHERE id = ?) AND status IN ('arrived','in_progress')", id); }
+        db.run("UPDATE appointments SET status = 'done' WHERE id = (SELECT appointment_id FROM visits WHERE id = ?) AND status IN ('arrived','in_progress')", id);
+        // I2: ghi visit_closed cùng transaction; không đổi state/hàng chờ/pickDoctor.
+        ctx.services.completions?.closeVisit(q, { visit_id: id, transition: 'queue_done', source_type: 'queue_done', actor_user_id: q.user.id, occurred_at: new Date().toISOString() }); }
       else if (to === 'left') db.run("UPDATE visits SET status = 'cancelled' WHERE id = ?", id);
     });
     q.audit('queue_state', 'visit', id, reason ? { from, to, reason } : { from, to }); sweepQueueNotify(); return { ok: true, state: to === 'returned' ? 'waiting' : to };

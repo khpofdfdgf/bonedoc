@@ -51,7 +51,7 @@ module.exports = {
       id INTEGER PRIMARY KEY, offboarding_id INTEGER NOT NULL REFERENCES hr_offboardings(id), category TEXT, label TEXT NOT NULL, required INTEGER DEFAULT 1, done INTEGER DEFAULT 0, note TEXT, done_by INTEGER, done_at TEXT);
     CREATE TABLE IF NOT EXISTS hr_kpi_templates(id INTEGER PRIMARY KEY, position TEXT NOT NULL, name TEXT NOT NULL, active INTEGER DEFAULT 1, created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS hr_kpi_items(
-      id INTEGER PRIMARY KEY, template_id INTEGER NOT NULL REFERENCES hr_kpi_templates(id), name TEXT NOT NULL, weight REAL NOT NULL, target REAL, source TEXT DEFAULT 'manual');   -- manual | visits | attendance
+      id INTEGER PRIMARY KEY, template_id INTEGER NOT NULL REFERENCES hr_kpi_templates(id), name TEXT NOT NULL, weight REAL NOT NULL, target REAL, source TEXT DEFAULT 'manual');   -- manual | visits | attendance | completed_work
     CREATE TABLE IF NOT EXISTS hr_kpi_cycles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT DEFAULT 'month', from_date TEXT NOT NULL, to_date TEXT NOT NULL, status TEXT DEFAULT 'open', created_by INTEGER);
     CREATE TABLE IF NOT EXISTS hr_kpi_reviews(
       id INTEGER PRIMARY KEY, cycle_id INTEGER NOT NULL REFERENCES hr_kpi_cycles(id), employee_id INTEGER NOT NULL REFERENCES hr_employees(id), template_id INTEGER NOT NULL REFERENCES hr_kpi_templates(id),
@@ -441,11 +441,39 @@ module.exports = {
     const gradeOf = (score, q) => { const cfg = lk(q.legal, 'hr.kpi_grades', null) || Object.fromEntries(GRADES); return Object.entries(cfg).sort((a, b) => b[1] - a[1]).find(([, min]) => score >= min)?.[0] ?? 'C'; };
     const tplOf = (id) => { const t = db.get('SELECT * FROM hr_kpi_templates WHERE id = ?', id) || fail(404, 'Không thấy mẫu KPI'); return { ...t, items: db.all('SELECT * FROM hr_kpi_items WHERE template_id = ? ORDER BY id', t.id) }; };
     const total = (items, scores) => { const w = sum(items, i => i.weight) || 1; return Math.round(sum(items, i => i.weight * Math.min(100, Math.max(0, Number(scores?.[i.id]) || 0))) / w * 10) / 10; };
+    // A — đếm việc hoàn thành từ completion_credits, lọc theo phạm vi staff.
+    r.get('/api/hr/completed-work', HR, (q) => {
+      const from = q.query.from || today().slice(0, 8) + '01', to = q.query.to || today();
+      must(isDate(from) && isDate(to) && to >= from, 'Khoảng ngày không hợp lệ (YYYY-MM-DD)');
+      if (q.query.group_by && q.query.group_by !== 'user') fail(400, 'group_by chỉ hỗ trợ user');
+      const userId = q.query.user_id != null && q.query.user_id !== '' ? Number(q.query.user_id) : null;
+      if (userId != null && !Number.isInteger(userId)) fail(400, 'user_id không hợp lệ');
+      const branchId = q.query.branch_id != null && q.query.branch_id !== '' ? Number(q.query.branch_id) : null;
+      if (branchId != null && (!Number.isInteger(branchId) || !q.scope.has(branchId, 'staff'))) fail(403, 'Chi nhánh ngoài phạm vi nhân sự');
+      const branches = branchId != null ? [branchId] : q.scope.branches('staff');
+      const svc = ctx.services.completions;
+      let preContract = false, partial = false;
+      const byUser = new Map();
+      for (const b of branches) {
+        const s = svc ? svc.summary({ from, to, branchId: b, userId: userId ?? undefined }) : { items: [], pre_contract: false, partial: false };
+        preContract = preContract || !!s.pre_contract;
+        partial = partial || !!s.partial;
+        for (const x of s.items) {
+          const cur = byUser.get(x.user_id) || { user_id: x.user_id, full_name: x.full_name, work_count: 0, work_qty: 0, by_role: {} };
+          cur.work_count += x.work_count || 0;
+          cur.work_qty += x.work_qty || 0;
+          for (const [role, qty] of Object.entries(x.by_role || {})) cur.by_role[role] = (cur.by_role[role] || 0) + qty;
+          byUser.set(x.user_id, cur);
+        }
+      }
+      return { from, to, timezone: 'Asia/Ho_Chi_Minh', source: 'completion_credits', pre_contract: preContract, partial,
+        items: [...byUser.values()], generated_at: new Date().toISOString() };
+    });
     r.get('/api/hr/kpi/templates', r.ANY, () => db.all('SELECT * FROM hr_kpi_templates WHERE active = 1 ORDER BY position, id').map(t => tplOf(t.id)));
     r.post('/api/hr/kpi/templates', HR, (q) => {
       const b = q.body; must(String(b.position || '').trim() && String(b.name || '').trim(), 'Cần chức danh và tên mẫu', 'position');
       const items = [].concat(b.items || []); must(items.length > 0, 'Cần ít nhất một tiêu chí', 'items');
-      for (const i of items) { must(String(i.name || '').trim() && Number(i.weight) > 0, 'Mỗi tiêu chí cần tên và trọng số > 0', 'items'); must(['manual', 'visits', 'attendance'].includes(i.source || 'manual'), 'Nguồn tiêu chí không hợp lệ', 'items'); }
+      for (const i of items) { must(String(i.name || '').trim() && Number(i.weight) > 0, 'Mỗi tiêu chí cần tên và trọng số > 0', 'items'); must(['manual', 'visits', 'attendance', 'completed_work'].includes(i.source || 'manual'), 'Nguồn tiêu chí không hợp lệ', 'items'); }
       must(Math.abs(sum(items, i => i.weight) - 100) < 0.001, `Tổng trọng số phải bằng 100 (hiện ${sum(items, i => i.weight)})`, 'items');
       const id = db.tx(() => { const t = db.run('INSERT INTO hr_kpi_templates(position, name, created_by) VALUES (?,?,?)', b.position.trim(), b.name.trim(), q.user.id).id;
         for (const i of items) db.run('INSERT INTO hr_kpi_items(template_id, name, weight, target, source) VALUES (?,?,?,?,?)', t, String(i.name).trim(), Number(i.weight), num(i.target), i.source || 'manual'); return t; });
@@ -475,7 +503,8 @@ module.exports = {
       return rows.filter(x => H.empInScope(x.employee_id)).map(reviewRow);
     });
     const rvOf = (q) => { const rv = db.get('SELECT * FROM hr_kpi_reviews WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy phiếu đánh giá'), e = empOf(rv.employee_id); return { rv, e }; };
-    // Giá trị tự động theo nguồn: visits (số lượt khám của bác sĩ trong chu kỳ), attendance (tỷ lệ ngày đúng giờ).
+    // Giá trị tự động theo nguồn: visits (số lượt khám của bác sĩ trong chu kỳ), attendance (tỷ lệ ngày đúng giờ),
+    // completed_work (số event hoàn thành theo completion_credits).
     r.get('/api/hr/kpi/reviews/:id/auto', r.ANY, (q) => {
       const { rv, e } = rvOf(q); if (!priv(q, HR) && e.user_id !== q.user.id) fail(403, 'Không có quyền');
       const cy = db.get('SELECT * FROM hr_kpi_cycles WHERE id = ?', rv.cycle_id), out = {};
@@ -483,6 +512,16 @@ module.exports = {
         if (i.source === 'visits' && e.user_id) { const v = db.get(`SELECT COUNT(*) n FROM visits WHERE doctor_id = ? AND substr(registered_at,1,10) >= ? AND substr(registered_at,1,10) <= ?`, e.user_id, cy.from_date, cy.to_date).n; out[i.id] = { value: v, score: i.target ? Math.min(100, Math.round(v * 1000 / i.target) / 10) : null }; }
         if (i.source === 'attendance') { const a = db.all('SELECT late_min FROM hr_attendance WHERE employee_id = ? AND work_date >= ? AND work_date <= ?', e.id, cy.from_date, cy.to_date), late = a.filter(x => x.late_min > 0).length;
           out[i.id] = { value: a.length - late, total: a.length, score: a.length ? Math.round((a.length - late) * 1000 / a.length) / 10 : null }; }
+        if (i.source === 'completed_work') {
+          const s = ctx.services.completions?.summary({ from: cy.from_date, to: cy.to_date, userId: e.user_id ?? undefined });
+          if (s?.pre_contract) {
+            out[i.id] = { value: null, score: null, source: 'completed_work', from: cy.from_date, to: cy.to_date, pre_contract: true };
+          } else {
+            const value = e.user_id ? (s?.items[0]?.work_count ?? 0) : null;
+            out[i.id] = { value, score: value != null && i.target ? Math.min(100, Math.round(value * 1000 / i.target) / 10) : null,
+              source: 'completed_work', from: cy.from_date, to: cy.to_date, pre_contract: false, ...(s?.partial ? { partial: true } : {}) };
+          }
+        }
       }
       return out;
     });

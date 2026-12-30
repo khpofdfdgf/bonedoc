@@ -8,6 +8,7 @@ const { vnDay } = require('../core/time');
 const ext = require('./admin/ext');
 const reports = require('./admin/reports');
 const integrations = require('./admin/integrations');
+const liveIntegrations = require('./integrations/live');
 
 const MGR = ['admin', 'manager'];
 const CONFIG_KEYS = {
@@ -83,6 +84,7 @@ module.exports = {
     ext.migrate(db);
     reports.migrate(db);
     integrations.migrate(db);
+    liveIntegrations.migrate(db);
   },
 
   menu: [
@@ -102,6 +104,7 @@ module.exports = {
   ],
   routes(r, ctx) {
     const { db, fail } = ctx;
+    ctx.liveIntegrations = liveIntegrations.createService(ctx);
     let X;   // phần mở rộng (modules/admin/ext.js), gán ở cuối routes()
     const legalOf = (q) => q.legal || ctx.legal.get();
     const dsrHours = (q) => Number(legalOf(q).data_protection?.dsr_hours) || DEFAULT_DSR_HOURS;   // chưa có khóa: mặc định 72h (đề xuất thêm vào legal-params)
@@ -785,5 +788,6 @@ module.exports = {
     const H2 = { MGR, alert: X.alert };
     reports.routes(r, ctx, H2);
     integrations.routes(r, ctx, H2);
+    ctx.liveIntegrations.routes(r, ctx, H2);
   },
 };

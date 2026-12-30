@@ -174,7 +174,7 @@ module.exports = {
           for (const i of items) {
             const vs = db.get(`SELECT vs.id, vs.visit_id, vs.ordered_by, vs.service_id, s.category, s.name${perf ? `, ${PERFORMER_SQL} AS performer` : ''} FROM visit_services vs JOIN services s ON s.id = vs.service_id WHERE vs.id = ?`, i.ref_id); if (!vs) continue;
             const refundLine = (role, share) => ({ id: vs.id, type: 'refund', role, visit_id: vs.visit_id, service_id: vs.service_id, service: vs.name, category: vs.category, amount: -Math.round(i.amount * scale), share,
-              base: -Math.round(i.amount * scale * share), negative: true, receipt_id: f.receipt_id, receipt_code: rc?.code, refund_id: f.id });
+              base: -Math.round(i.amount * scale * share), negative: true, receipt_id: f.receipt_id, receipt_code: rc?.code, refund_id: f.id, receipt_item_id: i.id });
             const sp = db.all('SELECT user_id, pct FROM hr_commission_splits WHERE visit_service_id = ?', vs.id);
             const share = sp.length ? (sp.find(z => z.user_id === e.user_id)?.pct ?? 0) / 100 : (vs.ordered_by === e.user_id ? 1 : 0);
             if (share) lines.push(refundLine('orderer', share));
@@ -191,6 +191,107 @@ module.exports = {
       const kept = d.lines.filter(l => l.role !== 'performer' || l.rule_id != null);
       return { total: d.total, base: kept.reduce((s, l) => s + l.base, 0), lines: kept, thresholds: d.thresholds };
     };
+    // C — shadow từ completion event/credit. Chỉ dùng để đối chiếu, không thay commissionFor.
+    const commissionShadowFor = (e, p) => {
+      if (!e.user_id) return { total: 0, base: 0, lines: [], thresholds: [] };
+      const from = p.from_date, to = p.to_date;
+      const receiptOf = hasTable('fin_receipt_items') ? (vsId) => db.get(`SELECT r.id receipt_id, r.code receipt_code FROM fin_receipt_items i JOIN fin_receipts r ON r.id = i.receipt_id WHERE i.kind = 'service' AND i.ref_id = ? ORDER BY i.id LIMIT 1`, vsId) : () => null;
+      const lines = [];
+      // Orderer không chia: chỉ có dòng khi event có credit orderer pay_eligible cho đúng người.
+      for (const x of db.all(`SELECT vs.id, vs.visit_id, vs.service_id, s.category, s.name service, vs.quantity * vs.unit_price amount
+          FROM visit_services vs JOIN services s ON s.id = vs.service_id
+          WHERE vs.ordered_by = ? AND vs.status = 'done' AND substr(COALESCE(vs.result_at, vs.created_at),1,10) >= ? AND substr(COALESCE(vs.result_at, vs.created_at),1,10) <= ?
+            AND NOT EXISTS (SELECT 1 FROM hr_commission_splits c WHERE c.visit_service_id = vs.id)
+            AND EXISTS (SELECT 1 FROM completion_credits cc JOIN completion_events ce ON ce.id = cc.event_id
+                        WHERE cc.visit_service_id = vs.id AND cc.user_id = vs.ordered_by AND cc.credit_role = 'orderer' AND cc.pay_eligible = 1 AND ce.event_type = 'service_completed')
+          ORDER BY vs.id`, e.user_id, from, to)) {
+        lines.push({ id: x.id, type: 'service', role: 'orderer', visit_id: x.visit_id, service_id: x.service_id, service: x.service, category: x.category,
+          amount: x.amount, share: 1, base: Math.round(x.amount), ...(receiptOf(x.id) || {}) });
+      }
+      // Orderer chia nhiều người: lấy đúng phần chia hiện hành như commissionFor.
+      for (const x of db.all(`SELECT vs.id, vs.visit_id, vs.service_id, s.category, s.name service, vs.quantity * vs.unit_price amount, c.pct / 100.0 share
+          FROM hr_commission_splits c JOIN visit_services vs ON vs.id = c.visit_service_id JOIN services s ON s.id = vs.service_id
+          WHERE c.user_id = ? AND vs.status = 'done' AND substr(COALESCE(vs.result_at, vs.created_at),1,10) >= ? AND substr(COALESCE(vs.result_at, vs.created_at),1,10) <= ?
+            AND EXISTS (SELECT 1 FROM completion_credits cc JOIN completion_events ce ON ce.id = cc.event_id
+                        WHERE cc.visit_service_id = vs.id AND cc.pay_eligible = 1 AND ce.event_type = 'service_completed')
+          ORDER BY vs.id`, e.user_id, from, to)) {
+        lines.push({ id: x.id, type: 'service', role: 'orderer', visit_id: x.visit_id, service_id: x.service_id, service: x.service, category: x.category,
+          amount: x.amount, share: x.share, base: Math.round(x.amount * x.share), ...(receiptOf(x.id) || {}) });
+      }
+      // Performer: actor hiện hành theo clinical_order_results, nhưng chỉ tính khi event có credit performer.
+      for (const x of db.all(`SELECT vs.id, vs.visit_id, vs.service_id, s.category, s.name service, vs.quantity * vs.unit_price amount
+          FROM visit_services vs JOIN services s ON s.id = vs.service_id
+          WHERE vs.status = 'done' AND substr(COALESCE(vs.result_at, vs.created_at),1,10) >= ? AND substr(COALESCE(vs.result_at, vs.created_at),1,10) <= ?
+            AND ${PERFORMER_SQL} = ?
+            AND EXISTS (SELECT 1 FROM completion_credits cc JOIN completion_events ce ON ce.id = cc.event_id
+                        WHERE cc.visit_service_id = vs.id AND cc.credit_role = 'performer' AND cc.pay_eligible = 1 AND ce.event_type = 'service_completed')
+          ORDER BY vs.id`, from, to, e.user_id)) {
+        lines.push({ id: x.id, type: 'service', role: 'performer', visit_id: x.visit_id, service_id: x.service_id, service: x.service, category: x.category,
+          amount: x.amount, share: 1, base: x.amount, ...(receiptOf(x.id) || {}) });
+      }
+      // Refund: lấy credit âm do I3 ghi, kỳ theo fin_refunds.paid_at như commissionFor.
+      const refundItems = new Map();
+      for (const x of db.all(`SELECT cc.id credit_id, cc.amount credit_amount, cc.credit_role, cc.visit_service_id,
+            f.id refund_id, f.receipt_id, f.paid_at, f.amount refund_amount, f.item_ids, rc.code receipt_code,
+            vs.visit_id, vs.service_id, vs.ordered_by, s.category, s.name service
+          FROM completion_credits cc
+          JOIN completion_events ce ON ce.id = cc.event_id
+          JOIN fin_refunds f ON f.id = ce.source_id
+          JOIN visit_services vs ON vs.id = cc.visit_service_id
+          JOIN services s ON s.id = vs.service_id
+          LEFT JOIN fin_receipts rc ON rc.id = f.receipt_id
+          WHERE ce.event_type = 'service_reversed' AND ce.reversal_kind = 'refund'
+            AND cc.user_id = ? AND cc.pay_eligible = 1
+            AND substr(f.paid_at,1,10) >= ? AND substr(f.paid_at,1,10) <= ?
+          ORDER BY f.id, cc.id`, e.user_id, from, to)) {
+        const hasSplit = !!db.get('SELECT 1 FROM hr_commission_splits WHERE visit_service_id = ?', x.visit_service_id);
+        const split = db.get('SELECT pct FROM hr_commission_splits WHERE visit_service_id = ? AND user_id = ?', x.visit_service_id, e.user_id);
+        const share = x.credit_role === 'performer' ? 1 : hasSplit ? (split ? split.pct / 100 : 0) : (x.ordered_by === e.user_id ? 1 : 0);
+        if (!share) continue;
+        if (!refundItems.has(x.refund_id)) {
+          const ids = JSON.parse(x.item_ids || '[]');
+          const items = db.all(`SELECT i.* FROM fin_receipt_items i WHERE i.receipt_id = ? AND i.kind = 'service' ${ids.length ? `AND i.id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY i.id`, x.receipt_id, ...ids);
+          const sum = items.reduce((s, i) => s + i.amount, 0), scale = sum ? Math.min(1, x.refund_amount / sum) : 0;
+          refundItems.set(x.refund_id, { items, scale });
+        }
+        const { items, scale } = refundItems.get(x.refund_id);
+        // Credit refund gom theo bốn cột; allocation giữ đúng từng fin_receipt_item để không mất/nhân đôi dòng.
+        const allocations = db.all(`SELECT source_id FROM completion_credit_allocations
+          WHERE credit_id = ? AND source_type = 'fin_receipt_item' ORDER BY source_id`, x.credit_id);
+        const allocatedItems = allocations.map(a => items.find(i => i.id === a.source_id)).filter(Boolean);
+        const sourceItems = allocatedItems.length ? allocatedItems : items.filter(i => i.ref_id === x.visit_service_id);
+        for (const i of sourceItems) {
+          const raw = i.amount * scale, amount = -Math.round(raw);
+          lines.push({ id: x.visit_service_id, type: 'refund', role: x.credit_role, visit_id: x.visit_id, service_id: x.service_id,
+            service: x.service, category: x.category, amount, share, base: -Math.round(raw * share), negative: true,
+            receipt_id: x.receipt_id, receipt_code: x.receipt_code, refund_id: x.refund_id, receipt_item_id: i.id });
+        }
+      }
+      const myRoles = String(db.get('SELECT roles FROM users WHERE id = ?', e.user_id)?.roles || '').split(',');
+      const rules = db.all(`SELECT * FROM hr_commission_rules WHERE active = 1 AND effective_from <= ? ORDER BY effective_from DESC, id DESC`, to).map(parseRule)
+        .filter(x => !x.staff_role || myRoles.includes(x.staff_role));
+      const d = calc.commissionDetail(lines, rules);
+      const kept = d.lines.filter(l => l.role !== 'performer' || l.rule_id != null);
+      return { total: d.total, base: kept.reduce((s, l) => s + l.base, 0), lines: kept, thresholds: d.thresholds };
+    };
+    // Đối chiếu C: không ghi payroll, chỉ so legacy với shadow.
+    r.get('/api/hr/payroll/periods/:id/commission/:employee_id/reconcile', PAY, (q) => {
+      const p = db.get('SELECT * FROM hr_pay_periods WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy kỳ lương');
+      const e = empOf(Number(q.params.employee_id));
+      const legacy = commissionFor(e, p), shadow = commissionShadowFor(e, p);
+      const by = new Map();
+      const add = (l, key) => {
+        const k = `${l.id}|${l.role}|${l.receipt_item_id ?? ''}`;
+        const cur = by.get(k) || { visit_service_id: l.id, role: l.role, receipt_item_id: l.receipt_item_id ?? null, legacy: 0, event_shadow: 0 };
+        cur[key] += l.commission; by.set(k, cur);
+      };
+      for (const l of legacy.lines) add(l, 'legacy');
+      for (const l of shadow.lines) add(l, 'event_shadow');
+      const lines = [...by.values()].map(x => ({ ...x, diff: x.legacy - x.event_shadow }));
+      q.audit('view', 'hr_commission_reconcile', p.id, { employee_id: e.id });
+      return { period_id: p.id, employee_id: e.id, legacy_total: legacy.total, event_shadow_total: shadow.total,
+        diff: legacy.total - shadow.total, currency: 'VND', legacy_base: legacy.base, event_shadow_base: shadow.base, lines };
+    });
     // Hoa hồng tạm tính kỳ này của chính mình ("cộng vào lương liền"): tính tới hôm nay theo quy tắc đang có; chốt khi tính lương.
     r.get('/api/hr/my-commission', r.ANY, (q) => {
       const e = db.get('SELECT * FROM hr_employees WHERE user_id = ?', q.user.id);

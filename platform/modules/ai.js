@@ -92,6 +92,20 @@ function migrate(pdb) {
       body_enc TEXT NOT NULL,
       created_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS ix_doctor_messages_conv ON doctor_messages(conversation_id, id);
+    CREATE TABLE IF NOT EXISTS ai_skills(
+      id INTEGER PRIMARY KEY,
+      scope TEXT NOT NULL,
+      tenant_code TEXT,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      trigger TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS ai_skills_scope ON ai_skills(scope, tenant_code, enabled);
   `);
   // CSDL cũ có thể chưa có cột language; thêm an toàn, không làm mất dữ liệu.
   if (!pdb.all('PRAGMA table_info(ai_conversations)').some((c) => c.name === 'language')) {
@@ -145,6 +159,84 @@ function routes(pr, pctx) {
     if (scope === 'global' && L.hasDirectId(String(d.title || '') + '\n' + String(d.body || ''))) fail(400, 'Tri thức dùng chung không được chứa email hoặc số điện thoại. Hãy bỏ dữ liệu nhận diện.');
     try { return R.add(pdb, { ...d, scope, category, audience: d.audience || (scope === 'global' ? 'all' : 'staff') }); }
     catch (e) { fail(e.status || 400, e.message); }
+  }
+
+  // Sửa/xóa tri thức global chỉ dành cho owner/admin (quản trị phòng khám có chủ đích);
+  // manager phòng khám không được đổi tri thức dùng chung toàn nền tảng.
+  const canManageKnowledge = (roles = [], username, doc) => {
+    if (!doc) return false;
+    const r = new Set(roles);
+    if (doc.scope === 'global') return r.has('owner') || r.has('admin');
+    if (['owner', 'admin', 'manager'].some((x) => r.has(x))) return true;
+    return !!username && doc.created_by === username;
+  };
+
+  // ---------- Skill: mẫu hướng dẫn/prompt, chỉ chèn vào system prompt ----------
+  // Không eval, không chạy mã, không gọi HTTP, không đăng ký tool. AI chỉ đọc skill đã bật.
+  const SKILL_SCOPES = new Set(['global', 'clinic']);
+  function skillInput(d, old = {}) {
+    const scope = SKILL_SCOPES.has(d.scope) ? d.scope : (old.scope || 'clinic');
+    const name = L.oneLine(d.name ?? old.name ?? '', 120);
+    const description = L.oneLine(d.description ?? old.description ?? '', 500);
+    const trigger = String(d.trigger ?? old.trigger ?? '').replace(/\r\n?/g, '\n').replace(/[\t\f\v ]+/g, ' ').trim().slice(0, 300);
+    const content = String(d.content ?? old.content ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20000);
+    if (name.length < 2) fail(400, 'Tên skill cần ít nhất 2 ký tự');
+    if (content.length < 10) fail(400, 'Nội dung skill cần ít nhất 10 ký tự');
+    if (content.includes('\u0000')) fail(400, 'Nội dung skill không hợp lệ');
+    return { scope, name, description, trigger, content, enabled: d.enabled === undefined ? (old.enabled ?? 1) : (d.enabled ? 1 : 0) };
+  }
+  function skillList(tenant) {
+    return pdb.all(`SELECT * FROM ai_skills WHERE scope = 'global' OR (scope = 'clinic' AND tenant_code = ?) ORDER BY scope DESC, id DESC`, tenant || null);
+  }
+  function skillGet(id) {
+    return pdb.get('SELECT * FROM ai_skills WHERE id = ?', Number(id));
+  }
+  function skillCreate(d, who) {
+    const v = skillInput(d);
+    const tenant = v.scope === 'clinic' ? String(d.tenant_code || '').toUpperCase().slice(0, 12) : null;
+    if (v.scope === 'clinic' && !tenant) fail(400, 'Thiếu phòng khám cho skill riêng');
+    const dup = pdb.get('SELECT id FROM ai_skills WHERE scope = ? AND tenant_code IS ? AND name = ? COLLATE NOCASE', v.scope, tenant, v.name);
+    if (dup) fail(409, 'Tên skill đã tồn tại trong phạm vi này');
+    const t = iso();
+    const id = pdb.run(`INSERT INTO ai_skills(scope, tenant_code, name, description, trigger, content, enabled, version, created_by, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, v.scope, tenant, v.name, v.description, v.trigger, v.content, v.enabled, 1, who || null, t, t).id;
+    return skillGet(id);
+  }
+  function skillUpdate(id, d) {
+    const old = skillGet(id);
+    if (!old) return null;
+    const v = skillInput({ ...old, ...d, scope: old.scope }, old);
+    const dup = pdb.get('SELECT id FROM ai_skills WHERE scope = ? AND tenant_code IS ? AND name = ? COLLATE NOCASE AND id <> ?', old.scope, old.tenant_code, v.name, old.id);
+    if (dup) fail(409, 'Tên skill đã tồn tại trong phạm vi này');
+    pdb.run(`UPDATE ai_skills SET name=?, description=?, trigger=?, content=?, enabled=?, version=?, updated_at=? WHERE id=?`,
+      v.name, v.description, v.trigger, v.content, v.enabled, Number(old.version || 1) + 1, iso(), old.id);
+    return skillGet(old.id);
+  }
+  function skillRemove(id) {
+    const old = skillGet(id);
+    if (!old) return false;
+    pdb.run('DELETE FROM ai_skills WHERE id = ?', old.id);
+    return true;
+  }
+  function skillPrompt({ tenant, message = '' } = {}) {
+    const text = L.fold(String(message || ''));
+    const rows = pdb.all(`SELECT name, trigger, content, version FROM ai_skills
+      WHERE enabled = 1 AND (scope = 'global' OR (scope = 'clinic' AND tenant_code = ?)) ORDER BY scope DESC, id`, tenant || null);
+    const blocks = [];
+    let used = 0;
+    for (const s of rows) {
+      const rawTrigger = String(s.trigger || '').trim();
+      if (rawTrigger) {
+        const terms = rawTrigger.split(/[,;\n]/).map((x) => L.fold(x).trim()).filter(Boolean);
+        if (!terms.length || !terms.some((t) => text.includes(t))) continue;
+      }
+      const block = `### ${s.name} (v${s.version || 1})\n${s.content}`;
+      if (used + block.length > 12000) break;
+      blocks.push(block);
+      used += block.length;
+    }
+    if (!blocks.length) return '';
+    return `\n\nSkill đang bật (chỉ là hướng dẫn; không phải dữ liệu bệnh nhân, không chạy mã/HTTP):\n${blocks.join('\n\n')}`;
   }
 
   // ---------- Internet ----------
@@ -544,8 +636,9 @@ function routes(pr, pctx) {
 
   // ---------- Dịch vụ cho module phòng khám / bệnh nhân ----------
   pctx.services.ai = {
-    providers, settings, addKnowledge, canContribute,
-    rag: { search: (q) => R.search(pdb, q), list: (q) => R.list(pdb, q), remove: (id) => R.remove(pdb, id), categories: R.CATEGORIES, audiences: R.AUDIENCES },
+    providers, settings, addKnowledge, canContribute, canManageKnowledge,
+    rag: { get: (id) => R.get(pdb, id), search: (q) => R.search(pdb, q), list: (q) => R.list(pdb, q), update: (id, d) => R.update(pdb, id, d), remove: (id) => R.remove(pdb, id), categories: R.CATEGORIES, audiences: R.AUDIENCES },
+    skills: { list: skillList, get: skillGet, create: skillCreate, update: skillUpdate, remove: skillRemove, promptFor: skillPrompt },
     web: { search: webSearch, fetch: webFetch },
     runChat, conversations, conversationOwned, history, addMessage, newConversation, setConversationLanguage,
     createPending, takePending, toolDefs: TOOL_DEFS, doctorChat,

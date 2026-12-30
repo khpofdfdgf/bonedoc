@@ -11,6 +11,7 @@ const qr = require('./qr');
 const refill = require('./refill');   // KB-26 (Đợt 9b): nhắc người bệnh mạn tính sắp hết thuốc
 
 const MAX_ATTEMPTS = 5;
+const nationalInFlight = new Set();
 const ALLOWED_EXT = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
   dcm: 'application/dicom', txt: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
@@ -155,6 +156,31 @@ module.exports = {
     if (!row) { db.run("INSERT INTO clinical_national_queue(prescription_id, status, attempts) VALUES (?, 'pending', 0)", rx.id); row = db.get('SELECT * FROM clinical_national_queue WHERE prescription_id = ?', rx.id); }
     if (row.status === 'failed') db.run("UPDATE clinical_national_queue SET status = 'pending', attempts = 0 WHERE id = ?", row.id);   // gửi thủ công lại sau khi quá số lần tự động
     try {
+      const live = h.liveIntegrations?.();
+      let liveOn = false;
+      try { liveOn = !!live?.get(db, 'national_rx')?.enabled; } catch { /* chưa có bảng cấu hình */ }
+      if (liveOn) {
+        if (nationalInFlight.has(rx.id)) return { ok: true, queued: true, queue_status: 'sending', mode: 'live' };
+        nationalInFlight.add(rx.id);
+        setImmediate(async () => {
+          const qrow = db.get('SELECT status FROM clinical_national_queue WHERE prescription_id = ?', rx.id);
+          if (qrow?.status === 'sent') { nationalInFlight.delete(rx.id); return; }
+          try {
+            const out = await live.execute(db, 'national_rx', 'submit', payload, { headers: { 'Idempotency-Key': `rx-${rx.id}-${rx.code}` } });
+            const d = out.data || {}, m = out.mapped || {};
+            const code = m.national_rx_code ?? d.national_rx_code ?? d.code ?? null;
+            if (!code) throw new Error('Cổng không trả mã đơn thuốc');
+            db.run('UPDATE prescriptions SET national_rx_code = ? WHERE id = ?', code, rx.id);
+            db.run("UPDATE clinical_national_queue SET status = 'sent', attempts = attempts + 1, last_error = NULL, national_rx_code = ?, sent_at = ?, next_try_at = NULL WHERE prescription_id = ?", code, nowIso(), rx.id);
+          } catch (e) {
+            const attempts = (db.get('SELECT attempts FROM clinical_national_queue WHERE prescription_id = ?', rx.id)?.attempts ?? 0) + 1;
+            const failed = attempts >= MAX_ATTEMPTS;
+            db.run('UPDATE clinical_national_queue SET status = ?, attempts = ?, last_error = ?, next_try_at = ? WHERE prescription_id = ?',
+              failed ? 'failed' : 'error', attempts, String(e.message || e).slice(0, 300), failed ? null : new Date(Date.now() + 2 ** attempts * 60000).toISOString(), rx.id);
+          } finally { nationalInFlight.delete(rx.id); }
+        });
+        return { ok: true, queued: true, queue_status: 'sending', mode: 'live' };
+      }
       if (mode === 'mock') {   // thử nghiệm lỗi mạng: settings clinical.national_rx_mock_fail = số lần lỗi còn lại
         const left = Number(db.get("SELECT value FROM settings WHERE key = 'clinical.national_rx_mock_fail'")?.value || 0);
         if (left > 0) { db.run("INSERT INTO settings(key, value) VALUES ('clinical.national_rx_mock_fail', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(left - 1)); throw new Error('Mô phỏng: hệ thống quốc gia không phản hồi'); }
@@ -668,7 +694,171 @@ ${rxs.length ? sec('Đơn thuốc', rxs.map(rx => `<div><b>${esc(rx.code)}</b>: 
       return q.query.name ? ref : db.all('SELECT * FROM clinical_lab_refs ORDER BY name, gender');
     });
 
-    // ---------- KB-26 (Đợt 9b) nhắc người bệnh mạn tính sắp hết thuốc ----------
+    // ---------- KB-30 Tích hợp lâm sàng với hóa đơn điện tử ----------
+    // Tạo hóa đơn cho lượt khám đã thanh toán đủ
+    r.post('/api/clinical/encounters/:id/invoice', ['doctor', 'manager', 'accountant'], async (q) => {
+      const e = getEnc(q, q.params.id);
+      requireAccess(q, visitOf(e.visit_id), false, e);
+
+      // Kiểm tra lượt khám đã hoàn thành
+      const v = db.get('SELECT * FROM visits WHERE id = ?', e.visit_id);
+      must(q, v && v.status === 'completed', 'Chỉ tạo hóa đơn cho lượt khám đã hoàn thành');
+
+      // Kiểm tra đã có hóa đơn chưa
+      const existingInv = db.get("SELECT 1 FROM fin_invoices WHERE receipt_id IN (SELECT id FROM fin_receipts WHERE visit_id = ?) AND kind = 'original' AND state IN ('draft','issued')", e.visit_id);
+      if (existingInv) q.fail(409, 'Lượt khám đã có hóa đơn');
+
+      // Tìm phiếu thu của lượt khám
+      const rc = db.get("SELECT * FROM fin_receipts WHERE visit_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1", e.visit_id);
+      must(q, rc, 'Không tìm thấy phiếu thu cho lượt khám này');
+
+      // Kiểm tra phiếu thu đã thanh toán đủ
+      const rcState = h.db.get(`SELECT
+        patient_due - COALESCE(SUM(p.amount),0) AS outstanding,
+        CASE WHEN patient_due - COALESCE(SUM(p.amount),0) <= 0 THEN 'paid' ELSE 'partial' END AS state
+        FROM fin_receipts r LEFT JOIN fin_payments p ON p.receipt_id = r.id
+        WHERE r.id = ? AND p.kind = 'pay' AND (p.pending_recon = 0 OR p.pending_recon IS NULL)
+        GROUP BY r.id`, rc.id);
+
+      must(q, rcState && rcState.state === 'paid', 'Phiếu thu chưa thanh toán đủ');
+
+      // Lấy thông tin bệnh nhân
+      const p = db.get('SELECT full_name, tax_code, address, phone, email FROM patients WHERE id = ?', e.patient_id);
+
+      // Lấy danh sách dịch vụ trong lượt khám
+      const services = db.all(`
+        SELECT vs.id, s.name, s.category, vs.quantity, s.price, COALESCE(s.vat_rate, 0) AS vat_rate
+        FROM visit_services vs
+        JOIN services s ON s.id = vs.service_id
+        WHERE vs.visit_id = ? AND vs.voided = 0
+      `, e.visit_id);
+
+      // Tạo hóa đơn qua service e-invoice
+      const svc = ctx.services.einvoice;
+      must(q, svc?.issueExternal, 'Dịch vụ hóa đơn chưa sẵn sàng');
+
+      try {
+        const lines = services.map(svc => ({
+          name: svc.name,
+          unit: 'lần',
+          qty: svc.quantity || 1,
+          unit_price: svc.price,
+          amount: svc.price * (svc.quantity || 1),
+          vat_rate: svc.vat_rate || 0
+        }));
+
+        const total = lines.reduce((sum, l) => sum + l.amount, 0);
+        const vatAmount = lines.reduce((sum, l) => sum + (l.amount * l.vat_rate / 100), 0);
+
+        const res = await svc.issueExternal(q, {
+          source: 'clinical_encounter',
+          source_id: e.id,
+          buyer: {
+            name: p.full_name,
+            tax_code: p.tax_code || '0000000000', // MST mặc định nếu không có
+            address: p.address || 'Chưa cập nhật',
+            phone: p.phone || null,
+            email: p.email || null
+          },
+          lines: lines
+        });
+
+        const invoiceNo = res?.invoice_no ?? res?.number ?? res?.code ?? res?.id ?? null;
+        must(q, invoiceNo, 'Không nhận được số hóa đơn từ dịch vụ');
+
+        q.audit('clinical_invoice', 'encounter', e.id, {
+          invoice_no: invoiceNo,
+          receipt_id: rc.id,
+          total: total,
+          vat_amount: vatAmount
+        });
+
+        return {
+          ok: true,
+          invoice_no: invoiceNo,
+          total: total,
+          vat_amount: vatAmount,
+          encounter_id: e.id,
+          receipt_id: rc.id
+        };
+      } catch (err) {
+        q.audit('clinical_invoice_error', 'encounter', e.id, {
+          error: String(err.message || err).slice(0, 200)
+        });
+        throw err;
+      }
+    });
+
+    // ---------- KB-31 Báo cáo y tế tích hợp ----------
+    // Báo cáo thống kê y tế theo Quyết định 23/2026/QĐ-BYT
+    r.get('/api/clinical/medical-stats', ['manager', 'accountant', 'doctor'], (q) => {
+      const { from, to, branch_id } = q.query;
+      must(q, isDate(from) && isDate(to), 'Cần ngày bắt đầu và kết thúc (YYYY-MM-DD)');
+
+      const branchScope = q.scope.sql('branch_id', 'clinical');
+      const params = [...branchScope.params, from, to];
+
+      // Thống kê lượt khám theo chuyên khoa
+      const bySpecialty = db.all(`
+        SELECT e.specialty, COUNT(*) as count
+        FROM clinical_encounters e
+        JOIN visits v ON v.id = e.visit_id
+        WHERE ${branchScope.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+        GROUP BY e.specialty
+        ORDER BY count DESC
+      `, ...params);
+
+      // Thống kê bệnh phổ biến (ICD-10)
+      const commonDiseases = db.all(`
+        SELECT e.dx_primary_icd, COUNT(*) as count
+        FROM clinical_encounters e
+        JOIN visits v ON v.id = e.visit_id
+        WHERE ${branchScope.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+          AND e.dx_primary_icd IS NOT NULL
+        GROUP BY e.dx_primary_icd
+        ORDER BY count DESC
+        LIMIT 20
+      `, ...params);
+
+      // Thống kê thuốc kê đơn
+      const topDrugs = db.all(`
+        SELECT d.name, SUM(pr.quantity) as total_qty, COUNT(DISTINCT pr.prescription_id) as rx_count
+        FROM prescription_items pr
+        JOIN drugs d ON d.id = pr.drug_id
+        JOIN prescriptions p ON p.id = pr.prescription_id
+        JOIN clinical_encounters e ON e.id = p.encounter_id
+        JOIN visits v ON v.id = e.visit_id
+        WHERE ${branchScope.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+        GROUP BY d.id
+        ORDER BY total_qty DESC
+        LIMIT 15
+      `, ...params);
+
+      // Thống kê xét nghiệm, chẩn đoán hình ảnh
+      const diagnostics = db.all(`
+        SELECT s.category, COUNT(*) as count, SUM(s.price * vs.quantity) as revenue
+        FROM visit_services vs
+        JOIN services s ON s.id = vs.service_id
+        JOIN visits v ON v.id = vs.visit_id
+        WHERE ${branchScope.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+          AND s.category IN ('lab', 'imaging')
+        GROUP BY s.category
+      `, ...params);
+
+      q.audit('report', 'medical_statistics', null, { from, to });
+
+      return {
+        period: { from, to },
+        summary: {
+          total_encounters: bySpecialty.reduce((sum, s) => sum + s.count, 0),
+          specialties: bySpecialty,
+          common_diseases: commonDiseases,
+          top_drugs: topDrugs,
+          diagnostics: diagnostics
+        }
+      };
+    });
+
     refill.routes(r, ctx, h);
   },
 };

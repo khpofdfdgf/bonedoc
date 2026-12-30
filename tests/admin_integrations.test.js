@@ -166,6 +166,14 @@ test('LIS: khóa thiết bị chỉ hiện một lần, HL7 gắn mẫu qua mã 
   assert.equal(ap.status, 200); assert.equal(ap.data.handoff, 'clinical_resulted');
   assert.equal(t.db.get('SELECT stage FROM clinical_lab_orders WHERE id = ?', s.lab).stage, 'resulted');
   const vals = t.db.all('SELECT name, flag FROM clinical_lab_values WHERE lab_id = ?', s.lab); assert.equal(vals.length, 2);
+  // CE-05: LIS handoff chỉ đặt resulted, không ghi completion; clinical approve mới ghi event.
+  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM completion_events WHERE visit_service_id = ?', s.vs).n, 0);
+  const tech2 = await t.login('technician');
+  await admin.put(`/api/users/${tech2.userId}`, { practice_license_no: 'KTV-LIS-2' });
+  assert.equal((await tech2.post(`/api/clinical/lab/${s.vs}/approve`)).status, 200);
+  const ce = t.db.get("SELECT * FROM completion_events WHERE visit_service_id = ? AND event_type = 'service_completed'", s.vs);
+  assert.ok(ce); assert.equal(ce.source_type, 'lab_order');
+  assert.equal(t.db.get("SELECT result_by FROM clinical_order_results WHERE visit_service_id = ?", s.vs).result_by, tech.userId);
   assert.equal((await tech.post(`/api/adm/lis/messages/${r1.data.id}/approve`)).status, 409, 'không duyệt hai lần');
   const bad = await rawPost(url(dev.data.key), { message: 'rác' }); assert.equal(bad.status, 400);
   const astm = await admin.post('/api/adm/lis/devices', { name: 'Máy sinh hóa', protocol: 'astm' });

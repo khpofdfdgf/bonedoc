@@ -26,7 +26,8 @@ export const APPS = [
     { key: 'ds_ship', label: 'Đóng gói', icon: 'package' }, ME] },
   { key: 'ql', label: 'Quản lý', icon: 'chart', roles: ['owner', 'admin', 'manager'], tabs: [
     { key: 'ql_today', label: 'Hôm nay', icon: 'dashboard' }, { key: 'ql_approvals', label: 'Chờ duyệt', icon: 'check' },
-    { key: 'ql_alerts', label: 'Cảnh báo', icon: 'alert-triangle' }, ME] },
+    { key: 'ql_alerts', label: 'Cảnh báo', icon: 'alert-triangle' },
+    { key: 'ql_assign', label: 'Phân công KTV', icon: 'users', roles: ['manager'] }, ME] },
   // Đọc phim CĐHA: bác sĩ của phòng khám có quyền đọc kết quả CĐHA (clinical.imaging_report) đọc chỉ định nội bộ;
   // bác sĩ đọc phim của đối tác CĐHA đọc ca phòng khám gửi. Đứng trước 'cd' để là app mặc định của bác sĩ đọc phim đối tác.
   { key: 'dp', label: 'Đọc phim', icon: 'eye', roles: ['doctor'], perms: ['clinical.imaging_report'], partner: { types: ['imaging'], roles: ['doctor'] }, tabs: [
@@ -48,7 +49,10 @@ export const APPS = [
 const has = (list, xs) => (list || []).some((x) => (xs || []).includes(x));
 const staffOk = (a, u) => has(a.roles, u.roles) && (a.perms || []).every((p) => (u.perms || []).includes(p));
 const partnerOk = (a, u) => !!a.partner && a.partner.types.includes(u.partner_type) && (!a.partner.roles || a.partner.roles.includes(u.partner_role));
-// App mà tài khoản dùng được (theo thứ tự APPS; app đầu là mặc định).
-export const appsFor = (user) => (!user ? [] : APPS.filter((a) => (user.kind === 'partner' ? partnerOk(a, user) : staffOk(a, user))));
+// App mà tài khoản dùng được (theo thứ tự APPS; app đầu là mặc định). Tab có roles chỉ hiện cho vai trò đó
+// (vd. ql_assign chỉ manager; chủ/quản trị vẫn dùng app Quản lý nhưng không thấy tab phân công).
+export const appsFor = (user) => (!user ? [] : APPS
+  .filter((a) => (user.kind === 'partner' ? partnerOk(a, user) : staffOk(a, user)))
+  .map((a) => ({ ...a, tabs: a.tabs.filter((t) => !t.roles || has(t.roles, user.roles)) })));
 // App chứa màn hình khóa key (theo tiền tố), để tô sáng tab và đổi app khi mở liên kết của app khác.
 export const appOfScreen = (key) => APPS.find((a) => String(key || '').startsWith(a.key + '_')) || null;

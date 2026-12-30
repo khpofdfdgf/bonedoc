@@ -388,7 +388,16 @@ ${dr.map(d => `<h2>${esc(d.title || d.base_label)}</h2><div style="max-width:320
       const at = nowIso();
       const hash = SIG.hashV2([o.id, o.patient_code, rep.description, rep.conclusion, rep.critical ? 1 : 0, rep.critical ? (rep.critical_note ?? '') : '', q.user.id, lic, at]);
       const signature = SIG.mockSign(hash);
-      db.run("UPDATE clinical_imaging_reports SET status = 'approved', approved_by = ?, approved_at = ?, hash = ?, signature = ?, cert_serial = ?, hash_ver = ? WHERE id = ?", q.user.id, at, hash, signature, cert.serial, SIG.HASH_VER, rep.id);
+      db.tx(() => {
+        db.run("UPDATE clinical_imaging_reports SET status = 'approved', approved_by = ?, approved_at = ?, hash = ?, signature = ?, cert_serial = ?, hash_ver = ? WHERE id = ?", q.user.id, at, hash, signature, cert.serial, SIG.HASH_VER, rep.id);
+        const credits = [];
+        if (rep.reported_by) credits.push({ user_id: rep.reported_by, credit_role: 'reporter', work_qty: 1 });
+        credits.push({ user_id: q.user.id, credit_role: 'approver', work_qty: 1 });
+        ctx.services.completions?.completeService(q, {
+          visit_service_id: o.id, source_type: 'imaging_report', source_id: rep.id,
+          transition: 'imaging_approve', actor_user_id: q.user.id, occurred_at: at, credits,
+        });
+      });
       q.audit('imaging_report_approve', 'visit_service', o.id, { hash, cert: cert.serial, note: 'chữ ký mô phỏng; cần nhà cung cấp chữ ký số để có giá trị pháp lý', ...(rep.critical ? { critical: 1, level: 'high' } : {}) });
       // Nguy kịch: báo bác sĩ chỉ định (tiền tố '[NGUY KỊCH]': nguồn tin đẩy bs_critical gửi tin khẩn). Chỉ định không ghi bác sĩ (lễ tân / dịch vụ tự thêm):
       // báo bác sĩ của lượt khám. Đã có người chỉ định thì không báo bác sĩ lượt khám. Người duyệt chính là người nhận thì không báo.

@@ -27,7 +27,7 @@ const RULES = {
 module.exports = function routes(r, ctx) {
   const { db } = ctx;
   const R = make(ctx);
-  ctx.services.pa_records = { visits: R.visits, visit: R.visit, results: R.results, result: R.result, file: R.file, sweep: R.sweep };
+  ctx.services.pa_records = { visits: R.visits, visit: R.visit, results: R.results, result: R.result, file: R.file, journey: R.journey, sweep: R.sweep };
 
   // Tác vụ nền ~60 giây: không giữ tiến trình sống (unref), lỗi (CSDL đã đóng...) bỏ qua, lần sau thử lại.
   const timer = setInterval(runtime.leaderOnly(() => { try { R.sweep(); } catch { /* bỏ qua */ } }), 60e3);

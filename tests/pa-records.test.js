@@ -392,3 +392,261 @@ test('HS: xét nghiệm gửi ngoài, CĐHA đối tác (imagingExt), ảnh/PDF 
   } finally { await s.stop(); }
 });
 
+// ---- I1: lộ trình bệnh nhân (PJ-01…PJ-10) ----
+const jFrom = () => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+const jTo = () => new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10);
+const jUrl = (code, pf, extra = '') => `/api/patient/records/${code}/journey?profile_id=${pf}&from=${jFrom()}&to=${jTo()}${extra}`;
+const journey = async (bn, pf, code = 'PKA', extra = '') => {
+  const r = await bn.get(jUrl(code, pf, extra));
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return r.data;
+};
+const journeyAudits = (s, code = 'PKA') => s.inClinic(code, (sv, db) => db.all("SELECT * FROM audit_log WHERE action = 'patient_app_view'")
+  .filter(x => { try { return JSON.parse(x.detail).what === 'journey'; } catch { return false; } }));
+
+test('PJ-01: lộ trình nhiều loại mốc, thứ tự tăng dần và audit journey', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn Lộ Trình'), v = visit(db, pid, { at: hoursAgo(8) });
+      const doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id;
+      db.run('UPDATE visits SET started_at = ?, finished_at = ? WHERE id = ?', hoursAgo(7), hoursAgo(1), v);
+      db.run("INSERT INTO clinical_encounters(visit_id, patient_id, doctor_id, status, completed_at) VALUES (?,?,?,?,?)", v, pid, doc, 'completed', hoursAgo(2));
+      const vs = lab(db, v, { at: hoursAgo(1) });
+      db.run('UPDATE clinical_lab_orders SET collected_by = ?, collected_at = ?, started_by = ?, started_at = ?, entered_by = ?, entered_at = ?, approved_by = ?, approved_at = ? WHERE visit_service_id = ?', doc, hoursAgo(6), doc, hoursAgo(5), doc, hoursAgo(3), doc, hoursAgo(1), vs);
+      const rx = db.run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, status, issued_at, followup_date) VALUES ('DT-PJ-1',?,?,?,'issued',?,?)", v, pid, doc, hoursAgo(2), '2027-01-06').id;
+      db.run("INSERT INTO deliveries(code, source_type, source_id, patient_id, status, delivered_at) VALUES ('GH-PJ-1','prescription',?,?, 'delivered', ?)", rx, pid, hoursAgo(1));
+      db.run("INSERT INTO followups(patient_id, visit_id, doctor_id, due_date, status) VALUES (?,?,?,?,'pending')", pid, v, doc, '2027-01-06');
+      db.run("INSERT INTO appointments(code, patient_id, doctor_id, start_at, end_at, duration_min, status) VALUES ('LH-PJ-1',?,?,?,? ,30,'confirmed')", pid, doc, '2027-01-06T08:00', '2027-01-06T08:30');
+      return { pid, v, vs, rx };
+    });
+    link(s, 'PKA', pf, X.pid);
+    const j = await journey(bn, pf);
+    const kinds = new Set(j.items.map(x => x.kind));
+    for (const k of ['appointment', 'visit_registered', 'visit_started', 'exam_completed', 'visit_closed', 'service_ordered', 'sample_collected', 'service_in_progress', 'service_completed', 'prescription_issued', 'medication_delivered', 'followup_due'])
+      assert.ok(kinds.has(k), 'thiếu mốc ' + k);
+    assert.equal(j.tenant_code, 'PKA');
+    assert.deepEqual(j.items.map(x => x.sort_at), [...j.items.map(x => x.sort_at)].sort(), 'tăng dần');
+    const ordered = j.items.find(x => x.kind === 'service_ordered' && x.service.id === X.vs);
+    assert.equal(ordered.result_status, 'ready');
+    assert.deepEqual(ordered.result, { kind: 'lab', id: X.vs });
+    assert.ok((await journeyAudits(s)).some(x => x.entity === 'patient' && String(x.entity_id) === String(X.pid) && JSON.parse(x.detail).patient_id === X.pid));
+  } finally { await s.stop(); }
+});
+
+test('PJ-02: unlinked, revoked, profile khác account và cross-clinic đều 404, không audit', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const pid = await s.inClinic('PKA', (sv, db) => patient(db, 'Nguyễn Văn Chưa Liên Kết'));
+    assert.equal((await bn.get(jUrl('PKA', pf))).status, 404, 'chưa liên kết');
+    link(s, 'PKA', pf, pid);
+    await s.p.pdb.run("UPDATE pa_links SET status = 'revoked' WHERE profile_id = ? AND tenant_code = 'PKA'", pf);
+    assert.equal((await bn.get(jUrl('PKA', pf))).status, 404, 'đã thu hồi');
+    await s.p.pdb.run("UPDATE pa_links SET status = 'active' WHERE profile_id = ? AND tenant_code = 'PKA'", pf);
+    const other = await s.patient('0901999999', { full_name: 'Người Khác', dob: '1985-01-01', gender: 'male' });
+    assert.equal((await other.get(jUrl('PKA', pf))).status, 404, 'profile khác account');
+    assert.equal((await bn.get(jUrl('PKB', pf))).status, 404, 'chưa liên kết phòng khám B');
+    assert.equal((await journeyAudits(s)).length, 0, 'không audit dữ liệu khi 404');
+  } finally { await s.stop(); }
+});
+
+test('PJ-03: bệnh nhân đã gộp có đủ hồ sơ phụ, không trùng, không lộ người khác', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const main = patient(db, 'Hồ Sơ Chính'), dup = patient(db, 'Hồ Sơ Phụ', { merged_into: main }), other = patient(db, 'Người Ngoài');
+      return { main, dup, other, v1: visit(db, main), v2: visit(db, dup, { at: hoursAgo(30) }), v3: visit(db, other) };
+    });
+    link(s, 'PKA', pf, X.main);
+    const j = await journey(bn, pf);
+    const visitIds = j.items.filter(x => x.kind === 'visit_registered').map(x => x.visit_id);
+    assert.ok(visitIds.includes(X.v1) && visitIds.includes(X.v2));
+    assert.ok(!visitIds.includes(X.v3));
+    const ids = j.items.map(x => x.id);
+    assert.equal(new Set(ids).size, ids.length, 'không trùng id');
+  } finally { await s.stop(); }
+});
+
+test('PJ-04: show_diagnosis=0 và encounter chưa completed không lộ chẩn đoán', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn Chẩn Đoán'), doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id;
+      const v1 = visit(db, pid), v2 = visit(db, pid, { at: hoursAgo(2) });
+      db.run("INSERT INTO clinical_encounters(visit_id, patient_id, doctor_id, status, dx_primary_text, completed_at) VALUES (?,?,?,?,?,?)", v1, pid, doc, 'completed', 'Bệnh bí mật', hoursAgo(1));
+      db.run("INSERT INTO clinical_encounters(visit_id, patient_id, doctor_id, status, dx_primary_text) VALUES (?,?,?,?,?)", v2, pid, doc, 'examining', 'Chưa hoàn tất');
+      const drug = db.run("INSERT INTO drugs(code, name, active_ingredient, unit) VALUES ('D-PJ-04','Thuốc Bí Mật','thành phần thử','viên')").id;
+      const rx = db.run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, status) VALUES ('DT-PJ-04',?,?,?,'issued')", v1, pid, doc).id;
+      db.run("INSERT INTO prescription_items(prescription_id, drug_id, quantity, unit) VALUES (?,?,?,?)", rx, drug, 1, 'viên');
+      return { pid, v1, v2 };
+    });
+    link(s, 'PKA', pf, X.pid);
+    await setSetting(s, 'patientapp.show_diagnosis', 0);
+    await setSetting(s, 'patientapp.show_prescriptions', 0);
+    let j = await journey(bn, pf);
+    const done = j.items.find(x => x.kind === 'exam_completed');
+    assert.ok(done && done.visit_id === X.v1);
+    assert.ok(!('diagnosis' in done));
+    assert.ok(!j.items.some(x => x.kind === 'exam_completed' && x.visit_id === X.v2));
+    assert.ok(j.items.some(x => x.kind === 'visit_registered' && x.visit_id === X.v2), 'vẫn có mốc vận hành');
+    assert.ok(!JSON.stringify(j).includes('Bệnh bí mật'));
+    assert.ok(!JSON.stringify(j).includes('Thuốc Bí Mật'), 'show_prescriptions=0 không lộ thuốc');
+    assert.ok(!('items' in j.items.find(x => x.kind === 'prescription_issued').prescription));
+    await setSetting(s, 'patientapp.show_diagnosis', 1);
+    await setSetting(s, 'patientapp.show_prescriptions', 1);
+    j = await journey(bn, pf);
+    assert.equal(j.items.find(x => x.kind === 'exam_completed').diagnosis.primary_text, 'Bệnh bí mật');
+    assert.equal(j.items.find(x => x.kind === 'prescription_issued').prescription.items[0].drug_name, 'Thuốc Bí Mật');
+  } finally { await s.stop(); }
+});
+
+test('PJ-05: held/critical_wait/wait_manual/delay/pending không lộ approved_at, result hay lý do giữ', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn Kết Quả Ẩn'), v = visit(db, pid);
+      const held = lab(db, v, { name: 'Đang giữ' });
+      db.run("INSERT INTO pa_publications(kind, ref_id, status, reason) VALUES ('lab',?,'held','Lý do bí mật')", held);
+      return { pid, v, held, critical: lab(db, v, { name: 'Nguy kịch', values: CRIT, critical: true }), pending: lab(db, v, { name: 'Chờ duyệt', stage: 'resulted' }) };
+    });
+    link(s, 'PKA', pf, X.pid);
+    let j = await journey(bn, pf);
+    for (const id of [X.held, X.critical, X.pending]) {
+      const svc = j.items.find(x => x.kind === 'service_ordered' && x.service.id === id);
+      assert.ok(svc && svc.result === null && svc.result_status !== 'ready');
+      assert.ok(!j.items.some(x => x.kind === 'service_completed' && x.result?.id === id));
+    }
+    assert.ok(!JSON.stringify(j).includes('Lý do bí mật'));
+    assert.ok(!JSON.stringify(j).includes('critical_wait'));
+    await setSetting(s, 'patientapp.results_policy', 'manual');
+    const manual = await s.inClinic('PKA', (sv, db) => lab(db, X.v, { name: 'Chờ phát hành' }));
+    j = await journey(bn, pf);
+    assert.ok(!j.items.some(x => x.kind === 'service_completed' && x.result?.id === manual));
+    assert.ok(!JSON.stringify(j).includes('wait_manual'));
+    await setSetting(s, 'patientapp.results_policy', 'after_approval');
+    await setSetting(s, 'patientapp.results_delay_hours', 3);
+    const delay = await s.inClinic('PKA', (sv, db) => lab(db, X.v, { name: 'Đang trễ' }));
+    j = await journey(bn, pf);
+    const d = j.items.find(x => x.kind === 'service_ordered' && x.service.id === delay);
+    assert.equal(d.result_status, 'processing'); assert.equal(d.result, null);
+    assert.ok(!j.items.some(x => x.kind === 'service_completed' && x.result?.id === delay));
+    assert.ok(!JSON.stringify(j).includes('"state"'));
+  } finally { await s.stop(); }
+});
+
+test('PJ-06: kết quả visible có result.kind/id và route kết quả vẫn kiểm tra ownership', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn Kết Quả Hiện'), other = patient(db, 'Người Khác');
+      const v = visit(db, pid), ov = visit(db, other);
+      const partner = db.run("INSERT INTO ph_partners(code, name, types) VALUES ('DT-PJ06','Labo PJ06','lab')").id;
+      const doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id;
+      const pdf = Buffer.from('%PDF-1.4\n%%EOF').toString('base64');
+      const ext = db.run("INSERT INTO ph_lab_orders(sample_code, patient_id, visit_id, partner_id, collected_by, collected_at, consent_at, status, result_text, result_file, result_file_name, result_at) VALUES ('PJ06-EXT',?,?,?,?,?,?, 'resulted','Kết quả ngoài','data:application/pdf;base64,'||? ,'pj06.pdf',?)", pid, v, partner, doc, hoursAgo(2), hoursAgo(2), pdf, hoursAgo(1)).id;
+      const otherExt = db.run("INSERT INTO ph_lab_orders(sample_code, patient_id, visit_id, partner_id, collected_by, collected_at, consent_at, status, result_text, result_file, result_file_name, result_at) VALUES ('PJ06-OTHER',?,?,?,?,?,?, 'resulted','Của người khác','data:application/pdf;base64,'||? ,'other.pdf',?)", other, ov, partner, doc, hoursAgo(2), hoursAgo(2), pdf, hoursAgo(1)).id;
+      return { pid, other, vs: lab(db, v), otherVs: lab(db, ov), ext, otherExt };
+    });
+    link(s, 'PKA', pf, X.pid);
+    const j = await journey(bn, pf);
+    const done = j.items.find(x => x.kind === 'service_completed' && x.result?.kind === 'lab' && x.result?.id === X.vs);
+    assert.ok(done); assert.deepEqual(done.result, { kind: 'lab', id: X.vs });
+    const r = await bn.get(`/api/patient/results/PKA/lab/${X.vs}?profile_id=${pf}`);
+    assert.equal(r.status, 200);
+    assert.equal((await bn.get(`/api/patient/results/PKA/lab/${X.otherVs}?profile_id=${pf}`)).status, 404);
+    const ext = j.items.find(x => x.kind === 'service_completed' && x.result?.kind === 'ext_lab' && x.result.id === X.ext);
+    assert.ok(ext, 'kết quả ngoài visible');
+    const er = await bn.get(`/api/patient/results/PKA/ext_lab/${X.ext}?profile_id=${pf}`);
+    assert.equal(er.status, 200); assert.equal(er.data.documents.length, 1);
+    const file = await bn.get(er.data.documents[0].url);
+    assert.equal(file.status, 200); assert.match(file.headers.get('content-type'), /application\/pdf/);
+    assert.equal((await bn.get(`/api/patient/results/PKA/ext_lab/${X.otherExt}?profile_id=${pf}`)).status, 404, 'file/kết quả người khác');
+  } finally { await s.stop(); }
+});
+
+test('PJ-07: CĐHA nội bộ, đối tác và thư viện ảnh không trộn nguồn', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn CĐHA'), v = visit(db, pid), doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id;
+      const svc = service(db, 'X-quang ngực', 'imaging');
+      const vs = db.run("INSERT INTO visit_services(visit_id, service_id, unit_price, status) VALUES (?,?,?,'ordered')", v, svc, 200000).id;
+      db.run("INSERT INTO clinical_imaging_reports(visit_service_id, status, reported_by, approved_by, approved_at) VALUES (?,'approved',?,?,?)", vs, doc, doc, hoursAgo(1));
+      const mk = (id, completed) => ({ id, modality: 'CT', body_part: 'sọ não', completed_at: completed, submitted_at: hoursAgo(2), visit_id: v, visit_code: 'LK-PARTNER', series: [] });
+      sv.imagingExt = { resultsForPatient: ({ patientIds }) => patientIds.includes(pid) ? [mk(701, hoursAgo(1)), mk(702, null)] : [] };
+      return { pid, vs };
+    });
+    link(s, 'PKA', pf, X.pid);
+    const j = await journey(bn, pf);
+    assert.ok(j.items.some(x => x.kind === 'service_completed' && x.result?.kind === 'imaging' && x.result.id === X.vs));
+    assert.ok(j.items.some(x => x.kind === 'service_completed' && x.result?.kind === 'ext_imaging' && x.result.id === 701));
+    assert.ok(!j.items.some(x => x.result?.kind === 'ext_imaging' && x.result.id === 702), 'ca đối tác chưa completed');
+    assert.ok(!j.items.some(x => String(x.ref?.kind).includes('img_lib')));
+  } finally { await s.stop(); }
+});
+
+test('PJ-08: appointment/delivery của người khác và patient_id truyền tay không xuất hiện', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const X = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Bệnh Nhân Chính'), other = patient(db, 'Người Lạ');
+      const doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id;
+      db.run("INSERT INTO appointments(code, patient_id, doctor_id, start_at, end_at, duration_min, status, guest_name, guest_phone, notes) VALUES ('LH-NGUOI-LA',?,?,?,? ,30,'confirmed','Khách Bí Mật','0900000000','Ghi chú bí mật')", other, doc, '2027-01-06T08:00', '2027-01-06T08:30');
+      const rx = db.run("INSERT INTO prescriptions(code, visit_id, patient_id, doctor_id, status) VALUES ('DT-NGUOI-LA',?,?,?,'issued')", visit(db, other), other, doc).id;
+      db.run("INSERT INTO deliveries(code, source_type, source_id, patient_id, recipient_name, recipient_phone, address, status, delivered_at) VALUES ('GH-NGUOI-LA','prescription',?,?, 'Người Nhận Lạ','0911111111','Địa chỉ bí mật','delivered',?)", rx, other, hoursAgo(1));
+      return { pid, other };
+    });
+    link(s, 'PKA', pf, X.pid);
+    const j = await journey(bn, pf, 'PKA', `&patient_id=${X.other}`);
+    const blob = JSON.stringify(j);
+    for (const secret of ['LH-NGUOI-LA', 'Khách Bí Mật', 'Ghi chú bí mật', 'GH-NGUOI-LA', 'Người Nhận Lạ', 'Địa chỉ bí mật']) assert.ok(!blob.includes(secret));
+    assert.ok(!j.items.some(x => x.ref?.kind === 'appointment' && x.visit_id == null && x.title === 'Lịch hẹn khám' && x.ref.id === X.other));
+  } finally { await s.stop(); }
+});
+
+test('PJ-09: followup date-only, cursor ổn định, limit và khoảng >400 ngày', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const pid = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn Phân Trang'), v = visit(db, pid);
+      const doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id;
+      db.run("INSERT INTO followups(patient_id, visit_id, doctor_id, due_date, status) VALUES (?,?,?,?,'pending')", pid, v, doc, '2027-01-06');
+      lab(db, v);
+      db.run('UPDATE visits SET started_at = ?, finished_at = ? WHERE id = ?', hoursAgo(4), hoursAgo(1), v);
+      return pid;
+    });
+    link(s, 'PKA', pf, pid);
+    const page1 = await journey(bn, pf, 'PKA', '&limit=2');
+    assert.equal(page1.items.length, 2); assert.ok(page1.next_cursor);
+    const page2 = await journey(bn, pf, 'PKA', '&limit=2&cursor=' + encodeURIComponent(page1.next_cursor));
+    assert.equal(page2.items.length, 2);
+    assert.equal(new Set([...page1.items, ...page2.items].map(x => x.id)).size, 4, 'không lặp giữa hai trang');
+    const again = await journey(bn, pf, 'PKA', '&limit=2');
+    assert.deepEqual(again, page1, 'cursor/trang ổn định');
+    const fu = (await journey(bn, pf)).items.find(x => x.kind === 'followup_due');
+    assert.equal(fu.at, '2027-01-06');
+    assert.equal(fu.sort_at, '2027-01-06T00:00:00+07:00');
+    assert.equal(fu.time_precision, 'date');
+    assert.equal(fu.planned, true);
+    const bad = await bn.get(`/api/patient/records/PKA/journey?profile_id=${pf}&from=2026-01-01&to=2027-12-31`);
+    assert.equal(bad.status, 400, 'khoảng >400 ngày');
+    assert.equal((await bn.get(jUrl('PKA', pf, '&limit=101'))).status, 400);
+  } finally { await s.stop(); }
+});
+
+test('PJ-10: JSON lộ trình không chứa actor KTV', async () => {
+  const { s, bn, pf } = await setup();
+  try {
+    const pid = await s.inClinic('PKA', (sv, db) => {
+      const pid = patient(db, 'Nguyễn Văn Không Lộ KTV'), v = visit(db, pid);
+      const doc = db.get("SELECT id FROM users WHERE username = 'bacsi'").id, ktv = db.get("SELECT id FROM users WHERE username = 'ktv'").id;
+      const vs = lab(db, v);
+      db.run('UPDATE clinical_lab_orders SET collected_by = ?, collected_at = ?, started_by = ?, started_at = ?, entered_by = ?, entered_at = ?, approved_by = ?, approved_at = ? WHERE visit_service_id = ?', ktv, hoursAgo(6), ktv, hoursAgo(5), ktv, hoursAgo(3), doc, hoursAgo(1), vs);
+      return pid;
+    });
+    link(s, 'PKA', pf, pid);
+    const blob = JSON.stringify(await journey(bn, pf));
+    for (const key of ['entered_by', 'approved_by', 'assignee', 'collected_by', 'assigned_to_me', 'assignment_id', 'assigned_at']) assert.ok(!blob.includes(key), key);
+  } finally { await s.stop(); }
+});
+

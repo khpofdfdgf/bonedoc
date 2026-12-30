@@ -5,12 +5,20 @@ import { api } from '../lib/api.js';
 import { qs } from '../lib/format.js';
 import { formData } from '../lib/form.js';
 import { useAction, useApi } from '../lib/hooks.js';
-import { Async, Button, Card, Empty, Field, Icon, Stat, Stats, Table, Tag, confirmBox } from '../ui/index.js';
+import { Async, Button, Card, Empty, Field, Icon, Stat, Stats, Table, Tag, confirmBox, toast } from '../ui/index.js';
 import { A } from './clinical/common.js';
 import ImageViewer from './clinical/ImageViewer.jsx';
 import ViewerPanel from './imaging/ViewerPanel.jsx';
 
 const ST = { pending: ['warn', 'Chờ đọc'], draft: ['warn', 'Nháp'], approved: ['ok', 'Đã duyệt'] };
+
+const needNet = (what) => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    toast(`Cần có mạng để ${what}`, true);
+    return false;
+  }
+  return true;
+};
 
 export default function ClinImaging() {
   const [openId, setOpenId] = useState(null);
@@ -75,12 +83,25 @@ function DetailBody({ id, d, templates, reload, onBack }) {
   const [partner, setPartner] = useState(null);
   const body = () => ({ template_key: tplKey || undefined, description: text.description, conclusion: text.conclusion });
 
-  const [saveDraft, saving] = useAction(() => api(`${A}/imaging/${id}/report`, 'POST', body()), { ok: 'Đã lưu nháp', after: reload });
+  const [saveDraft, saving] = useAction(async () => {
+    if (!needNet('lưu nháp CĐHA')) return null;
+    const r = await api(`${A}/imaging/${id}/report`, 'POST', body());
+    toast('Đã lưu nháp');
+    return r;
+  }, { after: (r) => { if (r) reload(); } });
   const [approve, approving] = useAction(async () => {
+    if (!needNet('duyệt và ký CĐHA')) return null;
     await api(`${A}/imaging/${id}/report`, 'POST', body());
     await api(`${A}/imaging/${id}/approve`, 'POST');
-  }, { ok: 'Đã duyệt và ký', after: reload });
-  const [link, linking] = useAction((b) => api(`${A}/imaging/${id}/studies`, 'POST', b), { ok: 'Đã liên kết', after: reload });
+    toast('Đã duyệt và ký');
+    return true;
+  }, { after: (r) => { if (r) reload(); } });
+  const [link, linking] = useAction(async (b) => {
+    if (!needNet('liên kết ảnh')) return null;
+    const r = await api(`${A}/imaging/${id}/studies`, 'POST', b);
+    toast('Đã liên kết');
+    return r;
+  }, { after: (r) => { if (r) reload(); } });
 
   const pickTemplate = async (key) => {
     const t = templates.find((x) => x.key === key);
@@ -120,8 +141,8 @@ function DetailBody({ id, d, templates, reload, onBack }) {
             <p className="muted">Duyệt bởi {r.approved_by} lúc {String(r.approved_at).slice(0, 16)}. Chữ ký mô phỏng {r.signature} (chưa có giá trị pháp lý, cần nhà cung cấp chữ ký số).</p>
           ) : (
             <div className="toolbar">
-              <Button variant="pri" icon="save" busy={saving} onClick={saveDraft}>Lưu nháp</Button>
-              <Button icon="signature" iconSize={14} busy={approving} disabled={!r} onClick={approve}>Duyệt và ký</Button>
+              <Button variant="pri" icon="save" busy={saving} onClick={saveDraft} data-act="save-imaging-draft">Lưu nháp</Button>
+              <Button icon="signature" iconSize={14} busy={approving} disabled={!r} onClick={approve} data-act="approve-imaging">Duyệt và ký</Button>
             </div>
           )}
         </div>

@@ -248,7 +248,7 @@ function routes(r, ctx, H) {
   // QL-31: BHYT
   // ======================================================================
   const bhytMode = () => cfg('bhyt_mode', 'mock');
-  const needMock = () => must(bhytMode() === 'mock', 501, 'Chế độ cổng thật chưa được hỗ trợ: cần đăng ký tài khoản kết nối Cổng tiếp nhận BHXH Việt Nam và chứng thư số. Đặt adm_config.bhyt_mode = mock.');
+  const liveBhyt = () => { try { return ctx.liveIntegrations?.get(db, 'bhyt')?.enabled ? ctx.liveIntegrations : null; } catch { return null; } };
   const benefitTable = (q) => ({ ...DEFAULT_BENEFIT, ...(q.legal?.bhyt?.benefit_levels || {}) });
   const NOTE = 'Adapter mock: chưa gọi Cổng tiếp nhận của BHXH Việt Nam (cần đăng ký với cơ quan BHXH). Chỉ kiểm định dạng và đối chiếu hồ sơ nội bộ.';
 
@@ -258,10 +258,19 @@ function routes(r, ctx, H) {
     const lv = Number(m[2]);
     return { card, ok: true, object_code: m[1], benefit_level: lv, benefit_pct: benefitTable(q)[lv] ?? null, province_code: m[3] };
   }
-  r.post('/api/adm/bhyt/check-card', ['cashier', 'receptionist', 'manager', 'admin'], (q) => {
-    needMock();
+  r.post('/api/adm/bhyt/check-card', ['cashier', 'receptionist', 'manager', 'admin'], async (q) => {
     const p = parseCard(q, q.body.card_no);
-    q.audit('bhyt_check', 'bhyt_card', null, { card: mask(p.card), mode: 'mock' });
+    const live = liveBhyt();
+    q.audit('bhyt_check', 'bhyt_card', null, { card: mask(p.card), mode: live ? 'live' : 'mock' });
+    if (live) {
+      try {
+        const out = await live.execute(db, 'bhyt', 'check_card', { card_no: p.card, full_name: q.body.full_name || null, dob: q.body.dob || null });
+        const d = out.data || {}, m = out.mapped || {};
+        return { valid: m.valid ?? d.valid ?? true, status: m.status ?? d.status ?? 'gateway', verified: true, card_no: p.card,
+          benefit_pct: m.benefit_pct ?? d.benefit_pct ?? null, valid_from: m.valid_from ?? d.valid_from ?? null, valid_to: m.valid_to ?? d.valid_to ?? null,
+          message: m.message ?? d.message ?? 'Đã kiểm tra qua cổng BHYT', mode: 'live' };
+      } catch (e) { return { valid: false, status: 'gateway_error', card_no: p.card, message: e.message, mode: 'live' }; }
+    }
     if (!p.ok) return { valid: false, status: 'invalid_format', card_no: p.card, message: 'Mã thẻ phải gồm 15 ký tự: 2 chữ (mã đối tượng) + 1 số mức hưởng (1-5) + 2 số mã tỉnh + 10 số mã BHXH.', mode: 'mock', note: NOTE };
     const pt = db.get('SELECT id, code, full_name, dob, insurance_from, insurance_to, branch_id FROM patients WHERE insurance_no = ? AND deleted_at IS NULL', p.card);
     const out = { valid: true, status: 'format_ok', verified: false, card_no: p.card, object_code: p.object_code, benefit_level: p.benefit_level, benefit_pct: p.benefit_pct, province_code: p.province_code,
@@ -335,7 +344,6 @@ function routes(r, ctx, H) {
   const pushHist = (c, q, action, note) => JSON.stringify([...json(c.history, []), { at: nowLocal(), by: q.user.username, action, note: note ?? null }]);
 
   r.post('/api/adm/bhyt/claims/build', CLAIM_ROLES, (q) => {
-    needMock();
     const b = buildClaim(q, q.body.visit_id);
     const old = db.get('SELECT * FROM adm_bhyt_claims WHERE visit_id = ?', b.v.id);
     must(!old || ['draft', 'rejected'].includes(old.status), 409, 'Hồ sơ đã gửi/được chấp nhận; không dựng lại');
@@ -355,8 +363,7 @@ function routes(r, ctx, H) {
     if (!(total > 0)) return 'Tổng chi phí không hợp lệ';
     return null;
   }
-  function sendClaim(q, id, action, from) {
-    needMock();
+  async function sendClaim(q, id, action, from) {
     const c = claimGet(q, id);
     must(from.includes(c.status), 409, `Không thể ${action === 'submit' ? 'gửi' : 'gửi lại'} hồ sơ ở trạng thái ${c.status}`);
     const b = buildClaim(q, c.visit_id);   // dựng lại từ dữ liệu hiện tại (đã sửa lỗi)
@@ -364,13 +371,36 @@ function routes(r, ctx, H) {
       db.run('UPDATE adm_bhyt_claims SET xml = ?, errors = ?, total = ?, history = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', b.xml, JSON.stringify(b.errors), b.total, pushHist(c, q, action + '_blocked', `${b.errors.length} lỗi lược đồ`), c.id);
       fail(422, 'Hồ sơ còn lỗi lược đồ, chưa gửi', { errors: b.errors });
     }
+    const live = liveBhyt();
     let hist = pushHist(c, q, action === 'submit' ? 'submitted' : 'resubmitted');
-    const reason = mockGateway(b.v, b.total);
-    const status = reason ? 'rejected' : 'accepted';
-    hist = JSON.stringify([...json(hist, []), { at: nowLocal(), by: 'cổng giả lập', action: status, note: reason }]);
+    let status, reason, mode = 'mock', note = NOTE;
+    if (live) {
+      mode = 'live';
+      let out;
+      try {
+        out = await live.execute(db, 'bhyt', 'submit', { claim_id: c.id, visit_code: b.v.code, total: b.total, xml: b.xml }, { headers: { 'Idempotency-Key': `bhyt-claim-${c.id}-${action}` } });
+      } catch (e) {
+        hist = JSON.stringify([...json(hist, []), { at: nowLocal(), by: 'cổng BHYT', action: 'gateway_error', note: String(e.message).slice(0, 300) }]);
+        db.run('UPDATE adm_bhyt_claims SET xml = ?, errors = ?, total = ?, history = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', b.xml, '[]', b.total, hist, c.id);
+        fail(502, 'Cổng BHYT: ' + e.message);
+      }
+      const d = out.data || {}, m = out.mapped || {};
+      const remote = String(m.status ?? d.status ?? (d.accepted === false ? 'rejected' : 'accepted')).toLowerCase();
+      status = remote === 'accepted' || remote === 'success' ? 'accepted' : remote === 'rejected' || remote === 'error' ? 'rejected' : 'submitted';
+      reason = m.message ?? d.message ?? d.reject_reason ?? null;
+      note = 'Đã gửi tới cổng BHYT đã cấu hình';
+      hist = JSON.stringify([...json(hist, []), { at: nowLocal(), by: 'cổng BHYT', action: status, note: reason }]);
+    } else {
+      // Cổng giả lập (quy tắc xác định): thẻ hết hạn tại ngày ra, hoặc tổng chi phí <= 0 thì từ chối.
+      const ngayRa = String(b.v.finished_at || b.v.registered_at).slice(0, 10);
+      reason = !b.v.insurance_to ? 'Thẻ không có ngày hết hạn' : b.v.insurance_to < ngayRa ? `Thẻ hết hạn ngày ${b.v.insurance_to}, trước ngày ra viện ${ngayRa}`
+        : b.v.insurance_from > ngayRa ? `Thẻ chưa có hiệu lực tại ngày khám ${ngayRa}` : !(b.total > 0) ? 'Tổng chi phí không hợp lệ' : null;
+      status = reason ? 'rejected' : 'accepted';
+      hist = JSON.stringify([...json(hist, []), { at: nowLocal(), by: 'cổng giả lập', action: status, note: reason }]);
+    }
     db.run('UPDATE adm_bhyt_claims SET xml = ?, errors = ?, total = ?, status = ?, reject_reason = ?, history = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', b.xml, '[]', b.total, status, reason, hist, c.id);
-    q.audit('bhyt_claim_' + action, 'adm_bhyt_claim', c.id, { status, reason });
-    return { id: c.id, status, reject_reason: reason, mode: 'mock', note: NOTE };
+    q.audit('bhyt_claim_' + action, 'adm_bhyt_claim', c.id, { status, reason, mode });
+    return { id: c.id, status, reject_reason: reason, mode, note };
   }
   r.post('/api/adm/bhyt/claims/:id/submit', CLAIM_ROLES, (q) => sendClaim(q, q.params.id, 'submit', ['draft']));
   r.post('/api/adm/bhyt/claims/:id/resubmit', CLAIM_ROLES, (q) => sendClaim(q, q.params.id, 'resubmit', ['rejected']));

@@ -17,6 +17,31 @@ module.exports = function (r, ctx, H, X) {
   const openShiftOf = (q) => db.get("SELECT * FROM fin_shifts WHERE cashier_id = ? AND status = 'open'", q.user.id) || null;
   const fundOf = (m) => m === 'cash' ? 'cash' : 'bank';
 
+  // I3: phân bổ credit hoàn tiền theo đúng dòng/tỷ lệ mà commissionFor dùng (cùng fin_receipt_items, scale, split, performer).
+  function refundAllocations(f) {
+    const ids = JSON.parse(f.item_ids || '[]');
+    const items = db.all(`SELECT i.* FROM fin_receipt_items i WHERE i.receipt_id = ? AND i.kind = 'service' ${ids.length ? `AND i.id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY i.id`, f.receipt_id, ...ids);
+    const sum = items.reduce((s, i) => s + i.amount, 0), scale = sum ? Math.min(1, f.amount / sum) : 0;
+    const hasResults = !!db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clinical_order_results'");
+    const hasSplits = !!db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hr_commission_splits'");
+    const allocations = [];
+    for (const i of items) {
+      const vs = db.get(`SELECT vs.id, vs.ordered_by${hasResults ? `, (SELECT cr.result_by FROM clinical_order_results cr WHERE cr.visit_service_id = vs.id ORDER BY cr.id DESC LIMIT 1) AS performer` : ', NULL AS performer'}
+        FROM visit_services vs WHERE vs.id = ?`, i.ref_id);
+      if (!vs) continue;
+      const amount = -Math.round(i.amount * scale), credits = [];
+      const splits = hasSplits ? db.all('SELECT user_id, pct FROM hr_commission_splits WHERE visit_service_id = ? ORDER BY id', vs.id) : [];
+      if (splits.length) {
+        for (const z of splits) if (z.pct > 0) credits.push({ user_id: z.user_id, credit_role: 'orderer', pay_eligible: 1, amount });
+      } else if (vs.ordered_by) {
+        credits.push({ user_id: vs.ordered_by, credit_role: 'orderer', pay_eligible: 1, amount });
+      }
+      if (vs.performer) credits.push({ user_id: vs.performer, credit_role: 'performer', pay_eligible: 1, amount });
+      allocations.push({ visit_service_id: vs.id, source_type: 'fin_receipt_item', source_line_id: i.id, credits });
+    }
+    return allocations;
+  }
+
   function checkCard(q, p) {
     for (const k of Object.keys(p)) if (/^(pan|cvv|cvc|card_number|card_no)$/i.test(k)) q.fail(400, 'Không được gửi/lưu số thẻ đầy đủ hoặc CVV');
     if (!/^\d{4}$/.test(String(p.card_last4 || ''))) q.fail(400, 'Chỉ nhập 4 số cuối của thẻ');
@@ -90,7 +115,11 @@ module.exports = function (r, ctx, H, X) {
       q.audit(status === 'confirmed' ? 'recon_confirm' : 'recon_reject', x.kind, x.ref_id, { recon: x.id, tx_ref: x.tx_ref, entered_by: x.entered_by });
       return { ok: true, status };
     });
-    if (x.kind === 'payment') H.referralSyncReceipt?.(q, db.get('SELECT receipt_id FROM fin_payments WHERE id = ?', x.ref_id)?.receipt_id);
+    if (x.kind === 'payment') {
+      const receiptId = db.get('SELECT receipt_id FROM fin_payments WHERE id = ?', x.ref_id)?.receipt_id;
+      H.referralSyncReceipt?.(q, receiptId);
+      if (receiptId) H.invoiceApi?.maybeAutoForReceipt?.(q, receiptId, { trigger: 'recon_confirm' });
+    }
     return out;
   }
 
@@ -181,6 +210,7 @@ module.exports = function (r, ctx, H, X) {
       return rid;
     });
     H.referralSyncReceipt?.(q, id);   // khách mới thanh toán đủ: thưởng cho người giới thiệu (CRM)
+    H.invoiceApi?.maybeAutoForReceipt?.(q, id, { trigger: 'receipt_paid' });   // sau khi tiền đã commit
     return detail(id);
   });
   r.get(`${P}/receipts`, CASH, (q) => {
@@ -219,6 +249,7 @@ module.exports = function (r, ctx, H, X) {
     const shift = H.needShift(q), list = q.body.payments || [q.body];
     db.tx(() => { for (const p of list) addPayment(q, shift, id, p); });
     H.referralSyncReceipt?.(q, id);
+    H.invoiceApi?.maybeAutoForReceipt?.(q, id, { trigger: 'receipt_paid' });
     return detail(id);
   });
   r.post(`${P}/receipts/:id/settle-advance`, CASH, (q) => { ownRc(q, q.params.id);   // quyết toán: trừ tạm ứng vào phần còn phải thu
@@ -381,6 +412,9 @@ module.exports = function (r, ctx, H, X) {
       L.cbEntry(db, q.fail, { code: v, kind: 'chi', fund: fundOf(f.method), counter: shift.counter, category: 'hoan_tien', amount: f.amount, ref_type: 'refund', ref_id: f.id, shift_id: shift.id, memo: f.reason, approval_id: null, user_id: q.user.id });
       for (const iid of JSON.parse(f.item_ids || '[]')) db.run('UPDATE fin_receipt_items SET active = 0 WHERE id = ?', iid);
       db.run("UPDATE fin_refunds SET status='paid', paid_by=?, paid_at=?, payment_id=? WHERE id=?", q.user.id, nowLocal(), pid, f.id);
+      // I3: reversal cùng transaction với chi hoàn; retry không nhân đôi nhờ unique refund event.
+      ctx.services.completions?.reverse(q, { kind: 'refund', refund_id: f.id, actor_user_id: q.user.id,
+        occurred_at: new Date().toISOString(), reason: f.reason, allocations: refundAllocations(f) });
       const inv = db.get("SELECT id FROM fin_invoices WHERE receipt_id = ? AND kind = 'original' AND state = 'issued'", rc.id);
       let adj = null;
       if (inv) adj = H.autoAdjust(q, inv.id, f.amount, `Hoàn tiền phiếu ${rc.code}: ${f.reason}`);
@@ -395,12 +429,14 @@ module.exports = function (r, ctx, H, X) {
   r.get(`${P}/settings`, CASH, () => ({
     invoice_symbol: H.getSetting(db, 'invoice_symbol', null), seller_name: H.getSetting(db, 'seller_name', null), seller_tax_code: H.getSetting(db, 'seller_tax_code', null),
     seller_address: H.getSetting(db, 'seller_address', null), facility_code: H.getSetting(db, 'facility_code', null), bank_accounts: H.getSetting(db, 'bank_accounts', []),
-    invoice_mock_fail: H.getSetting(db, 'invoice_mock_fail', false), online_auto_invoice: H.getSetting(db, 'online_auto_invoice', false), legal_finance: q_legal(), categories: H.CATEGORIES,
+    invoice_mock_fail: H.getSetting(db, 'invoice_mock_fail', false), online_auto_invoice: H.getSetting(db, 'online_auto_invoice', false),
+    auto_einvoice: H.getSetting(db, 'auto_einvoice', false), legal_finance: q_legal(), categories: H.CATEGORIES,
   }));
   const q_legal = () => ({ cashier_discount_max_pct: L.limits(require('../../core/legal').get()).cashierDiscountPct, note: 'Mặc định tạm; khai báo trong config/legal-params.json mục "finance" để thay đổi.' });
-  r.put(`${P}/settings`, BOOK, (q) => {
+  r.put(`${P}/settings`, [...BOOK, 'admin'], (q) => {
     const b = q.body;
-    for (const k of ['invoice_symbol', 'seller_name', 'seller_tax_code', 'seller_address', 'facility_code', 'invoice_mock_fail', 'online_auto_invoice']) if (b[k] !== undefined) H.setSetting(db, k, b[k]);
+    if (b.auto_einvoice !== undefined && !q.user.isOwner) q.fail(403, 'Chỉ chủ phòng khám được bật/tắt tự động phát hành hóa đơn');
+    for (const k of ['invoice_symbol', 'seller_name', 'seller_tax_code', 'seller_address', 'facility_code', 'invoice_mock_fail', 'online_auto_invoice', 'auto_einvoice']) if (b[k] !== undefined) H.setSetting(db, k, b[k]);
     if (b.invoice_symbol && !new RegExp(L.cfg(q.legal, 'e_invoice.symbol_pattern', L.DEFAULT_SYMBOL_PATTERN)).test(b.invoice_symbol)) q.fail(400, 'Ký hiệu hóa đơn dạng C26TAA (1 ký tự C/K, 2 số năm, T/D/L/M, 2 chữ)');
     if (b.bank_accounts !== undefined) {
       if (!Array.isArray(b.bank_accounts) || b.bank_accounts.some(a => !/^\d{6}$/.test(String(a.bin || '')) || !/^\d{4,19}$/.test(String(a.account || '')))) q.fail(400, 'Tài khoản ngân hàng cần bin (6 số) và account');
@@ -441,7 +477,10 @@ module.exports = function (r, ctx, H, X) {
       q.audit('bank_tx', 'bank_transaction', txRef, { amount, status, source, pending_recon: pending });
       return { status, receipt_id: rid, pending_recon: pending };
     });
-    if (out.receipt_id) H.referralSyncReceipt?.(q, out.receipt_id);
+    if (out.receipt_id) {
+      H.referralSyncReceipt?.(q, out.receipt_id);
+      H.invoiceApi?.maybeAutoForReceipt?.(q, out.receipt_id, { trigger: 'bank_transaction' });
+    }
     return out;
   }
   r.post(`${P}/bank-transactions`, BOOK, (q) => recordBankTx(q, q.body, { trusted: false, source: 'manual' }));

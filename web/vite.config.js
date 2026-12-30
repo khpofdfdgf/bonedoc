@@ -110,7 +110,8 @@ export default defineConfig({
   build: {
     outDir: process.env.WEB_OUT ? path.resolve(process.env.WEB_OUT) : path.join(root, 'dist'),
     emptyOutDir: true,
-    target: 'es2022',
+    target: 'es2020',
+    minify: false,
     chunkSizeWarningLimit: 900,
     rolldownOptions: { input: entries() },
   },

@@ -5,6 +5,8 @@ const adapter = require('./clinical/adapter');
 const C = require('../core/crypto');
 const ext = require('./clinical/ext');
 const w2 = require('./clinical/wave2');
+const completions = require('./clinical/completions');
+const assignments = require('./clinical/assignments');
 
 const MED = ['doctor', 'nurse'];
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
@@ -181,6 +183,8 @@ module.exports = {
       db.tx(() => { for (const [a, b, s, n] of INTERACTIONS) db.run('INSERT OR IGNORE INTO clinical_interactions(ingredient_a, ingredient_b, severity, note) VALUES (?,?,?,?)', a, b, s, n); });
     ext.migrate(db);
     w2.migrate(db);
+    completions.migrate(db);
+    assignments.migrate(db);
   },
 
   routes(r0, ctx) {
@@ -188,6 +192,7 @@ module.exports = {
     const checkLicense = ctx.checkLicense || ((uid, d) => require('../core/license').checkLicense(db, uid, d));
     // Quyền theo vai trò do core kiểm tra; admin KHÔNG có quyền ngoại lệ ở các route lâm sàng (admin = quản trị hệ thống).
     const r = {};
+    ctx.services.completions = completions.createService(db, ctx);
     // Phòng khám 'read_only' (quá hạn thanh toán): lõi chặn mọi ghi trừ route khai báo allowReadOnly. Các route ghi bệnh án của lượt khám ĐANG MỞ
     // (phiếu khám, sinh hiệu, chẩn đoán, kê đơn, kết thúc) được mở, nhưng handler chỉ cho lượt đã ở trạng thái examining (không mở lượt mới,
     // trừ lượt ưu tiên (priority = 1) khi bắt đầu/mở khám).
@@ -674,12 +679,21 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
       const enc = db.get('SELECT * FROM clinical_encounters WHERE visit_id = ?', o.visit_id);
       requireAccess(q, visitOf(o.visit_id), true, enc ?? null);
       if (enc) unlocked(q, enc);
-      db.run("UPDATE visit_services SET status = 'done', result = ?, result_at = ? WHERE id = ?", String(q.body.result), nowLocal(), o.id);
-      db.run('INSERT INTO clinical_order_results(visit_service_id, result_by) VALUES (?,?)', o.id, q.user.id);
-      const v = db.get('SELECT patient_id FROM visits WHERE id = ?', o.visit_id);
-      q.audit('result', 'visit_service', o.id, { visit_id: o.visit_id });
-      q.audit('update', 'patient_record', v.patient_id, { visit_service_id: o.id });
-      return { ok: true };
+      const eventAt = new Date().toISOString();
+      return db.tx(() => {
+        db.run("UPDATE visit_services SET status = 'done', result = ?, result_at = ? WHERE id = ?", String(q.body.result), nowLocal(), o.id);
+        db.run('INSERT INTO clinical_order_results(visit_service_id, result_by) VALUES (?,?)', o.id, q.user.id);
+        completions.completeService(db, q, {
+          visit_service_id: o.id, source_type: 'direct_result', source_id: o.id,
+          transition: 'direct_result', actor_user_id: q.user.id, occurred_at: eventAt,
+          credits: [{ user_id: q.user.id, credit_role: 'performer', work_qty: 1 }],
+        });
+        assignments.completeForService(db, q, { visit_service_id: o.id, actor_user_id: q.user.id, occurred_at: eventAt });
+        const v = db.get('SELECT patient_id FROM visits WHERE id = ?', o.visit_id);
+        q.audit('result', 'visit_service', o.id, { visit_id: o.visit_id });
+        q.audit('update', 'patient_record', v.patient_id, { visit_service_id: o.id });
+        return { ok: true };
+      });
     });
     r.get('/api/clinical/orders', MED, (q) => {
       const rows = db.all(`SELECT vs.*, s.name AS service_name, s.category, v.code AS visit_code, v.patient_id, p.full_name, oc.code AS barcode,
@@ -715,7 +729,7 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
         p.code AS patient_code, p.full_name, p.dob, p.gender,
         n.note AS order_note, n.dx_hint, u.full_name AS ordered_by_name, oc.code AS order_code,
         l.id AS lab_id, l.stage, l.sample_code, l.collected_at, l.collected_by, l.entered_by, l.entered_at, l.approved_by, l.approved_at,
-        l.description, l.conclusion, l.critical, l.corrected_count
+        l.description, l.conclusion, l.critical, l.corrected_count, l.started_by, l.started_at
       FROM visit_services vs JOIN services s ON s.id = vs.service_id JOIN visits v ON v.id = vs.visit_id JOIN patients p ON p.id = v.patient_id
       LEFT JOIN clinical_order_notes n ON n.visit_service_id = vs.id LEFT JOIN users u ON u.id = vs.ordered_by
       LEFT JOIN clinical_lab_orders l ON l.visit_service_id = vs.id LEFT JOIN clinical_order_codes oc ON oc.visit_service_id = vs.id
@@ -727,19 +741,29 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
       if (!q.user.roles.includes('doctor')) return false;
       return x.ordered_by === q.user.id || !!accessReason(q, { id: x.visit_id, doctor_id: x.v_doctor_id, status: x.v_status, branch_id: x.branch_id, patient_id: x.patient_id });
     }
-    function labShape(x) {
+    function labShape(x, actor = {}) {
       const stage = stageOf(x);
-      return {
+      const me = actor.me ?? null;
+      const isEnterer = me != null && x.entered_by != null && Number(x.entered_by) === Number(me);
+      const canApprove = !!actor.technician && !!actor.licensed && stage === 'resulted' && !isEnterer;
+      const out = {
         id: x.id, visit_code: x.visit_code, patient_code: x.patient_code, full_name: x.full_name,
         birth_year: x.dob ? String(x.dob).slice(0, 4) : null, gender: x.gender ?? null,
         service_code: x.service_code, service_name: x.service_name, category: x.category,
         order_note: x.order_note ?? null, dx_hint: x.dx_hint ?? null, order_barcode: x.order_code ?? null, ordered_by_name: x.ordered_by_name ?? null, created_at: x.created_at,
         stage, sample_code: x.sample_code ?? null, barcode: x.sample_code ?? null, collected_at: x.collected_at ?? null,
         entered_at: x.entered_at ?? null, approved_at: x.approved_at ?? null, critical: !!x.critical, corrected_count: x.corrected_count ?? 0,
-        // mã người nhập kết quả: giao diện ẩn nút "Duyệt" với chính người đó (máy chủ vẫn chặn tự duyệt bằng 403)
-        entered_by: x.entered_by ?? null,
+        // Cờ server thay cho ID KTV khác; entered_by chỉ trả khi chính là người đang xem (giữ UI hiện tại).
+        is_enterer: isEnterer,
+        can_approve: canApprove,
       };
+      if (isEnterer) out.entered_by = Number(me);
+      return out;
     }
+    const labActor = (q) => {
+      const technician = isTech(q);
+      return { me: q.user.id, technician, licensed: technician && checkLicense(q.user.id).ok };
+    };
     function labGet(q, id) {
       const x = db.get(LAB_SQL + ' AND vs.id = ?', Number(id));
       if (!x || !labVisible(q, x)) q.fail(404, 'Không thấy chỉ định xét nghiệm/CĐHA');
@@ -790,10 +814,20 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
     function release(q, x, labId) {
       const lic = needTechLicense(q);
       const c = { values: labValues(labId), description: x.description, conclusion: x.conclusion };
-      const now = nowLocal();
+      const now = nowLocal(), eventAt = new Date().toISOString();
       db.run("UPDATE clinical_lab_orders SET stage = 'approved', approved_by = ?, approved_at = ? WHERE id = ?", q.user.id, now, labId);
       db.run("UPDATE visit_services SET status = 'done', result = ?, result_at = ? WHERE id = ?", labSummary(c), now, x.id);
       db.run('INSERT INTO clinical_order_results(visit_service_id, result_by) VALUES (?,?)', x.id, x.entered_by ?? q.user.id);
+      const credits = [];
+      if (x.collected_by) credits.push({ user_id: x.collected_by, credit_role: 'collector', work_qty: 1 });
+      if (x.started_by) credits.push({ user_id: x.started_by, credit_role: 'starter', work_qty: 1 });
+      credits.push({ user_id: x.entered_by ?? q.user.id, credit_role: 'performer', work_qty: 1 });
+      credits.push({ user_id: q.user.id, credit_role: 'approver', work_qty: 1 });
+      completions.completeService(db, q, {
+        visit_service_id: x.id, source_type: 'lab_order', source_id: labId,
+        transition: 'lab_release', actor_user_id: q.user.id, occurred_at: eventAt, credits,
+      });
+      assignments.completeForService(db, q, { visit_service_id: x.id, actor_user_id: q.user.id, occurred_at: eventAt });
       q.audit('lab_release', 'visit_service', x.id, { lab_id: labId, license_no: lic });
       if (c.values.some(v => v.flag === 'LL' || v.flag === 'HH')) raiseCritical(q, { ...x, lab_id: labId }, c);
     }
@@ -805,12 +839,23 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
       must(q, branch === userBranch(q), 'Chỉ xem được chỉ định của chi nhánh mình', 403);
       must(q, !stage || ['ordered', 'collected', 'in_progress', 'resulted', 'approved'].includes(stage), 'Trạng thái không hợp lệ');
       must(q, !category || ['lab', 'imaging'].includes(category), 'Nhóm không hợp lệ');
+      const mine = q.query.mine === '1';
       const s = norm(q.query.q);
+      const actor = labActor(q);
       const rows = db.all(LAB_SQL + ` AND COALESCE(v.branch_id, 1) = ? AND vs.status <> 'cancelled' AND (? IS NULL OR substr(vs.created_at, 1, 10) = ?) AND (? IS NULL OR s.category = ?)
         ORDER BY vs.id DESC LIMIT 500`, branch, date ?? null, date ?? null, category ?? null, category ?? null)
         .filter(x => labVisible(q, x) && (!stage || stageOf(x) === stage) && (!s || norm(x.full_name).includes(s) || norm(x.patient_code).includes(s) || norm(x.service_name).includes(s) || norm(x.sample_code).includes(s)));
+      if (mine) {
+        const assigned = assignments.mineMap(db, q.user.id);
+        const own = rows.filter(x => assigned.has(x.id));
+        q.audit('view', 'lab_worklist', null, { count: own.length, mine: 1 });
+        return own.map(x => ({
+          ...labShape(x, actor), assigned_to_me: true,
+          assignment_id: assigned.get(x.id).id, assigned_at: assignments.apiTime(assigned.get(x.id).assigned_at),
+        }));
+      }
       q.audit('view', 'lab_worklist', null, { count: rows.length });
-      return rows.map(labShape);
+      return rows.map(x => labShape(x, actor));
     });
     r.get('/api/clinical/lab/alerts', ['doctor'], (q) =>
       db.all(`SELECT a.id, a.kind, a.message, a.created_at, a.visit_service_id, a.ack_at, a.ack_note FROM clinical_alerts a
@@ -824,7 +869,7 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
     });
     r.get('/api/clinical/lab/:id', LAB_ROLES, (q) => {
       const x = labGet(q, q.params.id), stage = stageOf(x);
-      const out = labShape(x);
+      const out = labShape(x, labActor(q));
       const doctorOnly = !isTech(q) || (x.branch_id ?? 1) !== userBranch(q);
       if (stage === 'approved' || (!doctorOnly && x.lab_id)) {
         out.values = x.lab_id ? labValues(x.lab_id) : []; out.description = x.description ?? null; out.conclusion = x.conclusion ?? null;
@@ -885,6 +930,11 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
         storeContent(x.lab_id, c);
         db.run('UPDATE clinical_lab_orders SET corrected_count = corrected_count + 1 WHERE id = ?', x.lab_id);
         db.run('UPDATE visit_services SET result = ?, result_at = ? WHERE id = ?', `[Đính chính] ${labSummary(c)}`, nowLocal(), x.id);
+        completions.recordCorrection(db, q, {
+          visit_service_id: x.id, lab_id: x.lab_id, corrected_count: x.corrected_count + 1,
+          actor_user_id: q.user.id, reason, occurred_at: new Date().toISOString(),
+          payload: { category: x.category },
+        });
         q.audit('lab_correct', 'visit_service', x.id, { lab_id: x.lab_id, reason });
         if (c.values.some(v => v.flag === 'LL' || v.flag === 'HH')) raiseCritical(q, x, c, 'đính chính');
         return { ok: true, corrected_count: x.corrected_count + 1 };
@@ -911,9 +961,12 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
       must(q, !lacking.length, `Thiếu thông tin bắt buộc để hoàn tất khám: ${lacking.map(f => FIELD_VI[f] || f).join(', ')}`);
       const fu = q.body.followup_date ?? e.followup_date;
       must(q, !fu || (isDate(fu) && fu >= today()), 'Ngày tái khám không hợp lệ');
+      const eventAt = new Date().toISOString();
       return db.tx(() => {
         db.run("UPDATE clinical_encounters SET status = 'completed', completed_at = ?, followup_date = ?, doctor_id = COALESCE(doctor_id, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?", nowLocal(), fu || null, q.user.id, e.id);
         db.run("UPDATE visits SET status = 'done', finished_at = ? WHERE id = ?", nowLocal(), e.visit_id);
+        completions.completeExam(db, q, { encounter_id: e.id, transition: 'finish', actor_user_id: q.user.id, occurred_at: eventAt });
+        completions.closeVisit(db, q, { visit_id: e.visit_id, transition: 'finish', source_type: 'encounter_finish', actor_user_id: q.user.id, occurred_at: eventAt });
         syncFollowup({ ...e, doctor_id: e.doctor_id ?? q.user.id }, fu);
         q.audit('finish_exam', 'encounter', e.id, { visit_id: e.visit_id, followup_date: fu || null });
         return { ok: true, status: 'completed' };
@@ -1165,8 +1218,10 @@ ${child ? `<div>Cân nặng: ${esc(weight ?? '…')} kg &nbsp; Bố/mẹ/ngườ
       return { sql: `(${sql})`, params };
     }
     const H = { reportScope, applyDraft, applyVitals, needCert, signEncounter, srcDetail, regionOf, db, must, getEnc, ownerOnly, unlocked, requireAccess, visitOf, accessReason, json, norm, esc, isDate, today, MED, PAGE, GENDER_VI, ageMonths,
-      userBranch, needLicense, legalGet, BG_HINT, seal, unseal, dayKey, pad, rxBundle };
+      userBranch, needLicense, legalGet, BG_HINT, seal, unseal, dayKey, pad, rxBundle, liveIntegrations: () => ctx.liveIntegrations };
     ext.routes(r, ctx, H);
     w2.routes(r, ctx, H);
+    completions.routes(r, ctx);
+    assignments.routes(r, ctx);
   },
 };

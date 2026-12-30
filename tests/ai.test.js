@@ -52,6 +52,14 @@ test('AI: thêm khóa (mã hóa), trạng thái, tri thức RAG và chat có cô
     assert.equal(blocked.status, 200);
     assert.match(blocked.data.text, /tắt việc AI đọc dữ liệu bệnh nhân/);
     await a.put('/api/platform/ai/settings', { patient_context: 1 });
+
+    const upd = await chu.put(`/api/ai/knowledge/${doc.data.id}`, { title: 'Sốt xuất huyết: bản đã sửa', body: 'Nội dung đã sửa đủ dài để kiểm tra cập nhật tri thức và chỉ mục tìm kiếm.' });
+    assert.equal(upd.status, 200, JSON.stringify(upd.data));
+    assert.equal(upd.data.title, 'Sốt xuất huyết: bản đã sửa');
+    assert.ok((await chu.get('/api/ai/knowledge')).data.items.some((x) => x.title === 'Sốt xuất huyết: bản đã sửa'));
+    const del = await chu.del(`/api/ai/knowledge/${doc.data.id}`);
+    assert.equal(del.status, 200, JSON.stringify(del.data));
+    assert.ok(!(await chu.get('/api/ai/knowledge')).data.items.some((x) => x.id === doc.data.id));
   } finally { await s.stop(); }
 });
 

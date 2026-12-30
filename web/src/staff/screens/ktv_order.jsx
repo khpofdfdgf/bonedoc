@@ -3,7 +3,7 @@
 // Hộp thư đi: CHỈ "nhập kết quả". Gửi lại an toàn vì máy chủ ghi đè cùng chỉ định khi còn ở bước collected/in_progress/resulted (storeContent xóa rồi ghi lại),
 // và trả 409 khi đã duyệt (hộp thư đi coi như đã có). Lấy mẫu (sinh mã mẫu), duyệt, sửa đã duyệt KHÔNG xếp hàng: báo "Cần có mạng".
 import { useState } from 'react';
-import { api, useApi, useAction, toast, go, useStaff } from '../lib.js';
+import { api, useApi, useAction, toast, go } from '../lib.js';
 import { Badge, Btn, Card, Empty, Load, Screen, Section, ask } from '../ui.js';
 import { send } from '../../lib/outbox.js';
 import { FLAG_TEXT, flagTone, hhmm, stageLabel } from '../ktv/lab.js';
@@ -49,7 +49,6 @@ function Timeline({ x }) {
 }
 
 function Detail({ x, reload }) {
-  const { me } = useStaff();
   const [form, setForm] = useState(null);   // null | 'result' | 'correct'
   const id = x.id, base = `/api/clinical/lab/${id}`;
   const [collect, collecting] = useAction(async () => {
@@ -112,8 +111,8 @@ function Detail({ x, reload }) {
           {x.stage === 'ordered' ? <Btn block busy={collecting} icon="flask" onClick={() => collect()} data-act="collect">Lấy mẫu</Btn> : null}
           {x.stage === 'collected' ? <Btn block kind="secondary" busy={starting} icon="timer" onClick={() => start()} data-act="start">Bắt đầu làm</Btn> : null}
           {canEnter ? <Btn block icon="edit" onClick={() => setForm('result')} data-act="enter">{x.stage === 'resulted' ? 'Nhập lại kết quả' : 'Nhập kết quả'}</Btn> : null}
-          {x.stage === 'resulted' && x.entered_by !== me?.user?.id ? <Btn block busy={approving} icon="circle-check" onClick={() => approve()} data-act="approve">Duyệt trả kết quả</Btn> : null}
-        {x.stage === 'resulted' && x.entered_by === me?.user?.id ? <p className="pa-muted">Bạn đã nhập kết quả này: kỹ thuật viên khác duyệt trả.</p> : null}
+          {x.stage === 'resulted' && x.can_approve ? <Btn block busy={approving} icon="circle-check" onClick={() => approve()} data-act="approve">Duyệt trả kết quả</Btn> : null}
+        {x.stage === 'resulted' && x.is_enterer ? <p className="pa-muted">Bạn đã nhập kết quả này: kỹ thuật viên khác duyệt trả.</p> : null}
           {x.stage === 'approved' ? <Btn block kind="secondary" icon="edit" onClick={() => setForm('correct')} data-act="correct">Sửa kết quả đã duyệt</Btn> : null}
           {x.stage === 'cancelled' ? <p className="pa-muted">Chỉ định đã hủy ({stageLabel(x.stage)}).</p> : null}
         </div>

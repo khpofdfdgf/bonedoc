@@ -13,6 +13,9 @@ export default function Records({ profile }) {
   return (
     <Screen title="Hồ sơ khám">
       <Item icon="flask" title="Kết quả xét nghiệm, chẩn đoán hình ảnh" sub="Xem kết quả đã có" href="#results" className="hs-results-link" />
+      <div className="pa-list">
+        <Item icon="route" title="Lộ trình bệnh nhân" sub="Các mốc khám, xét nghiệm, đơn thuốc và lịch hẹn" href="#journey" />
+      </div>
       <Load s={st}>
         {({ items, errors }) => {
           const clinics = [...new Map(items.map((v) => [v.tenant_code, v.tenant_name])).entries()];

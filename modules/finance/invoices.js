@@ -54,12 +54,93 @@ module.exports = function (r0, ctx, H) {
     });
     db.run('UPDATE fin_invoices SET total = ?, vat_amount = ? WHERE id = ?', total, vat, id);
   }
-  function runProvider(id) {
+  const liveInFlight = new Set();
+  const SECRET_IN_TEXT = /(password|passwd|secret|token|api[_-]?key|authorization|cookie|acpass|account)\s*[:=]\s*[^\s,;]+/gi;
+  const safeProviderError = (e) => ({
+    code: e?.code || 'ERROR',
+    status: e?.status ?? null,
+    message: String(e?.message || e || '').replace(SECRET_IN_TEXT, '$1=[redacted]').slice(0, 300),
+  });
+  // Nhật ký từng lần gọi cổng: không lưu payload, credential hay secret. Audit chỉ thêm, không sửa/xóa.
+  function auditAttempt(inv, action, attempt, meta, out) {
+    try {
+      const actor = meta?.actor || null;
+      const detail = {
+        provider: inv.provider || 'mock', action, attempt,
+        idempotency_key: `invoice-${inv.id}-${inv.number}`,
+        actor: actor?.username || 'system',
+        trigger: meta?.trigger || null,
+        ok: !!out.ok, provider_status: out.provider_status || null,
+        error_code: out.error?.code ?? null, http_status: out.error?.status ?? null,
+        error: out.error?.message ?? null,
+        started_at: out.started_at, finished_at: out.finished_at,
+      };
+      db.run('INSERT INTO audit_log(user_id, username, ip, action, entity, entity_id, detail) VALUES (?,?,?,?,?,?,?)',
+        actor?.id ?? null, actor?.username ?? null, meta?.ip ?? null, 'provider_attempt', 'invoice', String(inv.id), JSON.stringify(detail));
+    } catch { /* nhật ký không được làm hỏng phát hành */ }
+  }
+  function runProvider(id, meta = {}) {
     const inv = db.get('SELECT * FROM fin_invoices WHERE id = ?', id), lines = linesOf(id);
+    if (!inv) return false;
     const pban = L.cfg(require('../../core/legal').get(), 'e_invoice.xml_version', L.DEFAULT_XML_VERSION);
+    // Kết nối thật: gửi ngoài giao dịch DB, không chặn thu tiền; kết quả cập nhật khi cổng trả về.
+    let live = null, liveCfg = null;
+    try { const v = ctx.liveIntegrations?.get(db, 'einvoice'); if (v?.enabled) { live = ctx.liveIntegrations; liveCfg = v.config; } } catch { /* chưa có bảng cấu hình */ }
+    if (live) {
+      if (liveInFlight.has(id)) return true;
+      liveInFlight.add(id);
+      const action = inv.kind === 'replacement' ? 'replace' : inv.kind === 'adjustment' ? 'adjust' : 'issue';
+      const providerKey = liveCfg?.provider || 'live';
+      inv.provider = providerKey;
+      db.run("UPDATE fin_invoices SET provider = ?, provider_status='sending', provider_error='Đang gửi tới cổng hóa đơn' WHERE id=?", providerKey, id);
+      setImmediate(async () => {
+        const cur = db.get('SELECT state FROM fin_invoices WHERE id = ?', id);
+        if (cur?.state !== 'issued') {
+          db.run("UPDATE fin_invoices SET provider_status='pending_retry', provider_error='Hóa đơn không còn ở trạng thái đã phát hành' WHERE id=? AND provider_status='sending'", id);
+          liveInFlight.delete(id); return;
+        }
+        const startedAt = nowLocal();
+        const attempt = (db.get('SELECT provider_attempts FROM fin_invoices WHERE id = ?', id)?.provider_attempts || 0) + 1;
+        db.run('UPDATE fin_invoices SET provider_attempts = provider_attempts + 1 WHERE id=?', id);
+        try {
+          const payload = {
+            invoice: {
+              id: inv.id, kind: inv.kind, form_no: inv.form_no, symbol: inv.symbol, number: inv.number, issued_at: inv.issued_at,
+              total: inv.total, vat_amount: inv.vat_amount, total_words: L.readVND(inv.total),
+              ref_invoice_id: inv.ref_invoice_id, ref_symbol: inv.ref_symbol, ref_number: inv.ref_number, ref_date: inv.ref_date,
+              reason: inv.reason, minutes: inv.minutes,
+              seller: { name: inv.seller_name, tax_code: inv.seller_tax_code, address: inv.seller_address },
+              buyer: { name: inv.buyer_name, org: inv.buyer_org, tax_code: inv.buyer_tax_code, address: inv.buyer_address, email: inv.buyer_email },
+              payment_method: inv.payment_method,
+            },
+            lines: lines.map(l => ({ line_type: l.line_type, name: l.name, unit: l.unit, qty: l.qty, unit_price: l.unit_price, amount: l.amount, vat_rate: l.vat_rate, vat_amount: l.vat_amount })),
+          };
+          const out = await live.execute(db, 'einvoice', action, payload, { headers: { 'Idempotency-Key': `invoice-${inv.id}-${inv.number}` } });
+          const d = out.data || {}, m = out.mapped || {};
+          const cqt = m.cqt_code ?? d.cqt_code ?? d.tax_code ?? null, lookup = m.lookup_code ?? d.lookup_code ?? d.lookup ?? null;
+          const xml = m.xml ?? d.xml ?? (d.xml_base64 ? Buffer.from(d.xml_base64, 'base64').toString('utf8') : null) ?? out.raw ?? null;
+          // Không ghi đè cột number vì trigger fin_inv_immutable khóa số hóa đơn sau khi phát hành.
+          db.run("UPDATE fin_invoices SET provider = ?, provider_status='accepted', provider_error=NULL, cqt_code=COALESCE(?,cqt_code), lookup_code=COALESCE(?,lookup_code), xml=COALESCE(?,xml) WHERE id=?", providerKey, cqt, lookup, xml, id);
+          auditAttempt(inv, action, attempt, meta, { ok: true, provider_status: 'accepted', started_at: startedAt, finished_at: nowLocal() });
+        } catch (e) {
+          const safe = safeProviderError(e);
+          db.run("UPDATE fin_invoices SET provider_status='pending_retry', provider_error=? WHERE id=?", safe.message, id);
+          auditAttempt(inv, action, attempt, meta, { ok: false, provider_status: 'pending_retry', error: safe, started_at: startedAt, finished_at: nowLocal() });
+        } finally { liveInFlight.delete(id); }
+      });
+      return true;
+    }
+    const startedAt = nowLocal();
+    const attempt = (db.get('SELECT provider_attempts FROM fin_invoices WHERE id = ?', id)?.provider_attempts || 0) + 1;
+    inv.provider = 'mock';
     const res = X.invoiceProvider.issue(inv, lines, { fail: !!H.getSetting(db, 'invoice_mock_fail', false), pban });
-    if (res.ok) db.run("UPDATE fin_invoices SET provider_status='accepted', provider_attempts = provider_attempts + 1, provider_error = NULL, cqt_code=?, lookup_code=?, xml=? WHERE id=?", res.cqt_code, res.lookup_code, res.xml, id);
-    else db.run("UPDATE fin_invoices SET provider_status='pending_retry', provider_attempts = provider_attempts + 1, provider_error=?, xml=? WHERE id=?", res.error, X.invoiceXml(inv, lines, { pban }), id);
+    if (res.ok) {
+      db.run("UPDATE fin_invoices SET provider='mock', provider_status='accepted', provider_attempts = provider_attempts + 1, provider_error = NULL, cqt_code=?, lookup_code=?, xml=? WHERE id=?", res.cqt_code, res.lookup_code, res.xml, id);
+      auditAttempt(inv, 'issue', attempt, meta, { ok: true, provider_status: 'accepted', started_at: startedAt, finished_at: nowLocal() });
+    } else {
+      db.run("UPDATE fin_invoices SET provider='mock', provider_status='pending_retry', provider_attempts = provider_attempts + 1, provider_error=?, xml=? WHERE id=?", res.error, X.invoiceXml(inv, lines, { pban }), id);
+      auditAttempt(inv, 'issue', attempt, meta, { ok: false, provider_status: 'pending_retry', error: { code: 'MOCK_FAIL', status: null, message: String(res.error || '').slice(0, 300) }, started_at: startedAt, finished_at: nowLocal() });
+    }
     return res.ok;
   }
   function issue(q, id) {
@@ -71,8 +152,9 @@ module.exports = function (r0, ctx, H) {
     if (!new RegExp(L.cfg(q.legal, 'e_invoice.symbol_pattern', L.DEFAULT_SYMBOL_PATTERN)).test(inv.symbol)) q.fail(400, 'Ký hiệu hóa đơn không hợp lệ');
     const n = L.nextNumber(db, 'HD:' + inv.symbol);   // số liên tục theo ký hiệu
     db.run("UPDATE fin_invoices SET number = ?, issued_at = ?, state = 'issued' WHERE id = ?", n, nowLocal(), id);
-    const ok = runProvider(id);
-    q.audit('issue', 'invoice', id, { symbol: inv.symbol, number: n, provider_ok: ok });
+    const ok = runProvider(id, { actor: q.user, ip: q.ip, trigger: q.autoTrigger || (q.user?.id ? 'manual' : 'auto') });
+    const providerStatus = db.get('SELECT provider_status FROM fin_invoices WHERE id = ?', id)?.provider_status;
+    q.audit('issue', 'invoice', id, { symbol: inv.symbol, number: n, provider_ok: ok, provider_status: providerStatus });
     return n;
   }
   function originalLines(rc) {
@@ -82,20 +164,65 @@ module.exports = function (r0, ctx, H) {
     return lines;
   }
 
-  // Tự phát hành hóa đơn cho phiếu đã thanh toán đủ (thanh toán online, TC-28). sys = { user: { id: null, branch_id }, fail, audit, legal }.
-  function autoForReceipt(sys, rcId) {
+  // Tự phát hành hóa đơn cho phiếu đã thanh toán đủ. Chống nhân đôi bằng fin_invoice_auto (một phiếu một lần tự phát hành).
+  function autoForReceipt(sys, rcId, opts = {}) {
     const rc = L.receiptState(db, rcId);
     if (!rc || rc.state !== 'paid' || rc.pending_recon > 0 || rc.patient_due <= 0) return null;
-    if (db.get("SELECT 1 FROM fin_invoices WHERE receipt_id = ? AND kind = 'original' AND state IN ('draft','issued')", rc.id)) return null;
+    if (db.get('SELECT 1 FROM fin_invoice_auto WHERE receipt_id = ?', rc.id)) return null;
+    const existing = db.get("SELECT id FROM fin_invoices WHERE receipt_id = ? AND kind = 'original' AND state IN ('draft','issued') ORDER BY id LIMIT 1", rc.id);
+    if (existing) {
+      db.run('INSERT OR IGNORE INTO fin_invoice_auto(receipt_id, invoice_id, trigger) VALUES (?,?,?)', rc.id, existing.id, opts.trigger || 'auto');
+      return null;
+    }
     const pt = db.get('SELECT full_name, address FROM patients WHERE id = ?', rc.patient_id);
     return db.tx(() => {
+      const claim = db.run('INSERT OR IGNORE INTO fin_invoice_auto(receipt_id, trigger) VALUES (?,?)', rc.id, opts.trigger || 'auto');
+      if (!claim.changes) return null;
       const id = createDraft(sys, { receipt_id: rc.id, branch_id: rc.branch_id, buyer_name: pt.full_name, buyer_address: pt.address, payment_method: payMethodOf(rc.id), lines: originalLines(rc) });
       const number = issue(sys, id);
-      sys.audit('create', 'invoice', id, { receipt: rc.code, auto: 'online_payment' });
+      db.run('UPDATE fin_invoice_auto SET invoice_id = ? WHERE receipt_id = ?', id, rc.id);
+      sys.audit('create', 'invoice', id, { receipt: rc.code, auto: opts.trigger || 'auto' });
       return { id, number };
     });
   }
-  H.invoiceApi = { createDraft, issue, autoForReceipt };   // dùng cho hóa đơn công ty (extras.js) và thanh toán online (online.js)
+  const truthy = (v) => v === true || v === 1 || v === '1' || v === 'true';
+  function autoConfigured(online) {
+    if (truthy(H.getSetting(db, 'auto_einvoice', false))) return true;
+    if (online && truthy(H.getSetting(db, 'online_auto_invoice', false))) return true;
+    try {
+      const v = ctx.liveIntegrations?.get(db, 'einvoice');
+      if (v?.enabled && v.config?.auto_issue === true) return true;
+    } catch { /* chưa có bảng cấu hình */ }
+    return false;
+  }
+  // Gọi SAU khi giao dịch thu tiền đã commit. Mọi lỗi chỉ ghi audit, không làm mất phiếu thu/khoản thu.
+  function maybeAutoForReceipt(sys, rcId, opts = {}) {
+    const trigger = opts.trigger || 'payment';
+    try {
+      if (!ctx.hasFeature('einvoice')) return null;
+      if (!autoConfigured(opts.online === true)) return null;
+      const rc = L.receiptState(db, rcId);
+      if (!rc || rc.state !== 'paid' || rc.pending_recon > 0 || rc.patient_due <= 0) return null;
+      const methods = db.all(`SELECT DISTINCT method FROM fin_payments WHERE receipt_id = ? AND kind = 'pay' AND ${L.PAY_OK}`, rc.id).map(x => x.method);
+      if (!methods.some(m => m === 'cash' || m === 'transfer' || m === 'qr')) return null;
+      const autoSys = {
+        user: { id: null, branch_id: rc.branch_id, roles: [] },
+        fail: (code, message, extra) => { throw Object.assign(new Error(message || 'Lỗi'), { statusCode: code, ...extra }); },
+        audit: (action, entity, id, detail) => {
+          try { db.run('INSERT INTO audit_log(action, entity, entity_id, detail) VALUES (?,?,?,?)', action, entity ?? null, id == null ? null : String(id), detail == null ? null : JSON.stringify({ ...detail, auto: true, actor: 'system', trigger })); } catch { /* bỏ qua */ }
+        },
+        legal: sys?.legal || require('../../core/legal').get(),
+        ip: sys?.ip ?? null,
+        autoTrigger: trigger,
+      };
+      return autoForReceipt(autoSys, rc.id, { trigger });
+    } catch (e) {
+      const message = String(e?.message || e).slice(0, 300);
+      try { db.run('INSERT INTO audit_log(action, entity, entity_id, detail) VALUES (?,?,?,?)', 'auto_invoice_error', 'receipt', String(rcId), JSON.stringify({ actor: 'system', trigger, error: message })); } catch { /* bỏ qua */ }
+      return { error: message };
+    }
+  }
+  H.invoiceApi = { createDraft, issue, autoForReceipt, maybeAutoForReceipt };   // dùng cho hóa đơn công ty (extras.js) và thanh toán (billing.js/online.js)
 
   // ---- Dịch vụ cho module khác: ctx.services.einvoice.issueExternal (đơn của đối tác mua thuốc, bán lẻ ngoài phiếu thu).
   // Tài chính chỉ xuất hóa đơn và ghi nhận tiền thu; công nợ đối tác do dược quản lý. Dùng adapter hóa đơn điện tử hiện có (mock).
@@ -158,6 +285,7 @@ module.exports = function (r0, ctx, H) {
       const pt = db.get('SELECT full_name, address FROM patients WHERE id = ?', rc.patient_id);
       const id = createDraft(q, { receipt_id: rc.id, branch_id: rc.branch_id, buyer_name: b.buyer_name || pt.full_name, buyer_org: b.buyer_org, buyer_tax_code: b.buyer_tax_code, buyer_address: b.buyer_address || pt.address,
         buyer_email: b.buyer_email, payment_method: payMethodOf(rc.id), lines: originalLines(rc) });
+      db.run('INSERT OR IGNORE INTO fin_invoice_auto(receipt_id, invoice_id, trigger) VALUES (?,?,?)', rc.id, id, 'manual');
       q.audit('create', 'invoice', id, { receipt: rc.code });
       const number = b.issue === false ? null : issue(q, id);
       return { id, number, symbol: symbolNow() };
@@ -171,12 +299,22 @@ module.exports = function (r0, ctx, H) {
   });
   r.post(`${P}/invoices/:id/issue`, CASH, (q) => { const id = Number(q.params.id); return db.tx(() => ({ number: issue(q, id) })); });
   r.post(`${P}/invoices/:id/retry`, CASH, (q) => {
-    const inv = getInv(q, q.params.id); if (inv.provider_status !== 'pending_retry') q.fail(409, 'Hóa đơn không ở hàng đợi thử lại');
-    const ok = runProvider(inv.id); q.audit('retry', 'invoice', inv.id, { ok }); return { ok, provider_status: db.get('SELECT provider_status FROM fin_invoices WHERE id = ?', inv.id).provider_status };
+    const inv = getInv(q, q.params.id);
+    if (inv.provider_status === 'sending' && liveInFlight.has(inv.id)) q.fail(409, 'Hóa đơn đang gửi tới cổng, chờ kết quả');
+    if (!['pending_retry', 'sending'].includes(inv.provider_status)) q.fail(409, 'Hóa đơn không ở hàng đợi thử lại');
+    runProvider(inv.id, { actor: q.user, ip: q.ip, trigger: 'retry' });
+    const providerStatus = db.get('SELECT provider_status FROM fin_invoices WHERE id = ?', inv.id)?.provider_status;
+    q.audit('retry', 'invoice', inv.id, { provider_status: providerStatus });
+    return { ok: providerStatus === 'accepted', queued: providerStatus === 'sending', provider_status: providerStatus };
   });
   r.post(`${P}/invoices/retry-all`, BOOK, (q) => {
-    const ids = db.all("SELECT id FROM fin_invoices WHERE provider_status = 'pending_retry'").map(x => x.id);
-    const res = ids.map(id => runProvider(id)); q.audit('retry_all', 'invoice', null, { n: ids.length }); return { retried: ids.length, accepted: res.filter(Boolean).length };
+    const ids = db.all("SELECT id FROM fin_invoices WHERE provider_status IN ('pending_retry','sending')").map(x => x.id).filter(id => !liveInFlight.has(id));
+    for (const id of ids) runProvider(id, { actor: q.user, ip: q.ip, trigger: 'retry_all' });
+    const statuses = ids.map(id => db.get('SELECT provider_status FROM fin_invoices WHERE id = ?', id)?.provider_status);
+    const accepted = statuses.filter(s => s === 'accepted').length;
+    const queued = statuses.filter(s => s === 'sending').length;
+    q.audit('retry_all', 'invoice', null, { n: ids.length, accepted, queued });
+    return { retried: ids.length, accepted, queued, pending_retry: ids.length - accepted - queued };
   });
   const needDoc = (q) => {
     if (String(q.body.reason || '').trim().length < 5) q.fail(400, 'Cần nêu lý do');
@@ -221,12 +359,35 @@ module.exports = function (r0, ctx, H) {
     const inv = getInv(q, q.params.id); mustBeIssued(q, inv); needDoc(q);
     db.run("UPDATE fin_invoices SET state = 'cancelled' WHERE id = ?", inv.id);
     db.run('INSERT INTO fin_invoice_events(invoice_id, action, reason, minutes, by_user) VALUES (?,?,?,?,?)', inv.id, 'cancelled', q.body.reason, q.body.minutes, q.user.id);
+    let live = null;
+    try { const v = ctx.liveIntegrations?.get(db, 'einvoice'); if (v?.enabled) live = ctx.liveIntegrations; } catch { /* bỏ qua */ }
+    if (live) {
+      const payload = {
+        invoice: {
+          id: inv.id, form_no: inv.form_no, symbol: inv.symbol, number: inv.number, issued_at: inv.issued_at,
+          reason: q.body.reason, minutes: q.body.minutes,
+          seller: { name: inv.seller_name, tax_code: inv.seller_tax_code, address: inv.seller_address },
+        },
+      };
+      const startedAt = nowLocal();
+      setImmediate(async () => {
+        try {
+          await live.execute(db, 'einvoice', 'cancel', payload);
+          db.run('UPDATE fin_invoices SET provider_error = NULL WHERE id = ?', inv.id);
+          auditAttempt(inv, 'cancel', null, { actor: q.user, ip: q.ip, trigger: 'cancel' }, { ok: true, provider_status: 'accepted', started_at: startedAt, finished_at: nowLocal() });
+        } catch (e) {
+          const safe = safeProviderError(e);
+          db.run('UPDATE fin_invoices SET provider_error = ? WHERE id = ?', ('Lỗi hủy trên cổng: ' + safe.message).slice(0, 500), inv.id);
+          auditAttempt(inv, 'cancel', null, { actor: q.user, ip: q.ip, trigger: 'cancel' }, { ok: false, provider_status: 'pending_retry', error: safe, started_at: startedAt, finished_at: nowLocal() });
+        }
+      });
+    }
     q.audit('cancel', 'invoice', inv.id, { reason: q.body.reason }); return { ok: true };
   });
   r.get(`${P}/invoices`, CASH, (q) => {
     const { from, to, state, receipt_id } = q.query, sc = L.opScope(db, q, 'i.branch_id');
     q.audit('view', 'invoice_list', null, q.query);
-    return db.all(`SELECT i.id, i.receipt_id, i.symbol, i.number, i.kind, i.state, i.total, i.vat_amount, i.buyer_name, i.issued_at, i.provider_status, i.cqt_code, i.lookup_code, i.source, i.source_id, i.branch_id
+    return db.all(`SELECT i.id, i.receipt_id, i.symbol, i.number, i.kind, i.state, i.total, i.vat_amount, i.buyer_name, i.issued_at, i.provider, i.provider_status, i.provider_attempts, i.provider_error, i.cqt_code, i.lookup_code, i.source, i.source_id, i.branch_id
       FROM fin_invoices i WHERE ${sc.sql} AND (? IS NULL OR substr(COALESCE(i.issued_at, i.created_at),1,10) >= ?) AND (? IS NULL OR substr(COALESCE(i.issued_at, i.created_at),1,10) <= ?)
       AND (? IS NULL OR i.state = ?) AND (? IS NULL OR i.receipt_id = ?) ORDER BY i.id DESC LIMIT 300`, ...sc.params, from ?? null, from ?? null, to ?? null, to ?? null, state ?? null, state ?? null,
       receipt_id ?? null, receipt_id == null ? null : Number(receipt_id));
@@ -234,7 +395,10 @@ module.exports = function (r0, ctx, H) {
   r.get(`${P}/invoices/:id`, CASH, (q) => {
     const inv = getInv(q, q.params.id); q.audit('view', 'invoice', inv.id);
     const { xml, ...rest } = inv;
+    const attempts = db.all("SELECT id, at, user_id, username, detail FROM audit_log WHERE action = 'provider_attempt' AND entity = 'invoice' AND entity_id = ? ORDER BY id", String(inv.id))
+      .map(a => { let d = {}; try { d = JSON.parse(a.detail); } catch { /* dữ liệu cũ */ } return { id: a.id, at: a.at, actor: a.username || null, ...d }; });
     return { ...rest, lines: linesOf(inv.id), events: db.all('SELECT * FROM fin_invoice_events WHERE invoice_id = ? ORDER BY id', inv.id), has_xml: !!xml, total_words: L.readVND(inv.total),
+      provider_attempts_log: attempts,
       note: X.INV_NOTE, adjustments: db.all("SELECT id, number, symbol, total FROM fin_invoices WHERE ref_invoice_id = ? AND kind = 'adjustment'", inv.id) };
   });
   r.get(`${P}/invoices/:id/xml`, CASH, (q) => {

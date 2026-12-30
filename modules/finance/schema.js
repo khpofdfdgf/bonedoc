@@ -130,6 +130,12 @@ module.exports = function migrate(db) {
     name TEXT NOT NULL, unit TEXT, qty REAL, unit_price REAL, amount INTEGER NOT NULL, vat_rate REAL, vat_amount INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS fin_invoice_events(
     id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL, action TEXT NOT NULL, reason TEXT, minutes TEXT, by_user INTEGER, at TEXT DEFAULT CURRENT_TIMESTAMP);
+  -- Dấu vết tự phát hành theo phiếu thu: một phiếu chỉ tự phát hành một lần, kể cả khi event/retry lặp lại.
+  CREATE TABLE IF NOT EXISTS fin_invoice_auto(
+    receipt_id INTEGER PRIMARY KEY REFERENCES fin_receipts(id),
+    invoice_id INTEGER REFERENCES fin_invoices(id),
+    trigger TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   CREATE TRIGGER IF NOT EXISTS fin_inv_no_delete BEFORE DELETE ON fin_invoices BEGIN SELECT RAISE(ABORT, 'fin_invoices: không xóa hóa đơn'); END;
   CREATE TRIGGER IF NOT EXISTS fin_inv_immutable BEFORE UPDATE ON fin_invoices
     WHEN OLD.number IS NOT NULL AND (NEW.symbol IS NOT OLD.symbol OR NEW.number IS NOT OLD.number OR NEW.total IS NOT OLD.total
@@ -159,9 +165,17 @@ module.exports = function migrate(db) {
   addCol('fin_invoices', 'branch_id', 'INTEGER NOT NULL DEFAULT 1');
   addCol('fin_invoices', 'source', 'TEXT');                // hóa đơn cho nguồn ngoài phiếu thu, vd. partner_order
   addCol('fin_invoices', 'source_id', 'INTEGER');
+  addCol('fin_invoices', 'provider_invoice_id', 'TEXT');
+  addCol('fin_invoices', 'pdf_base64', 'TEXT');
+  addCol('fin_invoices', 'email_sent_at', 'TEXT');
+  addCol('fin_invoices', 'email_error', 'TEXT');
   db.exec(`
   CREATE INDEX IF NOT EXISTS ix_fin_invoices_source ON fin_invoices(source, source_id);
   CREATE INDEX IF NOT EXISTS ix_fin_receipts_branch ON fin_receipts(branch_id);
+  -- Liên kết công khai có thời hạn để người mua xem hóa đơn (chỉ lưu băm token).
+  CREATE TABLE IF NOT EXISTS fin_invoice_shares(
+    id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL REFERENCES fin_invoices(id), token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP, created_by INTEGER);
 
   -- Đối soát thu hộ (COD): mỗi dòng là một đơn giao trong phiếu nộp tiền của người giao (cod_handovers, bảng dùng chung).
   CREATE TABLE IF NOT EXISTS fin_cod_items(

@@ -83,6 +83,218 @@ module.exports = function (r0, ctx, H) {
     return { from, to, thresholds: lim, alerts };
   });
 
+  // ---------- Báo cáo thống kê y tế (Quyết định 23/2026/QĐ-BYT)
+  r.get(`${P}/reports/medical-statistics`, REPORT, (q) => {
+    const { from, to } = period(q);
+    q.audit('report', 'medical_statistics', null, { from, to, region_id: q.query.region_id ?? null, branch_id: q.query.branch_id ?? null });
+
+    const rs = L.reportScope(db, q, 'v.branch_id');
+    const params = [...rs.params, from, to];
+
+    // Thống kê lượt khám theo chuyên khoa
+    const bySpecialty = db.all(`
+      SELECT e.specialty, COUNT(*) as count
+      FROM clinical_encounters e
+      JOIN visits v ON v.id = e.visit_id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+      GROUP BY e.specialty
+      ORDER BY count DESC
+    `, ...params);
+
+    // Thống kê bệnh phổ biến (ICD-10)
+    const commonDiseases = db.all(`
+      SELECT e.dx_primary_icd, COUNT(*) as count
+      FROM clinical_encounters e
+      JOIN visits v ON v.id = e.visit_id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+        AND e.dx_primary_icd IS NOT NULL
+      GROUP BY e.dx_primary_icd
+      ORDER BY count DESC
+      LIMIT 20
+    `, ...params);
+
+    // Thống kê thuốc kê đơn
+    const topDrugs = db.all(`
+      SELECT d.name, SUM(pr.quantity) as total_qty, COUNT(DISTINCT pr.prescription_id) as rx_count
+      FROM prescription_items pr
+      JOIN drugs d ON d.id = pr.drug_id
+      JOIN prescriptions p ON p.id = pr.prescription_id
+      JOIN clinical_encounters e ON e.id = p.encounter_id
+      JOIN visits v ON v.id = e.visit_id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+      GROUP BY d.id
+      ORDER BY total_qty DESC
+      LIMIT 15
+    `, ...params);
+
+    // Thống kê xét nghiệm, chẩn đoán hình ảnh
+    const diagnostics = db.all(`
+      SELECT s.category, COUNT(*) as count, SUM(s.price * vs.quantity) as revenue
+      FROM visit_services vs
+      JOIN services s ON s.id = vs.service_id
+      JOIN visits v ON v.id = vs.visit_id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+        AND s.category IN ('lab', 'imaging')
+      GROUP BY s.category
+    `, ...params);
+
+    // Thống kê dược theo nhóm thuốc
+    const drugCategories = db.all(`
+      SELECT d.category, COUNT(DISTINCT pr.prescription_id) as rx_count, SUM(pr.quantity) as total_qty
+      FROM prescription_items pr
+      JOIN drugs d ON d.id = pr.drug_id
+      JOIN prescriptions p ON p.id = pr.prescription_id
+      JOIN clinical_encounters e ON e.id = p.encounter_id
+      JOIN visits v ON v.id = e.visit_id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+      GROUP BY d.category
+      ORDER BY rx_count DESC
+    `, ...params);
+
+    // Thống kê tuổi bệnh nhân
+    const ageGroups = db.all(`
+      SELECT
+        CASE
+          WHEN (strftime('%Y', 'now') - strftime('%Y', p.dob)) < 18 THEN 'Dưới 18'
+          WHEN (strftime('%Y', 'now') - strftime('%Y', p.dob)) BETWEEN 18 AND 60 THEN '18-60'
+          ELSE 'Trên 60'
+        END as age_group,
+        COUNT(DISTINCT v.id) as visits
+      FROM visits v
+      JOIN patients p ON p.id = v.patient_id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+        AND p.dob IS NOT NULL
+      GROUP BY age_group
+    `, ...params);
+
+    const summary = {
+      total_encounters: bySpecialty.reduce((sum, s) => sum + s.count, 0),
+      specialties: bySpecialty,
+      common_diseases: commonDiseases,
+      top_drugs: topDrugs,
+      diagnostics: diagnostics,
+      drug_categories: drugCategories,
+      age_groups: ageGroups
+    };
+
+    if (q.query.format === 'csv') {
+      const rows = [
+        ...bySpecialty.map(s => ({ type: 'Chuyên khoa', name: s.specialty || 'Không xác định', value: s.count })),
+        ...commonDiseases.map(d => ({ type: 'Bệnh thường gặp', name: d.dx_primary_icd, value: d.count })),
+        ...topDrugs.map(d => ({ type: 'Thuốc kê đơn', name: d.name, value: d.total_qty, rx_count: d.rx_count }))
+      ];
+      const cols = [
+        { key: 'type', label: 'Loại thống kê' },
+        { key: 'name', label: 'Tên' },
+        { key: 'value', label: 'Số lượng' },
+        { key: 'rx_count', label: 'Số đơn' }
+      ];
+      return sendCsv(q, rows, cols, `thong-ke-y-te-${L.safeName(from)}-${L.safeName(to)}.csv`);
+    }
+
+    return {
+      period: { from, to },
+      summary,
+      note: 'Báo cáo thống kê y tế theo Quyết định 23/2026/QĐ-BYT và Thông tư 38/2024/TT-BYT'
+    };
+  });
+
+  // ---------- Xuất báo cáo y tế quốc gia (XML format theo mẫu Bộ Y tế)
+  r.get(`${P}/reports/national-medical-export`, [...BOOK, 'owner'], (q) => {
+    const { from, to } = period(q);
+    const rs = L.reportScope(db, q, 'v.branch_id');
+    const params = [...rs.params, from, to];
+
+    // Lấy dữ liệu lượt khám
+    const encounters = db.all(`
+      SELECT
+        v.id as visit_id,
+        v.code as visit_code,
+        p.code as patient_code,
+        p.full_name as patient_name,
+        p.dob,
+        p.gender,
+        p.insurance_no,
+        e.specialty,
+        e.dx_primary_icd,
+        v.registered_at,
+        v.finished_at
+      FROM visits v
+      JOIN patients p ON p.id = v.patient_id
+      LEFT JOIN clinical_encounters e ON e.visit_id = v.id
+      WHERE ${rs.sql} AND DATE(v.registered_at) BETWEEN ? AND ?
+      ORDER BY v.registered_at
+    `, ...params);
+
+    // Lấy danh sách dịch vụ
+    const servicesByVisit = {};
+    for (const enc of encounters) {
+      const services = db.all(`
+        SELECT s.name, s.category, vs.quantity, s.price
+        FROM visit_services vs
+        JOIN services s ON s.id = vs.service_id
+        WHERE vs.visit_id = ? AND vs.voided = 0
+      `, enc.visit_id);
+      servicesByVisit[enc.visit_id] = services;
+    }
+
+    // Tạo XML theo mẫu Bộ Y tế
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<MedicalStatisticsReport xmlns="http://moh.gov.vn/medical-stats">
+  <Header>
+    <FacilityCode>${H.getSetting(db, 'facility_code', '00000')}</FacilityCode>
+    <ReportPeriod>
+      <FromDate>${from}</FromDate>
+      <ToDate>${to}</ToDate>
+    </ReportPeriod>
+    <GeneratedAt>${new Date().toISOString()}</GeneratedAt>
+  </Header>
+  <Summary>
+    <TotalVisits>${encounters.length}</TotalVisits>
+    <TotalPatients>${new Set(encounters.map(e => e.patient_code)).size}</TotalPatients>
+  </Summary>
+  <Visits>
+    ${encounters.map(enc => {
+      const services = servicesByVisit[enc.visit_id] || [];
+      return `
+    <Visit>
+      <VisitCode>${enc.visit_code}</VisitCode>
+      <PatientCode>${enc.patient_code}</PatientCode>
+      <PatientName>${enc.patient_name || ''}</PatientName>
+      <DateOfBirth>${enc.dob || ''}</DateOfBirth>
+      <Gender>${enc.gender || ''}</Gender>
+      <InsuranceNumber>${enc.insurance_no || ''}</InsuranceNumber>
+      <Specialty>${enc.specialty || ''}</Specialty>
+      <ICD10>${enc.dx_primary_icd || ''}</ICD10>
+      <VisitDate>${enc.registered_at || ''}</VisitDate>
+      <Services>
+        ${services.map(svc => `
+        <Service>
+          <Name>${svc.name}</Name>
+          <Category>${svc.category}</Category>
+          <Quantity>${svc.quantity || 1}</Quantity>
+          <Price>${svc.price || 0}</Price>
+        </Service>`).join('')}
+      </Services>
+    </Visit>`;
+    }).join('')}
+  </Visits>
+</MedicalStatisticsReport>`;
+
+    q.audit('export', 'national_medical_report', null, { from, to, visits: encounters.length });
+
+    if (q.query.format === 'xml') {
+      return q.file(xml, 'application/xml; charset=utf-8', `bao-cao-y-te-${L.safeName(from)}-${L.safeName(to)}.xml`);
+    }
+
+    return {
+      simulation: true,
+      note: 'Xuất báo cáo thống kê y tế quốc gia theo mẫu XML của Bộ Y tế',
+      period: { from, to },
+      visits_count: encounters.length,
+      xml_preview: xml.substring(0, 500) + '...'
+    };
+  }, { feature: null });
   // ---------- Xuất đề nghị thanh toán BHYT (MÔ PHỎNG)
   function bhytRecords(q, from, to) {
     const rs = L.reportScope(db, q, 'r.branch_id');
