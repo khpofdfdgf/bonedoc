@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui/Icon.jsx';
 import { speak, speakSupported, startListening, stopSpeaking, voiceSupported } from '../lib/voice.js';
+import { AiMarkdown } from './AiMarkdown.jsx';
 import { LANGS, t } from './i18n.js';
 import './ai.css';
 import './ai-extra.css';
@@ -275,7 +276,9 @@ export function AiChatSurface({
                     <span className="ai2-avatar"><Icon name={m.role === 'user' ? 'user' : 'message'} size={13} /></span>
                     <b>{m.role === 'user' ? t(lang, 'you') : t(lang, 'ai')}</b>
                   </div>
-                  <div className="ai2-msg-content">{m.content}</div>
+                  <div className={`ai2-msg-content${m.role === 'assistant' ? ' ai2-md-content' : ''}`}>
+                    {m.role === 'assistant' ? <AiMarkdown text={m.content} /> : m.content}
+                  </div>
                   {m.role !== 'user' && <Sources list={m.meta?.sources} lang={lang} />}
                   {m.role === 'assistant' && m.meta?.provider && (
                     <div className="ai2-meta">{m.meta.provider}{m.meta.model ? ` · ${m.meta.model}` : ''}</div>

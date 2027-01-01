@@ -1,20 +1,20 @@
-// Phần mềm quản lý phòng khám (nhiều phòng khám). Không cần cài thư viện. Cần Node >= 22.5.
-// Dữ liệu: DATA_DIR (mặc định ./data): platform.db + tenants/<MA>/clinic.db. Phòng khám cũ data/clinic.db thành PK001.
-// WORKERS=N (hoặc auto): chạy N tiến trình sau một cổng (cân bằng tải trong máy, xem core/cluster.js); mặc định 1 = như trước.
+﻿// Pháº§n má»m quáº£n lÃ½ phÃ²ng khÃ¡m (nhiá»u phÃ²ng khÃ¡m). KhÃ´ng cáº§n cÃ i thÆ° viá»‡n. Cáº§n Node >= 22.5.
+// Dá»¯ liá»‡u: DATA_DIR (máº·c Ä‘á»‹nh ./data): platform.db + tenants/<MA>/clinic.db. PhÃ²ng khÃ¡m cÅ© data/clinic.db thÃ nh PK001.
+// WORKERS=N (hoáº·c auto): cháº¡y N tiáº¿n trÃ¬nh sau má»™t cá»•ng (cÃ¢n báº±ng táº£i trong mÃ¡y, xem core/cluster.js); máº·c Ä‘á»‹nh 1 = nhÆ° trÆ°á»›c.
 const cluster = require('node:cluster');
 const path = require('node:path');
 
 const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const { resolveWorkers, runPrimary } = require('./core/cluster');
 
 const workers = cluster.isPrimary ? resolveWorkers(DATA_DIR) : Number(process.env.BD_WORKERS || 1);
 
 if (cluster.isPrimary && workers > 1) {
-  // Tiến trình điều phối: không mở CSDL, chỉ chạy và canh các tiến trình con.
-  console.log(`Phòng khám: http://${HOST}:${PORT}  (${workers} tiến trình)`);
-  console.log(`Cổng quản trị hệ thống: http://${HOST}:${PORT}/platform`);
+  // Tiáº¿n trÃ¬nh Ä‘iá»u phá»‘i: khÃ´ng má»Ÿ CSDL, chá»‰ cháº¡y vÃ  canh cÃ¡c tiáº¿n trÃ¬nh con.
+  console.log(`PhÃ²ng khÃ¡m: http://${HOST}:${PORT}  (${workers} tiáº¿n trÃ¬nh)`);
+  console.log(`Cá»•ng quáº£n trá»‹ há»‡ thá»‘ng: http://${HOST}:${PORT}/platform`);
   runPrimary({ dataDir: DATA_DIR, workers });
 } else {
   const { createPlatform } = require('./core/platform');
@@ -22,11 +22,11 @@ if (cluster.isPrimary && workers > 1) {
   const platform = createPlatform({ dataDir: DATA_DIR });
   platform.server.listen(PORT, HOST, () => {
     if (!runtime.clustered) {
-      console.log(`Phòng khám: http://${HOST}:${PORT}`);
-      console.log(`Cổng quản trị hệ thống: http://${HOST}:${PORT}/platform`);
+      console.log(`PhÃ²ng khÃ¡m: http://${HOST}:${PORT}`);
+      console.log(`Cá»•ng quáº£n trá»‹ há»‡ thá»‘ng: http://${HOST}:${PORT}/platform`);
     }
   });
-  // Tắt êm: ngừng nhận kết nối mới, chờ yêu cầu đang chạy xong (tối đa ~10 giây), đóng CSDL rồi thoát. Bấm lần hai = thoát ngay.
+  // Táº¯t Ãªm: ngá»«ng nháº­n káº¿t ná»‘i má»›i, chá» yÃªu cáº§u Ä‘ang cháº¡y xong (tá»‘i Ä‘a ~10 giÃ¢y), Ä‘Ã³ng CSDL rá»“i thoÃ¡t. Báº¥m láº§n hai = thoÃ¡t ngay.
   let stopping = false;
   const stop = () => {
     if (stopping) process.exit(0);
@@ -40,6 +40,6 @@ if (cluster.isPrimary && workers > 1) {
       if (m?.bdcmd === 'shutdown') stop();
       else if (m?.bdcmd === 'resign') runtime.resign();
     });
-    process.on('disconnect', stop);   // tiến trình điều phối mất: tự thoát
+    process.on('disconnect', stop);   // tiáº¿n trÃ¬nh Ä‘iá»u phá»‘i máº¥t: tá»± thoÃ¡t
   }
 }
