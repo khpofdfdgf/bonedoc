@@ -93,7 +93,7 @@ test('DK: đặt khám, SĐT là SĐT tài khoản, trùng giờ, đồng ý cũ
     const d1 = await doc('bacsi'), d2 = await doc('bacsi2'), date = workday(2), sl = await slots(c, 'PKA', d1, date);
     const r = await book(c, 'PKA', { doctor_id: d1, start_at: sl[10], reason: 'Đau lưng kéo dài', symptoms: 'tê chân phải', phone: '0999999999', patient_id: 123 });
     assert.equal(r.status, 200, JSON.stringify(r.data));
-    assert.match(r.data.code, /^[A-Z0-9]{6,10}$/); assert.equal(r.data.status, 'confirmed'); assert.equal(r.data.qr_text, 'APPT:' + r.data.code); assert.match(r.data.qr_svg, /^<svg/);
+    assert.match(r.data.code, /^\d{9}$/); assert.equal(r.data.status, 'confirmed'); assert.equal(r.data.qr_text, 'APPT:' + r.data.code); assert.match(r.data.qr_svg, /^<svg/);
     assert.equal(r.data.tenant_code, 'PKA'); assert.equal(r.data.linked, false);
     // SĐT đặt lịch là SĐT tài khoản; trình duyệt không chọn được SĐT hay hồ sơ bệnh nhân
     const row = s.inClinic('PKA', (sv, db) => db.get('SELECT guest_phone, patient_id, source, status, reason FROM appointments WHERE code = ?', r.data.code));

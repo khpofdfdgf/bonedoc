@@ -296,7 +296,7 @@ test('PA-auth: xác nhận lại bằng mật khẩu, bằng mã tới email ho�
   } finally { await s.stop(); }
 });
 
-test('PA-auth: tài khoản chỉ có email dùng được hồ sơ người nhà, nhận hồ sơ bằng mã; đặt khám cần thêm SĐT', async () => {
+test('PA-auth: tài khoản chỉ có email dùng được hồ sơ người nhà, nhận hồ sơ bằng mã và đặt khám không cần SĐT', async () => {
   const s = await startPA();
   try {
     for (const code of ['PKA']) s.inClinic(code, (sv, db) => {
@@ -319,19 +319,19 @@ test('PA-auth: tài khoản chỉ có email dùng được hồ sơ người nh�
     const fin = await c.post('/api/patient/links/claim/finish', { claim_id: start.data.claim_id, dob: '1990-05-01', otp: start.data.dev_code });
     assert.equal(fin.status, 200, JSON.stringify(fin.data));
     assert.equal((await c.me()).links.length, 1);
-    // đặt khám: chưa có SĐT -> báo thêm SĐT
+    // đặt khám: chưa có SĐT -> vẫn đặt được bằng tài khoản email
     const date = (() => { const d = new Date(); d.setDate(d.getDate() + 3); return localDate(d); })();
     const doc = s.inClinic('PKA', (sv, db) => db.get('SELECT id FROM users WHERE username = ?', 'bacsi').id);
     const consent = s.inClinic('PKA', (sv) => sv.booking.consent());
     const slots = (await c.get(`/api/patient/clinics/PKA/slots?doctor_id=${doc}&date=${date}`)).data.slots;
     const body = { consent_version: consent.version, doctor_id: doc, start_at: slots[4] };
     const nb = await c.post('/api/patient/clinics/PKA/book', body);
-    assert.equal(nb.status, 422); assert.match(nb.data.error, /Thêm số điện thoại trong Tài khoản/);
-    // thêm SĐT (phiên mới) rồi đặt được
+    assert.equal(nb.status, 200, JSON.stringify(nb.data));
+    // thêm SĐT (phiên mới) rồi đặt thêm lịch khác vẫn hoạt động
     const phone = newPhone(), po = await c.post('/api/patient/account/contact/otp', { kind: 'phone', value: phone });
     assert.equal(po.status, 200, JSON.stringify(po.data));
     assert.equal((await c.post('/api/patient/account/contact/verify', { kind: 'phone', value: phone, code: po.data.dev_code })).status, 200);
-    const ok = await c.post('/api/patient/clinics/PKA/book', body);
+    const ok = await c.post('/api/patient/clinics/PKA/book', { ...body, start_at: slots[5] });
     assert.equal(ok.status, 200, JSON.stringify(ok.data));
     // xóa tài khoản dọn cả email + mật khẩu
     await c.post('/api/patient/account/password', { new_password: PW1 });

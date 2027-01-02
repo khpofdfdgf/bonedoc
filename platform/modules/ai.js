@@ -883,7 +883,7 @@ function routes(pr, pctx) {
         out = pctx.patient.callTenant(a.clinic_code, (s) => {
           if (!s.pa_booking) fail(503, 'Phòng khám chưa sẵn sàng nhận đặt lịch');
           const consentVersion = q.body?.consent_version || s.pa_booking.info?.()?.consent?.version;
-          return s.pa_booking.book({ accountId: profile.account_id, profileId: profile.id, profile: { full_name: profile.full_name, dob: profile.dob }, phone: q.patient.phone,
+          return s.pa_booking.book({ accountId: profile.account_id, profileId: profile.id, profile: { full_name: profile.full_name, dob: profile.dob }, phone: q.patient.phone || null, email: q.patient.email || null,
             patientId: link?.patient_id, doctor_id: a.doctor_id, start_at: a.start_at, reason: a.reason, symptoms: a.symptoms, consent_version: consentVersion, ip: q.ip });
         }, { write: true });
       } catch (e) { fail(e.status && e.status < 500 ? e.status : 400, e.message || 'Không đặt được lịch'); }

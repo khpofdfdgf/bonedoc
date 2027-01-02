@@ -1,4 +1,4 @@
-﻿# Module `pa_booking` (phòng khám) và `patient_booking` (nền tảng)
+# Module `pa_booking` (phòng khám) và `patient_booking` (nền tảng)
 
 Đặt khám, lịch hẹn, số thứ tự, tái khám cho app bệnh nhân (`/app`). Tính năng gói: `patient_app`. Không có route HTTP riêng ở phòng khám: nền tảng gọi dịch vụ `ctx.services.pa_booking` qua `pctx.patient.callTenant`.
 

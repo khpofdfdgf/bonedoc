@@ -1,0 +1,344 @@
+.fw-notice {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--warn-bg, #fff7ed);
+  border: 1px solid var(--warn-bd, #fed7aa);
+  color: var(--warn-fg, #9a3412);
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.fw-notice.ok {
+  background: var(--ok-bg, #f0fdf4);
+  border-color: var(--ok-bd, #bbf7d0);
+  color: var(--ok-fg, #166534);
+}
+
+.fw-seg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.fw-seg {
+  display: grid;
+  grid-template-columns: 125px minmax(200px, 1fr) minmax(180px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 8px;
+  background: var(--surface-2, #f8fafc);
+}
+
+.fw-seg-meta {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fw-progress {
+  margin: 12px 0;
+}
+
+.fw-progress-bar {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--line, #e2e8f0);
+  overflow: hidden;
+}
+
+.fw-progress-fill {
+  height: 100%;
+  background: var(--pri, #0f766e);
+  transition: width 0.15s linear;
+}
+
+.fw-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+  margin-top: 4px;
+}
+
+.fw-console {
+  margin-top: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  height: 220px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fw-console .lvl-ok { color: #86efac; }
+.fw-console .lvl-warn { color: #fde68a; }
+.fw-console .lvl-err { color: #fca5a5; }
+.fw-console .lvl-dim { color: #94a3b8; }
+
+.fw-url-box {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.fw-url-box input {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.fw-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 820px) {
+  .fw-seg {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fw-notice.err {
+  background: var(--bad-bg, #fef2f2);
+  border-color: var(--bad-bd, #fecaca);
+  color: var(--bad-fg, #991b1b);
+}
+
+.fw-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.fw-pin-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.fw-pin-item label {
+  font-weight: 600;
+  color: var(--ink, #1e293b);
+}
+
+.fw-pin-item input,
+.fw-pin-item select {
+  padding: 6px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.fw-code {
+  margin: 8px 0 0;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 460px;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.fw-serial-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.fw-serial-bar input {
+  flex: 1;
+  min-width: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.fw-quick-cmds {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.fw-profile-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.fw-profile-bar select {
+  min-width: 220px;
+}
+
+.fw-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+/* Trình soạn thảo code tích hợp (Kiosk Studio IDE) */
+.fw-ide {
+  border: 1px solid #334155;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f172a;
+  color: #e2e8f0;
+  margin-top: 8px;
+}
+
+.fw-ide-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #1e293b;
+  border-bottom: 1px solid #334155;
+}
+
+.fw-ide-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.fw-ide-title code {
+  color: #f8fafc;
+  background: #0f172a;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.fw-ide-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fw-ide-find {
+  width: 170px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #0f172a;
+  color: #f1f5f9;
+  font-size: 12px;
+}
+
+.fw-ide-body {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  height: 500px;
+  background: #0f172a;
+}
+
+.fw-ide-gutter {
+  margin: 0;
+  padding: 12px 8px 12px 4px;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 19.2px;
+  color: #64748b;
+  background: #0b1120;
+  border-right: 1px solid #1e293b;
+  overflow: hidden;
+  user-select: none;
+  white-space: pre;
+}
+
+.fw-ide-input {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 12px 14px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 19.2px;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+
+.fw-ide-input.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.fw-ide-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 5px 12px;
+  background: #1e293b;
+  border-top: 1px solid #334155;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.fw-ide-filelist {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.fw-ide-filebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #cbd5e1);
+  background: var(--surface, #fff);
+  color: var(--ink, #1e293b);
+  cursor: pointer;
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.fw-ide-filebtn.on {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: #0f172a;
+}
+
+.fw-dot-mod {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  display: inline-block;
+}

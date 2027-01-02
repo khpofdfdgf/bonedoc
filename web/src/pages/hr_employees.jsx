@@ -145,7 +145,7 @@ function ImportCsv({ onDone }) {
           {res.failed > 0 && (
             <>
               <Table rows={res.errors} rowKey={(x, i) => i} columns={[{ key: 'row', label: 'Dòng', num: true }, { key: 'name', label: 'Họ tên' }, { key: 'error', label: 'Lỗi' }]} />
-              <Button variant="ghost" icon="download" onClick={() => saveFile('loi-nhap-nhan-vien.csv', res.error_csv, 'text/csv')}>Tải tệp lỗi</Button>
+              <Button variant="ghost" icon="download" onClick={() => saveFile('loi-nhap-nhan-vien.csv', res.error_csv, 'text/csv;charset=utf-8')}>Tải tệp lỗi</Button>
             </>
           )}
         </>

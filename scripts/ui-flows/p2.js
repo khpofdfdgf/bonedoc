@@ -1,4 +1,4 @@
-﻿// Kịch bản nhóm P2: bán lẻ, trả thuốc, phát thuốc theo đơn, yêu cầu giao thuốc, đối tác, chuyển tuyến, bảo hiểm, xét nghiệm gửi ngoài, hoa hồng.
+// Kịch bản nhóm P2: bán lẻ, trả thuốc, phát thuốc theo đơn, yêu cầu giao thuốc, đối tác, chuyển tuyến, bảo hiểm, xét nghiệm gửi ngoài, hoa hồng.
 //   node scripts/ui-check.js --build --pages ph_retail,ph_dispense,ph_rxship,ph_insurance,ph_lab,ph_referral,ph_partners,ph_commission --users none --flow scripts/ui-flows/p2.js --out "$env:KIROCREW_SCRATCH\react-p2\flow"
 // Dữ liệu (thuốc, lô tồn kho, nhà cung cấp, bệnh nhân, lượt khám, đơn thuốc, đối tác, hợp đồng) tạo bằng API ở bước đầu.
 module.exports = async ({ B, base, step, shot, login }) => {

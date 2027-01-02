@@ -1202,3 +1202,116 @@ test('reception: phòng khám read_only vẫn tiếp nhận cấp cứu và gọ
     assert.equal((await nurse.post(`/api/reception/queue/${waiting.id}/recall`, {})).status, 409, 'thao tác trên lượt đã có không bị 402');
   } finally { await new Promise(r => { app.server.close(r); app.server.closeAllConnections?.(); }); }
 });
+
+test('reception: đăng ký chỉ bắt buộc 1 trong 2 (SĐT hoặc số giấy tờ)', async () => {
+  const t = await start();
+  try {
+    const rec = await t.login('receptionist'), mgr = await t.login('manager'), pub = t.client();
+    // 1. Chỉ có SĐT (không có CCCD) -> OK
+    const rPhoneOnly = await rec.post('/api/reception/patients', { full_name: 'Chỉ SĐT', dob: '1990', gender: 'male', phone: '0955111222', consent: true });
+    assert.equal(rPhoneOnly.status, 200, JSON.stringify(rPhoneOnly.data));
+    assert.equal(rPhoneOnly.data.created, true);
+
+    // 2. Chỉ có CCCD (không có SĐT) -> OK
+    const rIdOnly = await rec.post('/api/reception/patients', { full_name: 'Chỉ CCCD', dob: '1990', gender: 'male', id_number: '001090654321', consent: true });
+    assert.equal(rIdOnly.status, 200, JSON.stringify(rIdOnly.data));
+    assert.equal(rIdOnly.data.created, true);
+
+    // 3. Thiếu cả 2 -> 400
+    const rNeither = await rec.post('/api/reception/patients', { full_name: 'Thiếu Cả Hai', dob: '1990', gender: 'male', consent: true });
+    assert.equal(rNeither.status, 400);
+    assert.match(rNeither.data.error, /số điện thoại hoặc số giấy tờ/i);
+
+    // 4. Có CCCD hợp lệ nhưng SĐT sai định dạng -> 400
+    const rBadPhone = await rec.post('/api/reception/patients', { full_name: 'SĐT Sai', dob: '1990', gender: 'male', phone: '123', id_number: '001090654322', consent: true });
+    assert.equal(rBadPhone.status, 400);
+    assert.match(rBadPhone.data.error, /không hợp lệ/);
+
+    // 5. Có SĐT nhưng CCCD sai -> 400
+    const rBadId = await rec.post('/api/reception/patients', { full_name: 'CCCD Sai', dob: '1990', gender: 'male', phone: '0955111333', id_number: '123', consent: true });
+    assert.equal(rBadId.status, 400);
+    assert.match(rBadId.data.error, /12 chữ số/);
+
+    // 6. Sửa hồ sơ: xóa SĐT khi ĐÃ có CCCD -> OK
+    const pWithId = await rec.post('/api/reception/patients', { full_name: 'Đủ Hai', dob: '1990', gender: 'female', phone: '0955111444', id_number: '001190654323', consent: true });
+    assert.equal(pWithId.status, 200);
+    assert.equal((await rec.put(`/api/reception/patients/${pWithId.data.id}`, { phone: '' })).status, 200);
+
+    // 7. Sửa hồ sơ: xóa SĐT khi KHÔNG có CCCD -> 400
+    assert.equal((await rec.put(`/api/reception/patients/${rPhoneOnly.data.id}`, { phone: '' })).status, 400);
+
+    // 8. Kiosk quick register chỉ nhập CCCD (không nhập SĐT) -> OK
+    const k = (await mgr.post('/api/reception/kiosks', { name: 'Kiosk 1 trong 2' })).data;
+    const kr = await pub.post('/api/public/kiosk/register', { k: k.token, full_name: 'Khách Kiosk CCCD', dob: '1988', gender: 'male', id_number: '001088654324', consent: true });
+    assert.equal(kr.status, 200);
+    assert.equal(kr.data.created, true, JSON.stringify(kr.data));
+    const krMissing = await pub.post('/api/public/kiosk/register', { k: k.token, full_name: 'Khách Thiếu', dob: '1988', gender: 'male', consent: true });
+    assert.equal(krMissing.data.created, false);
+    assert.equal(krMissing.data.desk, true);
+  } finally { await t.stop(); }
+});
+
+test('reception: mã hẹn 9 chữ số và kiosk tra cứu bằng mã hẹn / mã BN / CCCD / SĐT', async () => {
+  const t = await start();
+  try {
+    const rec = await t.login('receptionist'), mgr = await t.login('manager'), doc = await t.login('doctor'), pub = t.client();
+    const docId = (await doc.get('/api/me')).data.user.id;
+    await mgr.post('/api/reception/rooms', { code: 'P1', name: 'Phòng 1' });
+    const k = (await mgr.post('/api/reception/kiosks', { name: 'Kiosk Đa Mã' })).data;
+
+    // Tạo bệnh nhân có đủ mã BN, CCCD, SĐT
+    const p = await mkPatient(rec, 'Trần Văn Mã', { id_number: '001090777888', phone: '0966777888' });
+    const bnDigits = p.code.replace(/^BN/, '');
+
+    // Tạo lịch hẹn hôm nay -> mã luôn là 9 chữ số
+    const day = fmt(new Date());
+    const startAt = `${day}T23:30`;
+    // Thêm ca làm việc cả ngày cho bác sĩ
+    const wd = new Date(day + 'T00:00:00').getDay();
+    t.db.run("INSERT INTO doctor_schedules(doctor_id, weekday, start_time, end_time, slot_min) VALUES (?,?,'00:00','23:45',15)", docId, wd);
+    const ap = await rec.post('/api/reception/appointments', { patient_id: p.id, doctor_id: docId, start_at: startAt, room: 'P1' });
+    assert.equal(ap.status, 200, JSON.stringify(ap.data));
+    assert.match(ap.data.code, /^\d{9}$/, 'mã hẹn phải luôn là 9 chữ số');
+
+    // Quét mã tại quầy nhận ra mã hẹn 9 số (không cần tiền tố APPT:)
+    const sc = await rec.post('/api/reception/scan', { text: ap.data.code });
+    assert.equal(sc.status, 200, JSON.stringify(sc.data));
+    assert.equal(sc.data.type, 'appointment');
+    assert.equal(sc.data.appointment.code, ap.data.code);
+
+    // Kiosk tra cứu bằng mã BN (đầy đủ BN... và chỉ 6 số), CCCD, SĐT
+    for (const qBody of [
+      { code: p.code },
+      { code: bnDigits },
+      { code: '001090777888' },
+      { code: '0966777888' },
+      { code: ap.data.code },
+    ]) {
+      const r = await pub.post('/api/public/kiosk/identify', { k: k.token, ...qBody });
+      assert.equal(r.status, 200, JSON.stringify({ qBody, data: r.data }));
+      assert.equal(r.data.found, true, 'phải tìm thấy với ' + JSON.stringify(qBody));
+      assert.equal(r.data.candidates[0].has_patient, true);
+    }
+
+    // Check-in trực tiếp trên kiosk bằng mã hẹn 9 số (đã liên kết hồ sơ)
+    const idAppt = await pub.post('/api/public/kiosk/identify', { k: k.token, code: ap.data.code });
+    assert.equal(idAppt.data.by, 'appointment');
+    assert.equal(idAppt.data.candidates[0].appointment.code, ap.data.code);
+    const tk = await pub.post('/api/public/kiosk/ticket', { k: k.token, session: idAppt.data.session, use_appointment: true });
+    assert.equal(tk.status, 200, JSON.stringify(tk.data));
+    assert.match(tk.data.display_no, /^[A-Z]\d{3}$/);
+
+    // Lịch hẹn đặt online/app chưa liên kết hồ sơ (patient_id = NULL) vẫn tìm thấy bằng mã hẹn 9 số và hướng dẫn ra quầy
+    const guestCode = '987654321';
+    t.db.run(`INSERT INTO appointments(code, branch_id, patient_id, guest_name, guest_dob, doctor_id, room, start_at, end_at, duration_min, status, source)
+      VALUES (?,1,NULL,'Khách Chưa Liên Kết','1992-01-01',?,'P1',?,?,15,'confirmed','app')`, guestCode, docId, `${day}T22:00`, `${day}T22:15`);
+    const idGuest = await pub.post('/api/public/kiosk/identify', { k: k.token, code: guestCode });
+    assert.equal(idGuest.status, 200);
+    assert.equal(idGuest.data.found, true);
+    assert.equal(idGuest.data.by, 'appointment');
+    assert.equal(idGuest.data.candidates[0].has_patient, false);
+    const tkGuest = await pub.post('/api/public/kiosk/ticket', { k: k.token, session: idGuest.data.session, use_appointment: true });
+    assert.equal(tkGuest.status, 409);
+    assert.equal(tkGuest.data.desk, true);
+  } finally { await t.stop(); }
+});

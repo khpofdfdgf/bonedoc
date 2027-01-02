@@ -37,8 +37,8 @@ export default function AdmUsers() {
       <Async state={meta}>
         {([perm, regions, branches, prof]) => {
           const rname = Object.fromEntries(regions.map((r) => [r.id, r.code]));
-          // owner và partner không cấp qua danh sách vai trò; quản trị khu vực chỉ chủ mới cấp.
-          const roleList = perm.roles.filter((r) => r.key !== 'owner' && r.key !== 'partner' && (owner || r.key !== 'admin'));
+          // owner và partner không cấp qua danh sách vai trò; quản trị khu vực và quản trị kỹ thuật chỉ chủ mới cấp.
+          const roleList = perm.roles.filter((r) => r.key !== 'owner' && r.key !== 'partner' && (owner || (r.key !== 'admin' && r.key !== 'tech_admin')));
           const scope = Object.fromEntries(perm.roles.map((r) => [r.key, r.scope]));
           return (
             <>

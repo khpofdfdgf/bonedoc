@@ -48,7 +48,7 @@ function migrate(db) {
 
 function routes(r, ctx, h) {
   const { db, fail, C, RM } = h;
-  const MGR = ['manager'], STAFF = ['receptionist', 'nurse', 'manager'];
+  const MGR = ['manager'], KIOSK_ADM = ['manager', 'tech_admin'], STAFF = ['receptionist', 'nurse', 'manager'];
   const sessions = runtime.tempMap('kiosk-session');   // phiên kiosk: token -> { kiosk_id, patient_ids, exp }. Nhiều tiến trình: dùng chung (core/runtime.js)
   const lastCall = () => db.get('SELECT c.id, c.room, c.kind, c.speech, rq.display_no FROM queue_calls c LEFT JOIN reception_queue rq ON rq.visit_id = c.visit_id WHERE c.day = ? ORDER BY c.id DESC LIMIT 1', h.today());
   const nowQ = () => ({ legal: ctx.legal.get(), user: null });   // ngữ cảnh không có người dùng: không lọc khu vực
@@ -75,7 +75,7 @@ function routes(r, ctx, h) {
   const apptLite = (a) => ({ id: a.id, code: a.code, start_at: a.start_at, status: a.status, patient_id: a.patient_id, source: a.source,
     patient_name: a.patient_id ? db.get('SELECT full_name FROM patients WHERE id = ?', a.patient_id)?.full_name : a.guest_name,
     doctor_name: db.get('SELECT full_name FROM users WHERE id = ?', a.doctor_id)?.full_name });
-  const APPT_CODE = /^[A-Z2-9]{8}$/;
+  const APPT_CODE = /^(\d{9}|[A-Z2-9]{8})$/;
   // Giải nghĩa một chuỗi quét được (QR hoặc đầu đọc mã vạch): lịch hẹn, bệnh nhân, lượt khám, CCCD.
   function resolveScan(q, textRaw) {
     const text = String(textRaw ?? '').trim();
@@ -217,8 +217,8 @@ function routes(r, ctx, h) {
   const newKioskToken = () => 'K' + crypto.randomBytes(18).toString('base64url');
   const kioskView = (k) => ({ id: k.id, name: k.name, branch_id: k.branch_id, active: !!k.active, paper_status: k.paper_status, last_seen: k.last_seen,
     open_alerts: db.all('SELECT id, kind, note, at FROM reception_kiosk_alerts WHERE kiosk_id = ? AND resolved_at IS NULL ORDER BY id DESC', k.id) });
-  r.get('/api/reception/kiosks', MGR, (q) => db.all('SELECT * FROM reception_kiosks ORDER BY id').filter(k => h.inScope(q, k.branch_id)).map(kioskView));
-  r.post('/api/reception/kiosks', MGR, (q) => {
+  r.get('/api/reception/kiosks', KIOSK_ADM, (q) => db.all('SELECT * FROM reception_kiosks ORDER BY id').filter(k => h.inScope(q, k.branch_id)).map(kioskView));
+  r.post('/api/reception/kiosks', KIOSK_ADM, (q) => {
     const name = String(q.body.name ?? '').trim(); if (!name || name.length > 60) fail(400, 'name: bắt buộc, tối đa 60 ký tự', { field: 'name' });
     const branch = q.body.branch_id ? Number(q.body.branch_id) : (q.user.branch_id || 1);
     if (!db.get('SELECT 1 FROM branches WHERE id = ?', branch)) fail(400, 'branch_id không tồn tại', { field: 'branch_id' });
@@ -228,22 +228,22 @@ function routes(r, ctx, h) {
     q.audit('create', 'kiosk', id, { name, branch_id: branch });
     return { id, token, note: 'Mã kiosk chỉ hiện một lần. Mở /modules/queue_kiosk.html?k=<mã> trên máy kiosk.' };
   });
-  r.put('/api/reception/kiosks/:id', MGR, (q) => {
+  r.put('/api/reception/kiosks/:id', KIOSK_ADM, (q) => {
     const k = db.get('SELECT * FROM reception_kiosks WHERE id = ?', Number(q.params.id)); if (!k) fail(404, 'Không thấy kiosk');
     if (!h.inScope(q, k.branch_id)) fail(403, 'Kiosk thuộc khu vực ngoài phạm vi của bạn');
     db.run('UPDATE reception_kiosks SET name = ?, active = ? WHERE id = ?', q.body.name ? String(q.body.name).slice(0, 60) : k.name, q.body.active == null ? k.active : (q.body.active ? 1 : 0), k.id);
     q.audit('update', 'kiosk', k.id, { active: q.body.active }); return { ok: true };
   });
-  r.post('/api/reception/kiosks/:id/rotate', MGR, (q) => {   // đổi mã (mất máy, lộ mã)
+  r.post('/api/reception/kiosks/:id/rotate', KIOSK_ADM, (q) => {   // đổi mã (mất máy, lộ mã)
     const k = db.get('SELECT * FROM reception_kiosks WHERE id = ?', Number(q.params.id)); if (!k) fail(404, 'Không thấy kiosk');
     if (!h.inScope(q, k.branch_id)) fail(403, 'Kiosk thuộc khu vực ngoài phạm vi của bạn');
     const token = newKioskToken();
     db.run('UPDATE reception_kiosks SET token_hash = ? WHERE id = ?', sha256(token), k.id);
     q.audit('rotate_token', 'kiosk', k.id); return { id: k.id, token };
   });
-  r.get('/api/reception/kiosk-alerts', MGR, (q) => db.all(`SELECT a.*, k.name AS kiosk_name, k.branch_id FROM reception_kiosk_alerts a JOIN reception_kiosks k ON k.id = a.kiosk_id
+  r.get('/api/reception/kiosk-alerts', KIOSK_ADM, (q) => db.all(`SELECT a.*, k.name AS kiosk_name, k.branch_id FROM reception_kiosk_alerts a JOIN reception_kiosks k ON k.id = a.kiosk_id
     WHERE (? IS NULL OR a.resolved_at IS NULL) ORDER BY a.id DESC LIMIT 100`, q.query.open ? 1 : null).filter(a => h.inScope(q, a.branch_id)));
-  r.post('/api/reception/kiosk-alerts/:id/resolve', MGR, (q) => {
+  r.post('/api/reception/kiosk-alerts/:id/resolve', KIOSK_ADM, (q) => {
     const a = db.get('SELECT a.*, k.branch_id FROM reception_kiosk_alerts a JOIN reception_kiosks k ON k.id = a.kiosk_id WHERE a.id = ?', Number(q.params.id)); if (!a) fail(404, 'Không thấy cảnh báo');
     if (!h.inScope(q, a.branch_id)) fail(403, 'Kiosk thuộc khu vực ngoài phạm vi của bạn');
     db.run('UPDATE reception_kiosk_alerts SET resolved_at = ?, resolved_by = ? WHERE id = ? AND resolved_at IS NULL', h.nowLocal(), q.user.id, a.id);
@@ -276,33 +276,121 @@ function routes(r, ctx, h) {
   r.post('/api/public/kiosk/identify', r.PUBLIC, (q) => {
     const k = kioskOf(q);
     if (!h.rate('kioskid:' + k.id, 40, 10 * 60e3) || !h.rate('kioskidip:' + h.clientIp(q), 60, 10 * 60e3)) fail(429, 'Quá nhiều lần tra cứu, vui lòng ra quầy');
-    const idn = h.digits(q.body.id_number), ph = h.normPhone(q.body.phone);
+    const b = q.body || {};
+    const rawCode = String(b.code ?? '').trim();
+    const rawUp = rawCode.toUpperCase();
+    const rawDigits = h.digits(rawCode);
+    const apptIn = String(b.appointment_code ?? '').trim().toUpperCase().replace(/^APPT:/, '');
+    const patIn = String(b.patient_code ?? '').trim().toUpperCase().replace(/^BN:/, '');
+    const idn = h.digits(b.id_number), ph = h.normPhone(b.phone);
+    const today = h.today();
+
+    const findApptByCode = (code) => {
+      if (!code) return null;
+      return db.get("SELECT * FROM appointments WHERE code = ? AND status IN ('pending','confirmed')", code);
+    };
+    const findPatientByCode = (s) => {
+      if (!s) return null;
+      const up = String(s).trim().toUpperCase().replace(/^BN:/, '');
+      const dg = h.digits(up);
+      const candidates = [];
+      if (/^BN\d{4,}$/.test(up)) candidates.push(up);
+      else if (dg && dg.length >= 1 && dg.length <= 8 && dg === up) candidates.push('BN' + dg.padStart(6, '0'));
+      for (const c of candidates) {
+        const p = db.get('SELECT * FROM patients WHERE code = ? AND merged_into IS NULL AND deleted_at IS NULL', c);
+        if (p) return p;
+      }
+      return null;
+    };
+    const candidateOfPatient = (p, i, apptRow = null) => {
+      const a = apptRow || db.get("SELECT code, start_at, doctor_id FROM appointments WHERE patient_id = ? AND substr(start_at,1,10) = ? AND status IN ('pending','confirmed') ORDER BY start_at LIMIT 1", p.id, today);
+      const card = db.all('SELECT * FROM patient_insurance WHERE patient_id = ? ORDER BY valid_to DESC', p.id).find(c => ['valid', 'expiring'].includes(h.cardStatusOf(c)));
+      return {
+        i, has_patient: true, name_masked: maskName(p.full_name), birth_year: h.dobInfo(p.dob)?.year ?? null, bhyt_valid: !!card,
+        appointment: a ? { code: a.code, date: a.start_at.slice(0, 10), time: a.start_at.slice(11), today: a.start_at.slice(0, 10) === today, doctor: db.get('SELECT full_name FROM users WHERE id = ?', a.doctor_id)?.full_name ?? null } : null,
+      };
+    };
+
+    let mode = null;
+    let appt = null;
     let rows = [];
-    if (idn && [9, 12].includes(idn.length)) rows = db.all('SELECT * FROM patients WHERE national_id_hash = ? AND merged_into IS NULL AND deleted_at IS NULL LIMIT 3', C.blindHash(idn));
-    else if (ph) rows = db.all('SELECT * FROM patients WHERE phone_hash = ph_hash(?) AND merged_into IS NULL AND deleted_at IS NULL LIMIT 5', ph);
-    else fail(400, 'Nhập số CCCD (12 số) hoặc số điện thoại');
+
+    if (apptIn && APPT_CODE.test(apptIn)) {
+      mode = 'appointment'; appt = findApptByCode(apptIn);
+    } else if (patIn) {
+      mode = 'patient_code'; const p = findPatientByCode(patIn); if (p) rows = [p];
+    } else if (rawCode) {
+      const strippedUp = rawUp.replace(/^APPT:/, '');
+      if (rawUp.startsWith('APPT:') || APPT_CODE.test(strippedUp)) {
+        mode = 'appointment'; appt = findApptByCode(strippedUp);
+        if (!appt && /^\d{9}$/.test(strippedUp)) {
+          // 9 chữ số nhưng không khớp mã hẹn -> thử CMND cũ 9 số
+          rows = db.all('SELECT * FROM patients WHERE national_id_hash = ? AND merged_into IS NULL AND deleted_at IS NULL LIMIT 3', C.blindHash(strippedUp));
+          if (rows.length) mode = 'id_number';
+        }
+      } else if (rawUp.startsWith('BN:') || /^BN\d{4,}$/.test(rawUp)) {
+        mode = 'patient_code'; const p = findPatientByCode(rawUp); if (p) rows = [p];
+      } else if (rawDigits && rawDigits.length === 12) {
+        mode = 'id_number'; rows = db.all('SELECT * FROM patients WHERE national_id_hash = ? AND merged_into IS NULL AND deleted_at IS NULL LIMIT 3', C.blindHash(rawDigits));
+      } else if (h.normPhone(rawCode)) {
+        mode = 'phone'; rows = db.all('SELECT * FROM patients WHERE phone_hash = ph_hash(?) AND merged_into IS NULL AND deleted_at IS NULL LIMIT 5', h.normPhone(rawCode));
+      } else if (rawDigits && rawDigits.length >= 6 && rawDigits.length <= 8 && rawDigits === rawCode) {
+        mode = 'patient_code'; const p = findPatientByCode(rawDigits); if (p) rows = [p];
+      } else {
+        fail(400, 'Nhập mã hẹn (9 số), mã bệnh nhân, CCCD hoặc số điện thoại');
+      }
+    } else if (idn && [9, 12].includes(idn.length)) {
+      if (idn.length === 9) {
+        appt = findApptByCode(idn);
+        if (appt) mode = 'appointment';
+      }
+      if (!appt) {
+        mode = 'id_number'; rows = db.all('SELECT * FROM patients WHERE national_id_hash = ? AND merged_into IS NULL AND deleted_at IS NULL LIMIT 3', C.blindHash(idn));
+      }
+    } else if (ph) {
+      mode = 'phone'; rows = db.all('SELECT * FROM patients WHERE phone_hash = ph_hash(?) AND merged_into IS NULL AND deleted_at IS NULL LIMIT 5', ph);
+    } else {
+      fail(400, 'Nhập mã hẹn (9 số), mã bệnh nhân, CCCD hoặc số điện thoại');
+    }
+
+    if (mode === 'appointment' && appt) {
+      const p = appt.patient_id ? db.get('SELECT * FROM patients WHERE id = ? AND merged_into IS NULL AND deleted_at IS NULL', appt.patient_id) : null;
+      const session = crypto.randomBytes(16).toString('hex');
+      sessions.set(session, { kiosk_id: k.id, patient_ids: [p ? p.id : null], appointment_ids: [appt.id], exp: Date.now() + KIOSK_SESSION_MS });
+      db.run("INSERT INTO audit_log(action, entity, ip, detail) VALUES ('kiosk_identify','kiosk',?,?)", h.clientIp(q), JSON.stringify({ kiosk: k.id, by: 'appointment', matches: 1 }));
+      const cand = p
+        ? candidateOfPatient(p, 0, appt)
+        : {
+          i: 0, has_patient: false, name_masked: maskName(appt.guest_name || ''), birth_year: h.dobInfo(String(appt.guest_dob ?? ''))?.year ?? null, bhyt_valid: false,
+          appointment: { code: appt.code, date: appt.start_at.slice(0, 10), time: appt.start_at.slice(11), today: appt.start_at.slice(0, 10) === today, doctor: db.get('SELECT full_name FROM users WHERE id = ?', appt.doctor_id)?.full_name ?? null },
+        };
+      return { found: true, session, by: 'appointment', expires_in: KIOSK_SESSION_MS / 1000, candidates: [cand] };
+    }
+
     rows = rows.filter(p => !k.branch_id || true);   // kiosk phục vụ bệnh nhân của cả phòng khám; hồ sơ không bị lọc theo chi nhánh kiosk
     if (!rows.length) { db.run("INSERT INTO audit_log(action, entity, ip, detail) VALUES ('kiosk_identify_miss','kiosk',?,?)", h.clientIp(q), JSON.stringify({ kiosk: k.id })); return { found: false, options: ['desk', 'quick_form'] }; }
     const session = crypto.randomBytes(16).toString('hex');
     sessions.set(session, { kiosk_id: k.id, patient_ids: rows.map(p => p.id), exp: Date.now() + KIOSK_SESSION_MS });
-    db.run("INSERT INTO audit_log(action, entity, ip, detail) VALUES ('kiosk_identify','kiosk',?,?)", h.clientIp(q), JSON.stringify({ kiosk: k.id, matches: rows.length }));
-    const today = h.today();
-    return { found: true, session, expires_in: KIOSK_SESSION_MS / 1000, candidates: rows.map((p, i) => {
-      const a = db.get("SELECT code, start_at, doctor_id FROM appointments WHERE patient_id = ? AND substr(start_at,1,10) = ? AND status IN ('pending','confirmed') ORDER BY start_at LIMIT 1", p.id, today);
-      const card = db.all('SELECT * FROM patient_insurance WHERE patient_id = ? ORDER BY valid_to DESC', p.id).find(c => ['valid', 'expiring'].includes(h.cardStatusOf(c)));
-      return { i, name_masked: maskName(p.full_name), birth_year: h.dobInfo(p.dob)?.year ?? null, bhyt_valid: !!card,
-        appointment: a ? { time: a.start_at.slice(11), doctor: db.get('SELECT full_name FROM users WHERE id = ?', a.doctor_id)?.full_name ?? null } : null };
-    }) };
+    db.run("INSERT INTO audit_log(action, entity, ip, detail) VALUES ('kiosk_identify','kiosk',?,?)", h.clientIp(q), JSON.stringify({ kiosk: k.id, by: mode, matches: rows.length }));
+    return { found: true, session, by: mode, expires_in: KIOSK_SESSION_MS / 1000, candidates: rows.map((p, i) => candidateOfPatient(p, i)) };
   });
   r.post('/api/public/kiosk/ticket', r.PUBLIC, (q) => {
     const k = kioskOf(q), s = kioskSession(q, k), kq = kioskCtx(q, k);
-    const pid = s.patient_ids[Number(q.body.choice ?? 0)]; if (!pid) fail(400, 'Chưa chọn bệnh nhân');
+    const idx = Number(q.body.choice ?? 0);
+    const pid = s.patient_ids?.[idx] ?? null;
+    const apptId = s.appointment_ids?.[idx] ?? null;
+    if (!pid && !apptId) fail(400, 'Chưa chọn bệnh nhân');
+    if (apptId && !pid) fail(409, 'Lịch hẹn chưa liên kết hồ sơ bệnh nhân. Vui lòng đến quầy tiếp đón để đối chiếu giấy tờ và check-in.', { desk: true });
     const p = db.get('SELECT id, code FROM patients WHERE id = ?', pid);
     const room = String(q.body.room ?? '').trim();
     const payer = q.body.payer === 'bhyt' ? 'bhyt' : 'self';
     try {
       let out;
-      const appt = q.body.use_appointment ? db.get("SELECT * FROM appointments WHERE patient_id = ? AND substr(start_at,1,10) = ? AND status IN ('pending','confirmed') ORDER BY start_at LIMIT 1", pid, h.today()) : null;
+      const appt = q.body.use_appointment
+        ? (apptId
+          ? db.get("SELECT * FROM appointments WHERE id = ? AND status IN ('pending','confirmed')", apptId)
+          : db.get("SELECT * FROM appointments WHERE patient_id = ? AND substr(start_at,1,10) = ? AND status IN ('pending','confirmed') ORDER BY start_at LIMIT 1", pid, h.today()))
+        : null;
       if (appt) out = h.doCheckin(kq, appt, { payer }, { via: 'kiosk', source: 'kiosk' });
       else {
         if (!room || !db.get('SELECT 1 FROM reception_rooms WHERE code = ? AND active = 1', room)) fail(400, 'Chọn phòng khám/chuyên khoa');
@@ -324,7 +412,7 @@ function routes(r, ctx, h) {
     const b = q.body;
     if (!b.consent) fail(400, 'Cần đồng ý xử lý dữ liệu cá nhân để tạo hồ sơ', { field: 'consent' });
     let res;
-    try { res = h.createPatient(kq, { full_name: b.full_name, dob: b.dob, gender: b.gender, phone: b.phone, consent: true, guardian_name: b.guardian_name, guardian_phone: b.guardian_phone, consent_given_by: 'Bệnh nhân tại kiosk' }, { source: 'kiosk', branch_id: k.branch_id || 1 }); }
+    try { res = h.createPatient(kq, { full_name: b.full_name, dob: b.dob, gender: b.gender, phone: b.phone, id_number: b.id_number, id_type: b.id_type, consent: true, guardian_name: b.guardian_name, guardian_phone: b.guardian_phone, consent_given_by: 'Bệnh nhân tại kiosk' }, { source: 'kiosk', branch_id: k.branch_id || 1 }); }
     catch (e) { if (e.status === 400 || e.status === 409) return { created: false, desk: true, error: e.message }; throw e; }
     if (!res.created) return { created: false, desk: true, error: 'Hồ sơ có thể đã tồn tại, vui lòng đến quầy để được hỗ trợ.' };
     const session = crypto.randomBytes(16).toString('hex');
@@ -557,9 +645,10 @@ function routes(r, ctx, h) {
         if ((hash && seen.has('i' + hash)) || (body.phone && h.normPhone(body.phone) && seen.has('n' + nameKey))) return results.push({ row: rowNo, status: 'duplicate', message: 'Trùng với một dòng trước đó trong tệp', data });
         if (dry) {   // kiểm tra không ghi: cùng luật với tạo hồ sơ
           const eff = { full_name: h.titleCase(body.full_name), dob: body.dob, gender: h.genderOf(body.gender), phone: h.normPhone(body.phone) ?? body.phone, guardian_name: body.guardian_name, guardian_phone: h.normPhone(body.guardian_phone) ?? body.guardian_phone, address: body.address };
-          const { err: errs } = h.validatePatient(q, eff);
+          const idCheck = body.id_number ? h.checkId(body.id_type || 'cccd', body.id_number, eff.gender, eff.dob) : null;
+          const { err: errs } = h.validatePatient(q, eff, { hasId: !!(idCheck && !idCheck.err) });
           const msgs = [...errs];
-          if (body.id_number) { const c = h.checkId(body.id_type || 'cccd', body.id_number, eff.gender, eff.dob); if (c.err) msgs.push('id_number: ' + c.err); }
+          if (idCheck?.err) msgs.push('id_number: ' + idCheck.err);
           msgs.push(...h.lenErr(body, ['full_name', 'phone', 'email', 'address', 'dob']));
           if (msgs.length) return err(msgs.join('; '), msgs[0].split(':')[0]);
           const dups = h.findDuplicates(eff, null, hash).filter(d => d.score >= threshold);

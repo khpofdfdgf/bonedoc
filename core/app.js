@@ -33,7 +33,7 @@ const { describeUa } = require('./device');
 const ROLES = {
   owner: 'Chủ phòng khám', admin: 'Quản trị khu vực', manager: 'Quản lý', doctor: 'Bác sĩ', nurse: 'Điều dưỡng',
   technician: 'Kỹ thuật viên', receptionist: 'Tiếp tân', pharmacist: 'Dược sĩ', cashier: 'Thu ngân',
-  accountant: 'Kế toán', hr: 'Nhân sự', shipper: 'Giao hàng', partner: 'Đối tác',
+  accountant: 'Kế toán', hr: 'Nhân sự', shipper: 'Giao hàng', partner: 'Đối tác', tech_admin: 'Quản trị kỹ thuật',
 };
 // Phạm vi từng vai trò (hiển thị ở trang Phân quyền; quyền thật nằm ở khai báo route).
 // NGUYÊN TẮC: quản trị (owner, admin) KHÔNG tự động có quyền chuyên môn (bệnh án, kê đơn, thu tiền).
@@ -52,6 +52,7 @@ const ROLE_SCOPE = {
   hr: 'Hồ sơ nhân viên, hợp đồng, ca, chấm công, kỳ lương.',
   shipper: 'Đơn giao thuốc được giao cho mình: nhận hàng, giao, chụp ảnh xác nhận, thu hộ, nộp tiền cuối ca.',
   partner: 'Tài khoản đối tác do admin tạo: chỉ vào cổng đối tác, chỉ thấy dữ liệu của chính đối tác.',
+  tech_admin: 'Quản trị kỹ thuật & thiết bị: chỉnh sửa/sinh mã nguồn firmware Kiosk, biên dịch tại chỗ, nạp USB/Serial, quản lý thư viện .bin, OTA và cấp mã Kiosk. Không xem bệnh án, không kê đơn, không thu tiền.',
 };
 const ANY = '*';            // mọi người đã đăng nhập (trừ đối tác, xem PARTNER_ANY)
 const PUBLIC = 'public';    // không cần đăng nhập (dùng rất hạn chế: đặt lịch online...)
@@ -81,7 +82,7 @@ const WEB_DIST = process.env.WEB_DIST ? path.resolve(process.env.WEB_DIST) : pat
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8' };
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'",
-  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=(self)' };
+  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=(self), serial=(self)' };
 // Chạy thật (NODE_ENV=production) hoặc sau proxy HTTPS: cookie Secure + HSTS. Bắt buộc dùng TLS khi triển khai.
 const PROD = process.env.NODE_ENV === 'production' || !!process.env.HTTPS;
 if (PROD) SEC['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
@@ -172,7 +173,7 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
     if (!on) return false;
     const roles = Array.isArray(u.roles) ? u.roles : String(u.roles || '').split(',');
     // + bác sĩ đọc phim của đối tác (ký báo cáo chẩn đoán hình ảnh)
-    return u.kind === 'owner' || roles.includes('admin') || (u.kind === 'partner' && (u.partner_type === 'buyer' || !!PARTNER_ROLES[u.partner_type]?.[partnerRoleOf(u)]?.license));
+    return u.kind === 'owner' || roles.includes('admin') || roles.includes('tech_admin') || (u.kind === 'partner' && (u.partner_type === 'buyer' || !!PARTNER_ROLES[u.partner_type]?.[partnerRoleOf(u)]?.license));
   };
 
   // opts (tùy chọn): { maxBody: số byte (tối đa 30 MB; route công khai giữ 32 KB), feature: tính năng gói thuê bao }
@@ -284,8 +285,11 @@ function buildApp({ dbFile, key, tenant = null, platform = null, modulesDir = pa
       }
       res.writeHead(code, h); res.end(JSON.stringify(obj));
     };
-    // Phần mềm nhân viên ở /quan-ly (chạy cả nền tảng lẫn một phòng khám). Chạy một phòng khám (không có trang giới thiệu) thì / vẫn là phần mềm nhân viên.
-    if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname === STAFF_PATH ? '/index.html' : url.pathname, res, staticDirs, req);
+    // Phần mềm nhân viên ở /quan-ly, IDE độc lập ở /ide (chạy cả nền tảng lẫn một phòng khám).
+    if (!url.pathname.startsWith('/api/')) {
+      const target = url.pathname === STAFF_PATH ? '/index.html' : (url.pathname === '/ide' || url.pathname === '/ide/' ? '/ide.html' : url.pathname);
+      return serveStatic(target, res, staticDirs, req);
+    }
 
     const route = routes.find(rt => rt.method === req.method && rt.re.test(url.pathname));
     if (!route) return send(404, { error: 'Không có API này' });
@@ -392,14 +396,14 @@ function serveStatic(p, res, dirs, req) {
     const h = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', ...SEC,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : /^\/site\/(img|og)\//.test(rel) ? 'public, max-age=86400' : 'no-cache', 'Last-Modified': st.mtime.toUTCString() };
     // Khung ứng dụng (phần mềm nhân viên /, app /app, /m, cổng /platform): không cho máy tìm kiếm lập chỉ mục (Đợt 9). Trang công khai do core/site-html.js trả.
-    if (/^(index|patient|staff|platform|app-offline|m-offline)\.html$/.test(path.basename(file))) h['X-Robots-Tag'] = 'noindex, nofollow';
+    if (/^(index|patient|staff|platform|ide|app-offline|m-offline)\.html$/.test(path.basename(file))) h['X-Robots-Tag'] = 'noindex, nofollow';
     const ims = req && Date.parse(req.headers['if-modified-since'] || '');
     if (!immutable && ims && Math.floor(st.mtimeMs / 1000) * 1000 <= ims) { res.writeHead(304, h); return res.end(); }
     res.writeHead(200, h);
     return fs.createReadStream(file).pipe(res);
   }
   // Chưa dựng giao diện (web/dist trống): báo cách dựng thay vì trang 404 trắng.
-  if (p === '/' || p === '/index.html' || p === '/platform.html' || p === '/patient.html' || p === '/staff.html') {
+  if (p === '/' || p === '/index.html' || p === '/platform.html' || p === '/patient.html' || p === '/staff.html' || p === '/ide.html') {
     res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC });
     return res.end('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Chưa dựng giao diện</title>'
       + '<body style="font-family:system-ui,sans-serif;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">'

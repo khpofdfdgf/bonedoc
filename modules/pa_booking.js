@@ -71,10 +71,10 @@ function routes(r, ctx) {
       const av = b.availability(o.date, { branch_id: o.branch_id ?? null, max_days_ahead: daysAhead() });
       return choose ? av : { slots: av.slots };
     },
-    // { accountId, profileId, profile: { full_name, dob }, phone (SĐT tài khoản đã xác minh OTP), patientId? (từ pa_links), doctor_id, start_at, branch_id, reason, symptoms, followupId?, consent_version, ip }
+    // { accountId, profileId, profile: { full_name, dob }, phone? (SĐT tài khoản), email? (email tài khoản), patientId? (từ pa_links), doctor_id, start_at, branch_id, reason, symptoms, followupId?, consent_version, ip }
     book(o = {}) {
       if (!cfgOn('patientapp.booking_enabled')) fail(403, 'Phòng khám tạm ngừng nhận đặt lịch qua app. Vui lòng gọi điện cho phòng khám.');
-      if (!o.accountId || !o.profileId || !o.profile || !o.phone) fail(400, 'Thiếu thông tin tài khoản');
+      if (!o.accountId || !o.profileId || !o.profile || (!o.phone && !o.email)) fail(400, 'Thiếu thông tin tài khoản');
       const main = o.patientId != null ? resolvePatient(db, o.patientId) : null, pids = main ? patientIds(db, main.id) : [];
       const start = String(o.start_at ?? ''), end = addMin(start, 15);
       if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(start)) {   // hồ sơ này đã có lịch chồng giờ (kể cả khác bác sĩ)
@@ -88,7 +88,7 @@ function routes(r, ctx) {
         if (!fu) fail(404, 'Không thấy lịch tái khám cần đặt (đã đặt hoặc đã hủy)', { field: 'followup_id' });
       }
       const note = [String(o.reason ?? '').trim(), String(o.symptoms ?? '').trim() && 'Triệu chứng: ' + String(o.symptoms).trim()].filter(Boolean).join(' · ') || (fu ? 'Tái khám' : '');
-      const appt = booking().book({ doctor_id: o.doctor_id, start_at: start, branch_id: o.branch_id, reason: note.slice(0, 300), full_name: o.profile.full_name, phone: o.phone, dob: o.profile.dob,
+      const appt = booking().book({ doctor_id: o.doctor_id, start_at: start, branch_id: o.branch_id, reason: note.slice(0, 300), full_name: o.profile.full_name, phone: o.phone || null, dob: o.profile.dob,
         patient_id: main?.id ?? null, consent_version: o.consent_version },
       { source: 'app', ip: o.ip ?? null, auto_confirm: cfgOn('patientapp.booking_auto_confirm'), max_days_ahead: daysAhead(), audit: { account_id: o.accountId, profile_id: o.profileId } });
       db.run('INSERT INTO pa_app_appointments(appointment_id, account_id, profile_id) VALUES (?,?,?)', appt.id, o.accountId, o.profileId);

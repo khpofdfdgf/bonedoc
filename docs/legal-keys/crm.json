@@ -1,4 +1,4 @@
-﻿{
+{
     "_note":  "Khóa đề xuất thêm vào config/legal-params.json cho module crm (C-9, T-17). Mã dùng giá trị mặc định khi khóa chưa có. Cần pháp chế xác nhận (NĐ 91/2020, Luật BVDLCN, Luật Quảng cáo).",
     "keys":  [
                  {

@@ -125,7 +125,7 @@ function PatientDetail({ id, canWrite, onOpen, onRegister }) {
               {cam && <Capture onDone={(i) => { setCam(false); if (i) savePhoto(i); }} />}
               <p>{(d.alerts || []).map((a, i) => <Tag key={i} tone={a.level === 'bad' ? 'bad' : a.level === 'warn' ? 'warn' : undefined}>{a.text}</Tag>)}</p>
               <p>
-                SĐT: {p.phone} · CCCD: {revealed ?? (p.national_id_masked || '—')}{' '}
+                SĐT: {p.phone || '—'} · CCCD: {revealed ?? (p.national_id_masked || '—')}{' '}
                 {hasRole('manager') && p.has_national_id && !revealed && <Button variant="ghost" icon="eye" onClick={reveal}>Xem đầy đủ</Button>}
               </p>
               <p>Địa chỉ: {p.address} · Giám hộ: {p.guardian_name} {p.guardian_phone}</p>
@@ -240,10 +240,10 @@ function NewPatient({ onCreated, onCancel }) {
         <Field label="Họ tên *"><input name="full_name" required /></Field>
         <Field label="Năm/ngày sinh *"><input name="dob" placeholder="1990 hoặc 1990-05-20" required /></Field>
         <Field label="Giới tính *"><Select name="gender" options={{ female: 'Nữ', male: 'Nam', other: 'Khác' }} /></Field>
-        <Field label="SĐT *"><input name="phone" inputMode="tel" /></Field>
+        <Field label="SĐT (hoặc Số giấy tờ) *"><input name="phone" inputMode="tel" /></Field>
         <Field label="Địa chỉ"><input name="address" /></Field>
         <Field label="Loại giấy tờ"><Select name="id_type" options={{ cccd: 'CCCD', cmnd: 'CMND', passport: 'Hộ chiếu' }} /></Field>
-        <Field label="Số giấy tờ"><input name="id_number" /></Field>
+        <Field label="Số giấy tờ (hoặc SĐT) *"><input name="id_number" /></Field>
         <Field label="Dị ứng (bệnh nhân khai)"><input name="allergy" /></Field>
         <Field label="Người giám hộ (trẻ < 16)"><input name="guardian_name" /></Field>
         <Field label="SĐT giám hộ"><input name="guardian_phone" inputMode="tel" /></Field>

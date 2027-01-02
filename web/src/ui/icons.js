@@ -89,6 +89,7 @@ const P = {
   'shopping-cart': '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2.5 3h3l2.4 11.5a2 2 0 002 1.5h8a2 2 0 002-1.6L21.5 7H6.3"/>',
   route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h7.5"/>',
   signature: '<path d="M3 17c2-1 3.5-6 5.5-6S9 17 11 17s2.5-4 4-4 1.5 4 3 4h3"/><path d="M3 21h18"/>',
+  cpu: '<rect x="7" y="7" width="10" height="10" rx="1"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/>',
 };
 const DEFAULT = 'file-medical';
 // Nhóm theo nghiệp vụ (thứ tự hiển thị). `modules` dùng khi key lạ: xếp theo trường module của menu.
@@ -122,7 +123,7 @@ const map = {
   hr_attendance: ['hr', 'timer'], hr_timesheet: ['hr', 'table'], hr_payroll: ['hr', 'banknote'], hr_adjust: ['hr', 'coins'],
   adm_dashboard: ['admin', 'dashboard'], adm_users: ['admin', 'user-check'], adm_permissions: ['admin', 'shield'],
   adm_audit: ['admin', 'log'], adm_branches: ['admin', 'building'], adm_settings: ['admin', 'settings'],
-  adm_privacy: ['admin', 'lock'], adm_backup: ['admin', 'database'],
+  adm_privacy: ['admin', 'lock'], adm_backup: ['admin', 'database'], adm_firmware: ['admin', 'cpu'],
 };
 export const paths = P;
 export { map, groups, DEFAULT };

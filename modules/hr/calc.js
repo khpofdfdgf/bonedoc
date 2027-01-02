@@ -1,4 +1,4 @@
-﻿// Hàm tính lương THUẦN: không đọc CSDL, không đọc config. Mọi tham số pháp lý truyền qua `legal`.
+// Hàm tính lương THUẦN: không đọc CSDL, không đọc config. Mọi tham số pháp lý truyền qua `legal`.
 // Tiền: số nguyên VND (làm tròn từng khoản bằng Math.round).
 const R = Math.round;
 const num = (v) => Number(v) || 0;

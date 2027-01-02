@@ -1,4 +1,4 @@
-﻿// Tiếp tân: đăng ký nhanh bệnh nhân mới (tối thiểu), điền sẵn từ CCCD vừa quét hoặc từ lịch đặt online.
+// Tiếp tân: đăng ký nhanh bệnh nhân mới (tối thiểu), điền sẵn từ CCCD vừa quét hoặc từ lịch đặt online.
 // API: POST /api/reception/patients (consent bắt buộc; trùng hồ sơ -> created:false + duplicates, gửi confirm_new để vẫn tạo).
 // Dữ liệu CCCD chuyển sang đây CHỈ trong bộ nhớ (tt/util.js), không qua địa chỉ hay bộ nhớ trình duyệt.
 import { useEffect, useState } from 'react';
@@ -11,12 +11,13 @@ export const roles = ['receptionist'];
 export const tab = 'tt_checkin';
 
 const GENDERS = [{ value: 'female', label: 'Nữ' }, { value: 'male', label: 'Nam' }, { value: 'other', label: 'Khác' }];
+const ID_TYPES = [{ value: 'cccd', label: 'CCCD' }, { value: 'cmnd', label: 'CMND' }, { value: 'passport', label: 'Hộ chiếu' }];
 const MINOR = 16;
 
 export default function TtRegister({ params }) {
   const apptId = params.appt ? Number(params.appt) : null;
   const appt = useApi(apptId ? `/api/reception/appointments/${apptId}` : null);
-  const [f, setF] = useState({ full_name: '', dob: '', gender: '', phone: '', address: '', guardian_name: '', guardian_phone: '' });
+  const [f, setF] = useState({ full_name: '', dob: '', gender: '', phone: '', id_type: 'cccd', id_number: '', address: '', guardian_name: '', guardian_phone: '' });
   const [yearOnly, setYearOnly] = useState(false);
   const [cccd, setCccd] = useState(null);
   const [consent, setConsent] = useState(false);
@@ -30,7 +31,7 @@ export default function TtRegister({ params }) {
     const h = takeHandoff();
     if (h?.cccd) {
       setCccd(h.cccd);
-      setF((o) => ({ ...o, full_name: h.cccd.full_name || '', dob: h.cccd.dob || '', gender: h.cccd.gender || '', address: h.cccd.address || '' }));
+      setF((o) => ({ ...o, full_name: h.cccd.full_name || '', dob: h.cccd.dob || '', gender: h.cccd.gender || '', address: h.cccd.address || '', id_type: h.cccd.id_type || 'cccd', id_number: h.cccd.id_number || '' }));
     }
   }, []);
   useEffect(() => {
@@ -42,14 +43,14 @@ export default function TtRegister({ params }) {
 
   const age = ageFrom(f.dob);
   const minor = age != null && age < MINOR;
-  const ok = f.full_name.trim() && f.dob && f.gender && f.phone.trim() && consent;
+  const ok = f.full_name.trim() && f.dob && f.gender && (f.phone.trim() || f.id_number.trim()) && consent;
 
   const submit = async (confirmNew) => {
     setErr(''); setBusy(true);
     try {
-      const body = { full_name: f.full_name.trim(), dob: f.dob, gender: f.gender, phone: f.phone.trim(), address: f.address.trim() || undefined, consent: true, marketing_consent: marketing || undefined };
+      const body = { full_name: f.full_name.trim(), dob: f.dob, gender: f.gender, phone: f.phone.trim() || undefined, address: f.address.trim() || undefined, consent: true, marketing_consent: marketing || undefined };
       if (minor) { body.guardian_name = f.guardian_name.trim(); body.guardian_phone = f.guardian_phone.trim(); }
-      if (cccd?.id_number) { body.id_number = cccd.id_number; body.id_type = cccd.id_type || 'cccd'; body.id_issued_date = cccd.id_issued_date || undefined; }
+      if (f.id_number.trim()) { body.id_number = f.id_number.trim(); body.id_type = f.id_type || 'cccd'; if (cccd?.id_issued_date) body.id_issued_date = cccd.id_issued_date; }
       if (confirmNew) body.confirm_new = true;
       const r = await raw('/api/reception/patients', 'POST', body);
       if (!r.ok) { setErr(r.data?.error || `Không đăng ký được (${r.status})`); return; }
@@ -86,7 +87,10 @@ export default function TtRegister({ params }) {
           </Field>
           <Check checked={yearOnly} onChange={(v) => { setYearOnly(v); set('dob', ''); }}>Chỉ biết năm sinh</Check>
           <Field label="Giới tính *"><Chips options={GENDERS} value={f.gender} onChange={(v) => set('gender', v)} label="Giới tính" /></Field>
-          <Field label="Số điện thoại *"><Input value={f.phone} inputMode="tel" onChange={(e) => set('phone', e.target.value)} maxLength={20} aria-label="Số điện thoại" /></Field>
+          <Field label="Số điện thoại (hoặc Số giấy tờ) *"><Input value={f.phone} inputMode="tel" onChange={(e) => set('phone', e.target.value)} maxLength={20} aria-label="Số điện thoại" /></Field>
+          <Field label="Loại giấy tờ"><Chips options={ID_TYPES} value={f.id_type} onChange={(v) => set('id_type', v)} label="Loại giấy tờ" /></Field>
+          <Field label="Số giấy tờ (hoặc SĐT) *"><Input value={f.id_number} onChange={(e) => set('id_number', e.target.value)} maxLength={20} placeholder="CCCD 12 số / CMND / Hộ chiếu" aria-label="Số giấy tờ" /></Field>
+          <p className="pa-muted">Bắt buộc nhập ít nhất 1 trong 2: Số điện thoại hoặc Số giấy tờ.</p>
           <Field label="Địa chỉ"><Input value={f.address} onChange={(e) => set('address', e.target.value)} maxLength={300} aria-label="Địa chỉ" /></Field>
           {minor ? (
             <>

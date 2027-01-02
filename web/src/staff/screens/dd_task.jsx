@@ -1,4 +1,4 @@
-﻿// Điều dưỡng: một thủ thuật được giao (dd_task?id=ID). Làm xong -> ghi kết quả (cần có mạng, không xếp hàng khi mất mạng).
+// Điều dưỡng: một thủ thuật được giao (dd_task?id=ID). Làm xong -> ghi kết quả (cần có mạng, không xếp hàng khi mất mạng).
 import { useState } from 'react';
 import { api, go, toast, useApi, useAction, date } from '../lib.js';
 import { Screen, Section, Load, Btn, Badge, Item, Field, Textarea, ask } from '../ui.js';

@@ -1,48 +1,48 @@
 {
     "module": "finance",
-    "note": "CÃ¡c khÃ³a module finance Ä‘á»c qua q.legal (cÃ³ máº·c Ä‘á»‹nh trong code, cáº£nh bÃ¡o má»™t láº§n khi thiáº¿u). ChÆ°a cÃ³ trong config/legal-params.json; phÃ¡p cháº¿/káº¿ toÃ¡n thÃªm vÃ o file Ä‘Ã³. Cá»™t status: policy = chÃ­nh sÃ¡ch ná»™i bá»™ (khÃ´ng pháº£i sá»‘ liá»‡u phÃ¡p lÃ½, chá»§ phÃ²ng khÃ¡m quyáº¿t Ä‘á»‹nh); legal-unverified = cÃ³ cÄƒn cá»© phÃ¡p lÃ½ nhÆ°ng CHÆ¯A Ä‘á»‘i chiáº¿u vÄƒn báº£n gá»‘c.",
+    "note": "Các khóa module finance đọc qua q.legal (có mặc định trong code, cảnh báo một lần khi thiếu). Chưa có trong config/legal-params.json; pháp chế/kế toán thêm vào file đó. Cột status: policy = chính sách nội bộ (không phải số liệu pháp lý, chủ phòng khám quyết định); legal-unverified = có căn cứ pháp lý nhưng CHƯA đối chiếu văn bản gốc.",
     "keys": [
         {
             "key": "finance.cashier_discount_max_pct",
             "value": 5,
-            "basis": "Quy cháº¿ ná»™i bá»™: % giáº£m giÃ¡ tá»‘i Ä‘a thu ngÃ¢n tá»± Ã¡p, vÆ°á»£t cáº§n quáº£n lÃ½ duyá»‡t",
+            "basis": "Quy chế nội bộ: % giảm giá tối đa thu ngân tự áp, vượt cần quản lý duyệt",
             "status": "policy"
         },
         {
             "key": "finance.expense_approval_limit",
             "value": 5000000,
-            "basis": "Quy cháº¿ ná»™i bá»™: phiáº¿u chi vÆ°á»£t má»©c (VND) cáº§n quáº£n lÃ½ duyá»‡t",
+            "basis": "Quy chế nội bộ: phiếu chi vượt mức (VND) cần quản lý duyệt",
             "status": "policy"
         },
         {
             "key": "finance.advance_low_threshold",
             "value": 500000,
-            "basis": "Quy cháº¿ ná»™i bá»™: ngÆ°á»¡ng cáº£nh bÃ¡o sá»‘ dÆ° táº¡m á»©ng tháº¥p (VND)",
+            "basis": "Quy chế nội bộ: ngưỡng cảnh báo số dư tạm ứng thấp (VND)",
             "status": "policy"
         },
         {
             "key": "finance.alert_discount_pct",
             "value": 20,
-            "basis": "Quy cháº¿ ná»™i bá»™: ngÆ°á»¡ng cáº£nh bÃ¡o giáº£m giÃ¡ báº¥t thÆ°á»ng (%)",
+            "basis": "Quy chế nội bộ: ngưỡng cảnh báo giảm giá bất thường (%)",
             "status": "policy"
         },
         {
             "key": "finance.alert_refund_count",
             "value": 3,
-            "basis": "Quy cháº¿ ná»™i bá»™: sá»‘ yÃªu cáº§u hoÃ n tiá»n/ngÆ°á»i trong ká»³ gÃ¢y cáº£nh bÃ¡o",
+            "basis": "Quy chế nội bộ: số yêu cầu hoàn tiền/người trong kỳ gây cảnh báo",
             "status": "policy"
         },
         {
             "key": "finance.alert_shift_diff",
             "value": 100000,
-            "basis": "Quy cháº¿ ná»™i bá»™: chÃªnh lá»‡ch chá»‘t ca gÃ¢y cáº£nh bÃ¡o (VND)",
+            "basis": "Quy chế nội bộ: chênh lệch chốt ca gây cảnh báo (VND)",
             "status": "policy"
         },
         {
             "key": "bhyt_copay.default_patient_share",
             "value": 0.2,
-            "basis": "Luáº­t BHYT 25/2008/QH12 sá»­a Ä‘á»•i bá»Ÿi 51/2024/QH15, Äiá»u 22. ÄÃ£ cÃ³ trong file; finance chá»‰ dÃ¹ng lÃ m máº·c Ä‘á»‹nh khi tháº» thiáº¿u má»©c hÆ°á»Ÿng",
-            "status": "exists (xÃ¡c minh chi tiáº¿t cÃ²n thiáº¿u)"
+            "basis": "Luật BHYT 25/2008/QH12 sửa đổi bởi 51/2024/QH15, Điều 22. Đã có trong file; finance chỉ dùng làm mặc định khi thẻ thiếu mức hưởng",
+            "status": "exists (xác minh chi tiết còn thiếu)"
         },
         {
             "key": "bhyt_copay.patient_share_by_benefit_level",
@@ -51,37 +51,37 @@
                 "95": 0.05,
                 "100": 0
             },
-            "basis": "Luáº­t BHYT Äiá»u 22 (má»©c hÆ°á»Ÿng 100%/95%/80%). ÄÃ£ cÃ³ trong file; finance Ä‘á»c Ä‘á»ƒ tÃ­nh Ä‘á»“ng chi tráº£ theo benefit_rate cá»§a tháº» (C-2)",
+            "basis": "Luật BHYT Điều 22 (mức hưởng 100%/95%/80%). Đã có trong file; finance đọc để tính đồng chi trả theo benefit_rate của thẻ (C-2)",
             "status": "exists"
         },
         {
             "key": "vat.drugs",
             "value": 0.05,
-            "basis": "Luáº­t Thuáº¿ GTGT 48/2024/QH15 Äiá»u 9. ÄÃ£ cÃ³ trong file; finance cáº£nh bÃ¡o khi thiáº¿u",
-            "status": "exists (CHÆ¯A xÃ¡c minh toÃ n vÄƒn)"
+            "basis": "Luật Thuế GTGT 48/2024/QH15 Điều 9. Đã có trong file; finance cảnh báo khi thiếu",
+            "status": "exists (CHƯA xác minh toàn văn)"
         },
         {
             "key": "bhyt.card_no_pattern",
             "value": "^[A-Z]{2}\\d{13}$",
-            "basis": "Äá»‹nh dáº¡ng sá»‘ tháº» BHYT 15 kÃ½ tá»± (2 chá»¯ + 13 sá»‘) theo hÆ°á»›ng dáº«n cá»§a BHXH Viá»‡t Nam; cáº§n Ä‘á»‘i chiáº¿u vÄƒn báº£n hiá»‡n hÃ nh",
+            "basis": "Định dạng số thẻ BHYT 15 ký tự (2 chữ + 13 số) theo hướng dẫn của BHXH Việt Nam; cần đối chiếu văn bản hiện hành",
             "status": "legal-unverified"
         },
         {
             "key": "e_invoice.symbol_pattern",
             "value": "^[CK]\\d{2}[TDLM][A-Z]{2}$",
-            "basis": "KÃ½ hiá»‡u hÃ³a Ä‘Æ¡n theo TT 78/2021/TT-BTC. TT 91/2026/TT-BTC (hiá»‡u lá»±c 01/07/2026) Ä‘Ã£ thay tháº¿ khung cÅ©; quy táº¯c kÃ½ hiá»‡u má»›i CHÆ¯A xÃ¡c minh Ä‘Æ°á»£c tá»« vÄƒn báº£n gá»‘c",
+            "basis": "Ký hiệu hóa đơn theo TT 78/2021/TT-BTC. TT 91/2026/TT-BTC (hiệu lực 01/07/2026) đã thay thế khung cũ; quy tắc ký hiệu mới CHƯA xác minh được từ văn bản gốc",
             "status": "legal-unverified"
         },
         {
             "key": "e_invoice.tax_code_pattern",
             "value": "^\\d{10}(-?\\d{3})?$",
-            "basis": "MÃ£ sá»‘ thuáº¿ 10 hoáº·c 13 sá»‘ (Luáº­t Quáº£n lÃ½ thuáº¿)",
+            "basis": "Mã số thuế 10 hoặc 13 số (Luật Quản lý thuế)",
             "status": "legal-unverified"
         },
         {
             "key": "e_invoice.xml_version",
             "value": "2.0.0",
-            "basis": "PhiÃªn báº£n báº£n ghi XML (tháº» PBan) theo Ä‘áº·c táº£ cÅ© cá»§a cÆ¡ quan thuáº¿ (QÄ 1450/QÄ-TCT sá»­a Ä‘á»•i). Äáº·c táº£ theo NÄ 254/2026 + TT 91/2026 chÆ°a láº¥y Ä‘Æ°á»£c: cáº­p nháº­t khi nhÃ  cung cáº¥p HÄÄT/cÆ¡ quan thuáº¿ cÃ´ng bá»‘",
+            "basis": "Phiên bản bản ghi XML (thẻ PBan) theo đặc tả cũ của cơ quan thuế (QĐ 1450/QĐ-TCT sửa đổi). Đặc tả theo NĐ 254/2026 + TT 91/2026 chưa lấy được: cập nhật khi nhà cung cấp HĐĐT/cơ quan thuế công bố",
             "status": "legal-unverified"
         },
         {

@@ -1,4 +1,4 @@
-﻿// Sổ quỹ tiền mặt / tiền gửi, phiếu thu - chi nội bộ.
+// Sổ quỹ tiền mặt / tiền gửi, phiếu thu - chi nội bộ.
 module.exports = function (r, ctx, H) {
   const { db, L, CASH, BOOK, CATEGORIES } = H;
   const { isMgr, posInt } = L;

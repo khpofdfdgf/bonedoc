@@ -1,13 +1,13 @@
-﻿// Cáº¥u hÃ¬nh Vite cho giao diá»‡n React.
-//   npm run build            -> web/dist (mÃ¡y chá»§ Node phá»¥c vá»¥ thÆ° má»¥c nÃ y)
-//   npm run dev              -> http://127.0.0.1:5173, chuyá»ƒn /api sang mÃ¡y chá»§ á»Ÿ 127.0.0.1:3000 (Ä‘á»•i báº±ng API_TARGET)
-// Biáº¿n mÃ´i trÆ°á»ng (dÃ¹ng khi kiá»ƒm tra riÃªng má»™t nhÃ³m trang, xem scripts/ui-check.js):
-//   WEB_OUT=<thÆ° má»¥c>           thÆ° má»¥c ra (máº·c Ä‘á»‹nh web/dist)
-//   WEB_ENTRIES=index,platform   chá»‰ dá»±ng cÃ¡c trang HTML nÃ y (index, platform, patient, staff, kiosk, track, tv, booking, site)
-//   WEB_PAGES=k1,k2              chá»‰ Ä‘Æ°a cÃ¡c trang src/pages/<k>.jsx nÃ y vÃ o gÃ³i (trang khÃ¡c bÃ¡o "chÆ°a cÃ³ giao diá»‡n")
-//   WEB_PLATFORM_PAGES=k1,k2     nhÆ° trÃªn cho src/platform/pages
-//   WEB_PATIENT_SCREENS / WEB_PATIENT_CARDS   nhÆ° trÃªn cho app bá»‡nh nhÃ¢n (src/patient/screens, src/patient/cards)
-//   WEB_STAFF_SCREENS            nhÆ° trÃªn cho app nhÃ¢n viÃªn trÃªn Ä‘iá»‡n thoáº¡i (src/staff/screens)
+// Cấu hình Vite cho giao diện React.
+//   npm run build            -> web/dist (máy chủ Node phục vụ thư mục này)
+//   npm run dev              -> http://127.0.0.1:5173, chuyển /api sang máy chủ ở 127.0.0.1:3000 (đổi bằng API_TARGET)
+// Biến môi trường (dùng khi kiểm tra riêng một nhóm trang, xem scripts/ui-check.js):
+//   WEB_OUT=<thư mục>           thư mục ra (mặc định web/dist)
+//   WEB_ENTRIES=index,platform   chỉ dựng các trang HTML này (index, platform, patient, staff, kiosk, track, tv, booking, site)
+//   WEB_PAGES=k1,k2              chỉ đưa các trang src/pages/<k>.jsx này vào gói (trang khác báo "chưa có giao diện")
+//   WEB_PLATFORM_PAGES=k1,k2     như trên cho src/platform/pages
+//   WEB_PATIENT_SCREENS / WEB_PATIENT_CARDS   như trên cho app bệnh nhân (src/patient/screens, src/patient/cards)
+//   WEB_STAFF_SCREENS            như trên cho app nhân viên trên điện thoại (src/staff/screens)
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
@@ -18,13 +18,14 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const ENTRIES = {
   index: 'index.html',
   platform: 'platform.html',
+  ide: 'ide.html',
   patient: 'patient.html',
   staff: 'staff.html',
   kiosk: 'modules/queue_kiosk.html',
   track: 'modules/queue_track.html',
   tv: 'modules/queue_tv.html',
   booking: 'modules/reception_booking.html',
-  // Trang web cÃ´ng khai (Äá»£t 6): /pk/<MÃƒ>, /phan-mem, /tai-app (mÃ¡y chá»§: core/site-html.js; giao diá»‡n: src/site)
+  // Trang web công khai (Đợt 6): /pk/<MÃ>, /phan-mem, /tai-app (máy chủ: core/site-html.js; giao diện: src/site)
   site: 'site.html',
 };
 const list = (v) => (v ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : null);
@@ -39,8 +40,8 @@ function entries() {
   return out;
 }
 
-// MÃ´-Ä‘un áº£o: báº£ng { khÃ³a: () => import(trang) } tá»« cÃ¡c tá»‡p <khÃ³a>.jsx á»Ÿ thÆ° má»¥c cáº¥p 1 (thÆ° má»¥c con lÃ  mÃ£ dÃ¹ng chung).
-// Lá»c báº±ng biáº¿n mÃ´i trÆ°á»ng Ä‘á»ƒ má»™t trang Ä‘ang viáº¿t dá»Ÿ cá»§a nhÃ³m khÃ¡c khÃ´ng lÃ m há»ng báº£n dá»±ng kiá»ƒm tra.
+// Mô-đun ảo: bảng { khóa: () => import(trang) } từ các tệp <khóa>.jsx ở thư mục cấp 1 (thư mục con là mã dùng chung).
+// Lọc bằng biến môi trường để một trang đang viết dở của nhóm khác không làm hỏng bản dựng kiểm tra.
 function pageRegistry(id, dirRel, envName) {
   const rid = '\0' + id;
   const dir = path.join(root, dirRel);
@@ -71,7 +72,7 @@ function pageRegistry(id, dirRel, envName) {
   };
 }
 
-// Khi cháº¡y dev: /platform -> platform.html, /app -> patient.html (giá»‘ng mÃ¡y chá»§ Node).
+// Khi chạy dev: /platform -> platform.html, /app -> patient.html (giống máy chủ Node).
 function devRoutes() {
   const alias = (req, from, to) => {
     if (req.url === from || req.url.startsWith(from + '?') || req.url.startsWith(from + '#') || req.url === from + '/') req.url = to + req.url.slice(from.length).replace(/^\//, '');
@@ -81,9 +82,10 @@ function devRoutes() {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         alias(req, '/platform', '/platform.html');
+        alias(req, '/ide', '/ide.html');
         alias(req, '/app', '/patient.html');
         alias(req, '/m', '/staff.html');
-        // trang web cÃ´ng khai: má»i trang con dÃ¹ng site.html (giao diá»‡n Ä‘á»c location.pathname)
+        // trang web công khai: mọi trang con dùng site.html (giao diện đọc location.pathname)
         if (/^\/(pk\/[^/?#]+|phan-mem|tai-app)(\/[^?#]*)?([?#].*)?$/.test(req.url)) req.url = '/site.html';
         next();
       });
@@ -100,10 +102,10 @@ export default defineConfig({
     react(),
     pageRegistry('virtual:pages', 'src/pages', 'WEB_PAGES'),
     pageRegistry('virtual:platform-pages', 'src/platform/pages', 'WEB_PLATFORM_PAGES'),
-    // App bá»‡nh nhÃ¢n: mÃ n hÃ¬nh src/patient/screens/<khÃ³a>.jsx (#<khÃ³a>), tháº» trang chá»§ src/patient/cards/<khÃ³a>.jsx
+    // App bệnh nhân: màn hình src/patient/screens/<khóa>.jsx (#<khóa>), thẻ trang chủ src/patient/cards/<khóa>.jsx
     pageRegistry('virtual:patient-screens', 'src/patient/screens', 'WEB_PATIENT_SCREENS'),
     pageRegistry('virtual:patient-cards', 'src/patient/cards', 'WEB_PATIENT_CARDS'),
-    // App nhÃ¢n viÃªn trÃªn Ä‘iá»‡n thoáº¡i (/m): mÃ n hÃ¬nh src/staff/screens/<khÃ³a>.jsx (#<khÃ³a>)
+    // App nhân viên trên điện thoại (/m): màn hình src/staff/screens/<khóa>.jsx (#<khóa>)
     pageRegistry('virtual:staff-screens', 'src/staff/screens', 'WEB_STAFF_SCREENS'),
     devRoutes(),
   ],

@@ -1,4 +1,4 @@
-﻿{
+{
   "module": "pa_booking / patient_booking (nhóm DK, Đợt 3)",
   "note": "Đọc bằng ctx.legal.get().patient_app_booking?.<khóa> (phòng khám) hoặc require('core/legal').get().patient_app_booking?.<khóa> (nền tảng). KHÔNG sửa config/legal-params.json; pháp chế/luật sư cần duyệt các mục dưới. Mốc luật lấy từ báo chí, chưa đối chiếu văn bản gốc.",
   "keys_to_add": [

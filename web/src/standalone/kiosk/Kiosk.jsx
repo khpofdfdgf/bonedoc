@@ -82,11 +82,11 @@ export default function Kiosk() {
   };
 
   const sendId = () => {
-    const v = val.replace(/\D/g, ''); if (v.length < 9) return setMsg(t('enter'));
-    identify(v.length === 12 || (v.length === 9 && !/^0/.test(v)) ? { id_number: v } : { phone: v });
+    const v = val.trim(); if (v.replace(/\D/g, '').length < 6 && !/^BN\d{4,}$/i.test(v)) return setMsg(t('enter'));
+    identify({ code: v });
   };
 
-  // QR CCCD: số CCCD là phần đầu của chuỗi (chỉ dùng số này để tra hồ sơ, không hiển thị)
+  // QR CCCD / mã hẹn / mã bệnh nhân
   const startCam = async () => {
     try {
       const det = new window.BarcodeDetector({ formats: ['qr_code'] });
@@ -97,7 +97,12 @@ export default function Kiosk() {
       v.srcObject = st; await v.play(); document.getElementById('camv').hidden = false;
       const loop = async () => {
         if (!live || screenRef.current !== 'id') return;
-        try { const r = await det.detect(v); const id = r[0]?.rawValue.split('|')[0]; if (/^\d{12}$/.test(id || '')) { stopCam(); identify({ id_number: id }); return; } } catch { /* chờ khung hình */ }
+        try {
+          const r = await det.detect(v); const raw = String(r[0]?.rawValue || '').trim();
+          const id = raw.split('|')[0];
+          if (/^\d{12}$/.test(id || '')) { stopCam(); identify({ id_number: id }); return; }
+          if (/^APPT:(\d{9}|[A-Z2-9]{8})$/i.test(raw) || /^BN:BN\d{4,}$/i.test(raw)) { stopCam(); identify({ code: raw }); return; }
+        } catch { /* chờ khung hình */ }
         requestAnimationFrame(loop);
       };
       loop();
@@ -106,7 +111,9 @@ export default function Kiosk() {
 
   const quickSubmit = async (e) => {
     e.preventDefault(); const f = e.currentTarget;
-    const r = await kpost('/api/public/kiosk/register', { full_name: f.full_name.value, dob: f.dob.value, gender: f.gender.value, phone: f.phone.value, consent: f.consent.checked });
+    const phone = f.phone.value.trim(), idNumber = f.id_number.value.trim();
+    if (!phone && !idNumber) return setMsg(t('phoneOrIdErr'));
+    const r = await kpost('/api/public/kiosk/register', { full_name: f.full_name.value, dob: f.dob.value, gender: f.gender.value, phone: phone || undefined, id_number: idNumber || undefined, consent: f.consent.checked });
     if (!r.ok) return setMsg(r.data.error || t('err'));
     if (r.data.desk) return go('notfound');
     setSess({ session: r.data.session, cands: r.data.candidates, choice: 0, payer: '' }); go('rooms');
@@ -163,7 +170,9 @@ export default function Kiosk() {
         <label>{t('name')}<input name="full_name" required autoComplete="off" /></label>
         <label>{t('dob')}<input name="dob" inputMode="numeric" maxLength={4} required /></label>
         <label>{t('gender')}<select name="gender"><option value="female">{t('female')}</option><option value="male">{t('male')}</option></select></label>
-        <label>{t('phoneL')}<input name="phone" inputMode="tel" required /></label>
+        <label>{t('phoneL')}<input name="phone" inputMode="tel" /></label>
+        <label>{t('idL')}<input name="id_number" inputMode="numeric" maxLength={20} /></label>
+        <p className="sub">{t('phoneOrIdHint')}</p>
         <label className="chk"><input type="checkbox" name="consent" /> <span>{t('consent')}</span></label>
         <div className="btns"><button className="btn" id="s" type="submit">{t('send')}</button><Btn id="b" label={t('back')} cls="alt sm" onClick={reset} /></div>
         <Msg msg={msg} />
@@ -171,20 +180,41 @@ export default function Kiosk() {
     );
   } else if (screen === 'confirm') {
     const c = sess.cands[sess.choice];
-    body = (
-      <>
-        <h2>{t('hello')}, {c.name_masked}{c.birth_year ? ' (' + c.birth_year + ')' : ''}</h2><p className="sub">{t('confirm')}</p>
-        <div className="btns">
-          <Btn id="y" label={t('yes')} onClick={() => go('rooms')} />
-          <Btn id="n" label={t('no')} cls="alt" onClick={() => { if (sess.cands.length > sess.choice + 1) setSess({ ...sess, choice: sess.choice + 1 }); else reset(); }} />
-        </div>
-      </>
-    );
+    if (c.has_patient === false && c.appointment) {
+      body = (
+        <>
+          <h2>{t('hello')}, {c.name_masked}{c.birth_year ? ' (' + c.birth_year + ')' : ''}</h2>
+          <p className="sub">{t('apptCode')} <b>{c.appointment.code}</b> · {c.appointment.date} {c.appointment.time}</p>
+          <p className="warn">{t('unlinkedAppt')}</p>
+          <div className="btns"><Btn id="home" label={t('again')} onClick={reset} /></div>
+        </>
+      );
+    } else {
+      body = (
+        <>
+          <h2>{t('hello')}, {c.name_masked}{c.birth_year ? ' (' + c.birth_year + ')' : ''}</h2>
+          {c.appointment ? <p className="sub">{t('apptCode')} <b>{c.appointment.code}</b> · {c.appointment.date} {c.appointment.time}</p> : null}
+          <p className="sub">{t('confirm')}</p>
+          <div className="btns">
+            <Btn id="y" label={t('yes')} onClick={() => go('rooms')} />
+            <Btn id="n" label={t('no')} cls="alt" onClick={() => { if (sess.cands.length > sess.choice + 1) setSess({ ...sess, choice: sess.choice + 1 }); else reset(); }} />
+          </div>
+        </>
+      );
+    }
   } else if (screen === 'rooms') {
     const c = sess.cands[sess.choice], payer = sess.payer || (c.bhyt_valid ? 'bhyt' : 'self');
+    const apptCanCheckin = c.appointment && c.appointment.today !== false;
     body = (
       <>
-        {c.appointment && <><p className="sub">{t('appt')} <b>{c.appointment.time}</b>{c.appointment.doctor ? ' · ' + c.appointment.doctor : ''}</p><Btn id="appt" label={t('doAppt')} onClick={() => getTicket({ use_appointment: true })} /></>}
+        {c.appointment && (
+          <>
+            <p className="sub">{t('appt')} <b>{c.appointment.date && c.appointment.today === false ? c.appointment.date + ' ' : ''}{c.appointment.time}</b>{c.appointment.doctor ? ' · ' + c.appointment.doctor : ''}</p>
+            {apptCanCheckin
+              ? <Btn id="appt" label={t('doAppt')} onClick={() => getTicket({ use_appointment: true })} />
+              : <p className="warn">{t('apptNotToday')}</p>}
+          </>
+        )}
         {c.bhyt_valid && <div className="btns"><Btn id="pb" cls={'sm' + (payer === 'bhyt' ? '' : ' alt')} label={t('bhyt')} onClick={() => setSess({ ...sess, payer: 'bhyt' })} /><Btn id="ps" cls={'sm' + (payer === 'self' ? '' : ' alt')} label={t('self')} onClick={() => setSess({ ...sess, payer: 'self' })} /></div>}
         <h2>{t('room')}</h2>
         <div className="btns">{(cfg.rooms || []).map((r) => <button type="button" key={r.code} className="btn alt" data-room={r.code} onClick={() => getTicket({ room: r.code })}>{r.name || r.code}</button>)}</div>

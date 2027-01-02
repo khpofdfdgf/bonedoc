@@ -122,6 +122,11 @@ function randomCode(n = 8) {
   return [...b].map(x => al[x % al.length]).join('');
 }
 
+function randomAppointmentCode(digits = 9) {
+  const min = 10 ** (digits - 1);
+  return String(crypto.randomInt(min, min * 10)); // luôn đúng 9 chữ số, không bắt đầu bằng 0
+}
+
 function migrate(db) {
   db.exec(`
   CREATE TABLE IF NOT EXISTS patient_ext(
@@ -390,7 +395,7 @@ function routes(r, ctx) {
   const consentVersion = (q) => q.legal.data_protection?.consent_version ?? '1.0';
   const minorAge = (q) => q.legal.minor_guardian_age ?? 16;
 
-  function validatePatient(q, e) {
+  function validatePatient(q, e, opt = {}) {
     const err = [];
     if (!e.full_name) err.push('full_name: thiếu họ tên');
     const di = dobInfo(e.dob);
@@ -400,7 +405,8 @@ function routes(r, ctx) {
     const phoneOk = !!normPhone(e.phone), gPhoneOk = !!normPhone(e.guardian_phone);
     if (e.phone && !phoneOk) err.push('phone: số điện thoại không hợp lệ');
     if (e.guardian_phone && !gPhoneOk) err.push('guardian_phone: số điện thoại người giám hộ không hợp lệ');
-    if (!e.phone && !(age != null && age < (q.legal.child_phone_age ?? 14) && gPhoneOk)) err.push('phone: thiếu số điện thoại (trẻ dưới 14 tuổi có thể dùng SĐT người thân)');
+    const hasId = !!(opt.hasId || e.has_national_id);
+    if (!e.phone && !hasId && !(age != null && age < (q.legal.child_phone_age ?? 14) && gPhoneOk)) err.push('phone: cần nhập số điện thoại hoặc số giấy tờ (CCCD/CMND/Hộ chiếu)');
     if (age != null && age < minorAge(q) && (!e.guardian_name || !gPhoneOk)) err.push(`guardian_name: trẻ dưới ${minorAge(q)} tuổi bắt buộc có người giám hộ (họ tên và SĐT)`);
     return { err, age };
   }
@@ -434,15 +440,16 @@ function routes(r, ctx) {
       guardian_phone: b.guardian_phone ? normPhone(b.guardian_phone) ?? String(b.guardian_phone) : null,
       guardian_relation: b.guardian_relation || null, allergy: b.allergy || null, medical_history: canSeeHealth(q) ? (b.medical_history || null) : null,   // tiếp tân ghi dị ứng khai lúc đăng ký, không nhập tiền sử bệnh
     };
-    const { err, age } = validatePatient(q, eff);
-    err.push(...lenErr(b, ['full_name', 'phone', 'email', 'address', 'dob']));
     let idCheck = null, nid = null;
+    const idErr = [];
     if (b.id_number) {
       const type = b.id_type || 'cccd';
       idCheck = checkId(type, b.id_number, eff.gender, eff.dob);
-      if (idCheck.err) err.push('id_number: ' + idCheck.err); else nid = idCheck.number;
+      if (idCheck.err) idErr.push('id_number: ' + idCheck.err); else nid = idCheck.number;
       eff.id_type = type; eff.id_issued_date = b.id_issued_date || null; eff.id_issued_place = b.id_issued_place || null;
     }
+    const { err, age } = validatePatient(q, eff, { hasId: !!nid });
+    err.push(...lenErr(b, ['full_name', 'phone', 'email', 'address', 'dob']), ...idErr);
     if (!b.consent && !opt.noConsent) err.push('consent: cần ghi nhận đồng ý xử lý dữ liệu cá nhân');
     if (err.length) fail(400, 'Dữ liệu chưa hợp lệ: ' + err.join('; '));
     const hash = nid ? C.blindHash(nid) : null;
@@ -654,14 +661,15 @@ function routes(r, ctx) {
     if (b.phone !== undefined) eff.phone = b.phone ? normPhone(b.phone) ?? String(b.phone) : null;
     if (b.guardian_name !== undefined) eff.guardian_name = b.guardian_name ? titleCase(b.guardian_name) : null;
     if (b.guardian_phone !== undefined) eff.guardian_phone = b.guardian_phone ? normPhone(b.guardian_phone) ?? String(b.guardian_phone) : null;
-    const { err } = validatePatient(q, eff);
-    err.push(...lenErr(b, ['full_name', 'phone', 'email', 'address', 'dob']));
     let nid = null, idCheck = null;
+    const idErr = [];
     if (b.id_number) {
       const type = b.id_type || db.get('SELECT id_type FROM patient_ext WHERE patient_id = ?', id)?.id_type || 'cccd';
       idCheck = checkId(type, b.id_number, eff.gender, eff.dob);
-      if (idCheck.err) err.push('id_number: ' + idCheck.err); else { nid = idCheck.number; eff.id_type = type; }
+      if (idCheck.err) idErr.push('id_number: ' + idCheck.err); else { nid = idCheck.number; eff.id_type = type; }
     }
+    const { err } = validatePatient(q, eff, { hasId: !!(nid || p.national_id_enc) });
+    err.push(...lenErr(b, ['full_name', 'phone', 'email', 'address', 'dob']), ...idErr);
     if (err.length) fail(400, 'Dữ liệu chưa hợp lệ: ' + err.join('; '));
     for (const k of ['full_name', 'dob', 'gender', 'phone', 'email', 'address', 'ethnicity', 'nationality', 'occupation', 'guardian_name', 'guardian_phone', 'guardian_relation', 'allergy', 'medical_history']) set(k, eff[k]);
     if (nid) {
@@ -1059,7 +1067,7 @@ function routes(r, ctx) {
       if (ov('doctor_id', doctorId)) fail(409, 'Khung giờ đã đầy: bác sĩ đã có lịch');
       if (room && ov('room', room)) fail(409, 'Khung giờ đã đầy: phòng đã có lịch');
       if (b.patient_id && ov('patient_id', Number(b.patient_id))) fail(409, 'Bệnh nhân đã có lịch hẹn chồng giờ');
-      let code; do code = randomCode(); while (db.get('SELECT 1 FROM appointments WHERE code = ?', code));
+      let code; do code = randomAppointmentCode(); while (db.get('SELECT 1 FROM appointments WHERE code = ?', code));
       const hist = JSON.stringify([{ at: nowLocal(), by: user?.username ?? 'public', action: 'create' }]);
       const { id } = db.run(`INSERT INTO appointments(code, branch_id, service_id, patient_id, guest_name, guest_phone, guest_dob, doctor_id, room, start_at, end_at, duration_min, status, reason, notes, source, followup_id, history, created_by, consent_version, consent_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, branch, sid, b.patient_id ? Number(b.patient_id) : null, b.guest_name ?? null, b.guest_phone ?? null, b.guest_dob ?? null,
@@ -1827,15 +1835,22 @@ function routes(r, ctx) {
     // meta: { source: 'app'|'zalo', ip, auto_confirm (mặc định true với 'app'), max_days_ahead }
     book: (b, meta = {}) => {
       const source = meta.source === 'zalo' ? 'zalo' : 'app', q = svcQ(meta);
-      const phone = normPhone(b.phone), name = titleCase(b.full_name);
-      if (!name || !phone || !dobInfo(String(b.dob ?? ''))) fail(400, 'Cần họ tên, số điện thoại và ngày/năm sinh hợp lệ');
+      const hasPhone = b.phone != null && String(b.phone).trim() !== '';
+      const phone = hasPhone ? normPhone(b.phone) : null, name = titleCase(b.full_name);
+      if (hasPhone && !phone) fail(400, 'Số điện thoại không hợp lệ');
+      if (!name || !dobInfo(String(b.dob ?? '')) || (source !== 'app' && !phone)) fail(400, source === 'app' ? 'Cần họ tên và ngày/năm sinh hợp lệ' : 'Cần họ tên, số điện thoại và ngày/năm sinh hợp lệ');
       const cv = consentVersion(q);
       if (String(b.consent_version ?? '') !== cv) fail(409, 'Nội dung đồng ý đã được cập nhật, vui lòng đọc lại và đồng ý', { consent_version: cv });
-      const le = lenErr({ full_name: b.full_name, phone: b.phone, reason: b.reason, dob: b.dob }, ['full_name', 'phone', 'reason', 'dob']);
+      const le = lenErr({ full_name: b.full_name, phone: hasPhone ? b.phone : null, reason: b.reason, dob: b.dob }, ['full_name', 'phone', 'reason', 'dob']);
       if (le.length) fail(400, le.join('; '));
       const maxOpen = q.legal.public_booking?.max_open_per_phone ?? 3;
-      const open = db.get(`SELECT COUNT(*) n FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id WHERE a.status IN ('pending','confirmed') AND a.start_at >= ? AND (a.guest_phone_hash = ph_hash(?) OR p.phone_hash = ph_hash(?))`, nowLocal(), phone, phone).n;
-      if (open >= maxOpen) fail(409, `Mỗi số điện thoại chỉ có tối đa ${maxOpen} lịch chưa khám cùng lúc`);
+      if (phone) {
+        const open = db.get(`SELECT COUNT(*) n FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id WHERE a.status IN ('pending','confirmed') AND a.start_at >= ? AND (a.guest_phone_hash = ph_hash(?) OR p.phone_hash = ph_hash(?))`, nowLocal(), phone, phone).n;
+        if (open >= maxOpen) fail(409, `Mỗi số điện thoại chỉ có tối đa ${maxOpen} lịch chưa khám cùng lúc`);
+      } else if (source === 'app' && meta.audit?.account_id) {
+        const open = db.get(`SELECT COUNT(*) n FROM pa_app_appointments x JOIN appointments a ON a.id = x.appointment_id WHERE x.account_id = ? AND a.status IN ('pending','confirmed') AND a.start_at >= ?`, Number(meta.audit.account_id), nowLocal()).n;
+        if (open >= maxOpen) fail(409, `Mỗi tài khoản chỉ có tối đa ${maxOpen} lịch chưa khám cùng lúc`);
+      }
       const maxDays = meta.max_days_ahead ?? q.legal.public_booking?.max_days_ahead ?? 60;
       if (isLocal(b.start_at) && b.start_at.slice(0, 10) > addDays(today(), maxDays)) fail(400, `Chỉ đặt trước tối đa ${maxDays} ngày`);
       // Không cho chọn bác sĩ (mặc định) hoặc "bác sĩ nào cũng được": xếp bác sĩ còn trống đúng giờ đó (trong chi nhánh đã chọn nếu có).
@@ -1922,7 +1937,7 @@ module.exports = {
     { key: 'followups_recall', label: 'Gọi lại bỏ hẹn', roles: ['receptionist', 'manager'], icon: 'phone', group: 'reception', order: 10 },
     { key: 'appointments_report', label: 'Báo cáo tiếp đón', roles: ['manager'], icon: 'chart', group: 'reception', order: 20 },
     { key: 'queue_rooms', label: 'Phòng & thiết bị', roles: ['manager'], icon: 'building', group: 'reception', order: 30 },
-    { key: 'queue_kiosks', label: 'Kiosk & màn hình TV', roles: ['manager'], icon: 'layout-template', group: 'reception', order: 40 },
+    { key: 'queue_kiosks', label: 'Kiosk & màn hình TV', roles: ['manager', 'tech_admin'], icon: 'layout-template', group: 'reception', order: 40 },
     { key: 'patients_import', label: 'Nhập/xuất hồ sơ', roles: ['perm:reception.import_patients', 'perm:reception.export_patients'], icon: 'upload', group: 'reception', order: 50 },
   ],
   permissions: { 'reception.import_patients': { label: 'Nhập hồ sơ bệnh nhân hàng loạt từ Excel/CSV', roles: ['manager'] }, 'reception.export_patients': { label: 'Xuất danh sách bệnh nhân (ghi nhật ký, cần mục đích)', roles: ['manager'] },

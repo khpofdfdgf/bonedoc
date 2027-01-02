@@ -28,7 +28,7 @@ const SESSION_HOURS = 8, IDLE_MIN = Number(process.env.PLATFORM_IDLE_MINUTES || 
 // Đường dẫn gọn -> tệp HTML của bản dựng: /platform (cổng admin hệ thống), /app (app bệnh nhân).
 // /m: app nhân viên trên điện thoại (theo vai trò: KTV, bác sĩ, điều dưỡng, dược sĩ, tiếp tân, chủ/quản lý).
 // Gốc / là trang giới thiệu phần mềm (core/site-html.js); phần mềm nhân viên trên máy tính ở /quan-ly (STAFF_PATH).
-const STATIC_ALIAS = { '/platform': '/platform.html', '/app': '/patient.html', '/app/': '/patient.html', '/m/': '/staff.html', [STAFF_PATH]: '/index.html' };
+const STATIC_ALIAS = { '/platform': '/platform.html', '/ide': '/ide.html', '/ide/': '/ide.html', '/app': '/patient.html', '/app/': '/patient.html', '/m/': '/staff.html', [STAFF_PATH]: '/index.html' };
 // /m -> /m/: phạm vi service worker của app nhân viên là /m/ (phạm vi /m sẽ chứa cả /modules/*, /me... vì phạm vi so theo tiền tố chuỗi).
 const REDIRECT = { '/m': '/m/', [STAFF_PATH + '/']: STAFF_PATH, '/dang-nhap': STAFF_PATH };
 const CODE_RE = /^[A-Z0-9]{3,12}$/;

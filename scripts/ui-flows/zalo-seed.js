@@ -1,4 +1,4 @@
-﻿// Dữ liệu riêng cho kịch bản zalo: bác sĩ mẫu có hồ sơ nhân sự nhưng chưa xuất bản ca làm việc nên không còn giờ trống để đặt lịch.
+// Dữ liệu riêng cho kịch bản zalo: bác sĩ mẫu có hồ sơ nhân sự nhưng chưa xuất bản ca làm việc nên không còn giờ trống để đặt lịch.
 // Gỡ hồ sơ nhân sự của bác sĩ (trong CSDL của máy chủ tạm, chỉ ở thư mục --out): dịch vụ lịch làm việc coi là "chưa quản lý" và cho đặt theo giờ làm việc mặc định của phòng khám.
 const fs = require('node:fs');
 const path = require('node:path');

@@ -1,4 +1,4 @@
-﻿# Nhóm DK: đặt khám, lịch hẹn, số thứ tự, tái khám, cài app (Đợt 3)
+# Nhóm DK: đặt khám, lịch hẹn, số thứ tự, tái khám, cài app (Đợt 3)
 
 ## 1. Đã làm
 - Phòng khám: `modules/pa_booking.js` (bảng `pa_app_appointments`; dịch vụ `info/slots/book/appointments/appointment/cancel/queue/followups/onCheckin`).

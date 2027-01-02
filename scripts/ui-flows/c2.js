@@ -1,4 +1,4 @@
-﻿// Kịch bản nhóm C2 (chuyên môn): tra cứu bệnh án, sơ đồ răng + hình vẽ, đọc CĐHA (xem ảnh + chú thích), nhập kết quả XN,
+// Kịch bản nhóm C2 (chuyên môn): tra cứu bệnh án, sơ đồ răng + hình vẽ, đọc CĐHA (xem ảnh + chú thích), nhập kết quả XN,
 // ngoại tuyến (tải gói, lưu cục bộ, đồng bộ), báo cáo, đơn quốc gia.
 //   node scripts/ui-check.js --build --pages clin_records,clin_dental,clin_imaging,clin_lab,clin_offline,clin_reports,clin_national --users none --flow scripts/ui-flows/c2.js --out "$env:KIROCREW_SCRATCH\react-c2\flow"
 const zlib = require('zlib');

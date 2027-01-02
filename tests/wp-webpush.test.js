@@ -1,4 +1,4 @@
-﻿// WP: Web Push không thư viện (modules/push/webpush.js): véc-tơ RFC 8291, VAPID, chống SSRF, gửi tới máy chủ đẩy giả.
+// WP: Web Push không thư viện (modules/push/webpush.js): véc-tơ RFC 8291, VAPID, chống SSRF, gửi tới máy chủ đẩy giả.
 process.env.CLINIC_KEY = process.env.CLINIC_KEY || 'a'.repeat(64);
 const { test } = require('node:test');
 const assert = require('node:assert');

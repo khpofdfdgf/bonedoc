@@ -31,7 +31,7 @@ function partnerRoleOf(u) {
   if (!m) return null;
   return m[u.partner_role] ? u.partner_role : Object.keys(m)[0];
 }
-const NOT_BY_ADMIN = new Set(['owner', 'admin', 'partner']);   // admin khu vực không cấp được
+const NOT_BY_ADMIN = new Set(['owner', 'admin', 'tech_admin', 'partner']);   // admin khu vực không cấp được
 const NOT_BY_OWNER = new Set(['owner', 'partner']);            // 'partner' chỉ gán qua kind=partner
 const USER_COLS = 'id, username, full_name, roles, branch_id, kind, partner_type, partner_id, partner_role, practice_license_no, license_expires_at, active, expires_at, totp_enabled, email, phone_enc AS phone, must_change_password, created_at';
 
