@@ -81,6 +81,7 @@ function EditForm({ t, plans, sts, base, refresh }) {
         <Field label="Mua thêm khu vực">{numIn('extra_regions', t.extra_regions)}</Field>
         <Field label="Mua thêm tài khoản nhân viên">{numIn('extra_users', t.extra_users)}</Field>
         <Field label="Mua thêm tài khoản đối tác">{numIn('extra_partners', t.extra_partners)}</Field>
+        <Field label="Thêm dung lượng mã Kiosk (KB)">{numIn('extra_kiosk_code_kb', t.extra_kiosk_code_kb)}</Field>
         {txt('Hết dùng thử', 'trial_ends_at', t.trial_ends_at, 'date')}
         {txt('Hết kỳ thuê bao', 'period_end', t.period_end, 'date')}
         {txt('Mã số thuế', 'tax_code', t.tax_code)}

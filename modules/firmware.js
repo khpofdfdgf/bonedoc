@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { detectToolchain, createBuildManager } = require('./firmware/builder');
+const { getKioskCodeLimits, kioskCodeLimitError } = require('../core/kiosk-limits');
 
 const ADM = ['perm:firmware.manage'];
 const BUILD = ['perm:firmware.build'];
@@ -502,10 +503,14 @@ module.exports = {
       const platformioIni = String(opts.platformio_ini ?? q.body.platformio_ini ?? '');
       const requireConfigH = opts.requireConfigH !== false;
 
+      const kioskLim = getKioskCodeLimits(q.tenant);
+      const maxConfigBytes = Math.max(256 * 1024, kioskLim.bytes);
       if (!name || name.length > 100) fail(400, 'Tên firmware phải từ 1 đến 100 ký tự', { field: 'name' });
       if (!version || version.length > 40) fail(400, 'Phiên bản phải từ 1 đến 40 ký tự', { field: 'version' });
-      if ((requireConfigH && !configH) || configH.length > 128000 || configH.includes('\0')) fail(400, 'Nội dung config.h không hợp lệ');
-      if (!mainCpp || mainCpp.length > 256000 || mainCpp.includes('\0')) fail(400, 'Nội dung mã nguồn .ino/.cpp không hợp lệ');
+      if ((requireConfigH && !configH) || configH.includes('\0')) fail(400, 'Nội dung config.h không hợp lệ');
+      if (Buffer.byteLength(configH, 'utf8') > maxConfigBytes) fail(413, kioskCodeLimitError('config.h', Buffer.byteLength(configH, 'utf8'), kioskLim));
+      if (!mainCpp || mainCpp.includes('\0')) fail(400, 'Nội dung mã nguồn .ino/.cpp không hợp lệ');
+      if (Buffer.byteLength(mainCpp, 'utf8') > kioskLim.bytes) fail(413, kioskCodeLimitError('Mã nguồn .ino/.cpp', Buffer.byteLength(mainCpp, 'utf8'), kioskLim));
       if (platformioIni.length > 32000 || platformioIni.includes('\0')) fail(400, 'Nội dung platformio.ini không hợp lệ');
 
       const buildRoot = path.join(ensureFirmwareDir(), '.build');
@@ -632,6 +637,6 @@ module.exports = {
       return { ok, job: builder.getJob() };
     });
 
-    r.post('/api/adm/firmware/build', BUILD, (q) => triggerBuild(q));
+    r.post('/api/adm/firmware/build', BUILD, (q) => triggerBuild(q), { maxBody: MAX_BODY_BYTES });
   },
 };

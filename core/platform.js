@@ -34,10 +34,10 @@ const REDIRECT = { '/m': '/m/', [STAFF_PATH + '/']: STAFF_PATH, '/dang-nhap': ST
 const CODE_RE = /^[A-Z0-9]{3,12}$/;
 // Tính năng theo gói. Hóa đơn điện tử có ở MỌI gói: bán dịch vụ phải xuất hóa đơn điện tử theo quy định.
 const DEFAULT_PLANS = [
-  { code: 'trial', name: 'Dùng thử 30 ngày', price_month: 0, price_year: 0, max_regions: 1, max_users: 10, max_partners: 2, sort: 0, features: ['einvoice', 'crm', 'delivery', 'reports', 'patient_app'] },
-  { code: 'basic', name: 'Cơ bản', price_month: 790000, price_year: 7900000, max_regions: 1, max_users: 10, max_partners: 2, sort: 1, features: ['einvoice'] },
-  { code: 'standard', name: 'Chuẩn', price_month: 1990000, price_year: 19900000, max_regions: 3, max_users: 30, max_partners: 10, sort: 2, features: ['einvoice', 'crm', 'delivery', 'reports', 'patient_app'] },
-  { code: 'pro', name: 'Chuyên nghiệp', price_month: 4990000, price_year: 49900000, max_regions: 10, max_users: 100, max_partners: null, sort: 3, features: ['einvoice', 'crm', 'delivery', 'reports', 'region_links', 'partner_sales', 'api', 'patient_app'] },
+  { code: 'trial', name: 'Dùng thử 30 ngày', price_month: 0, price_year: 0, max_regions: 1, max_users: 10, max_partners: 2, max_kiosk_code_kb: 1024, sort: 0, features: ['einvoice', 'crm', 'delivery', 'reports', 'patient_app'] },
+  { code: 'basic', name: 'Cơ bản', price_month: 790000, price_year: 7900000, max_regions: 1, max_users: 10, max_partners: 2, max_kiosk_code_kb: 512, sort: 1, features: ['einvoice'] },
+  { code: 'standard', name: 'Chuẩn', price_month: 1990000, price_year: 19900000, max_regions: 3, max_users: 30, max_partners: 10, max_kiosk_code_kb: 1024, sort: 2, features: ['einvoice', 'crm', 'delivery', 'reports', 'patient_app'] },
+  { code: 'pro', name: 'Chuyên nghiệp', price_month: 4990000, price_year: 49900000, max_regions: 10, max_users: 100, max_partners: null, max_kiosk_code_kb: null, sort: 3, features: ['einvoice', 'crm', 'delivery', 'reports', 'region_links', 'partner_sales', 'api', 'patient_app'] },
 ];
 const FEATURES = { einvoice: 'Hóa đơn điện tử', crm: 'Khách hàng (CRM)', delivery: 'Giao thuốc', reports: 'Báo cáo quản trị', region_links: 'Liên khu vực', partner_sales: 'Cổng đối tác mua thuốc', api: 'API tích hợp',
   patient_app: 'App bệnh nhân & Zalo' };
@@ -69,11 +69,11 @@ function openPlatformDb(file) {
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL, last_seen TEXT, ip TEXT);
   CREATE TABLE IF NOT EXISTS plans(
     code TEXT PRIMARY KEY, name TEXT NOT NULL, price_month INTEGER NOT NULL DEFAULT 0, price_year INTEGER NOT NULL DEFAULT 0,
-    max_regions INTEGER, max_users INTEGER, max_partners INTEGER, features TEXT NOT NULL DEFAULT '[]', active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0);
+    max_regions INTEGER, max_users INTEGER, max_partners INTEGER, max_kiosk_code_kb INTEGER, features TEXT NOT NULL DEFAULT '[]', active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS tenants(
     id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'trial',
     plan_code TEXT NOT NULL REFERENCES plans(code), db_path TEXT NOT NULL, dek_wrapped TEXT NOT NULL,
-    extra_regions INTEGER DEFAULT 0, extra_users INTEGER DEFAULT 0, extra_partners INTEGER DEFAULT 0,
+    extra_regions INTEGER DEFAULT 0, extra_users INTEGER DEFAULT 0, extra_partners INTEGER DEFAULT 0, extra_kiosk_code_kb INTEGER DEFAULT 0,
     tax_code TEXT, address TEXT, contact_name TEXT, contact_phone TEXT, contact_email TEXT,
     trial_ends_at TEXT, period_end TEXT, note TEXT, created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, closed_at TEXT);
   -- Nhật ký nền tảng: chỉ thêm.
@@ -88,9 +88,18 @@ function openPlatformDb(file) {
     reason TEXT, expires_at TEXT NOT NULL, revoked_at TEXT, used_by INTEGER, used_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   `);
   db.exec('CREATE TABLE IF NOT EXISTS platform_meta(key TEXT PRIMARY KEY, value TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP)');
+  if (!db.hasColumn('plans', 'max_kiosk_code_kb')) {
+    db.exec('ALTER TABLE plans ADD COLUMN max_kiosk_code_kb INTEGER');
+    for (const p of DEFAULT_PLANS) {
+      db.run('UPDATE plans SET max_kiosk_code_kb = ? WHERE code = ?', p.max_kiosk_code_kb ?? null, p.code);
+    }
+  }
+  if (!db.hasColumn('tenants', 'extra_kiosk_code_kb')) {
+    db.exec('ALTER TABLE tenants ADD COLUMN extra_kiosk_code_kb INTEGER DEFAULT 0');
+  }
   const fresh = !db.get('SELECT 1 FROM plans LIMIT 1');
-  for (const p of DEFAULT_PLANS) db.run('INSERT OR IGNORE INTO plans(code, name, price_month, price_year, max_regions, max_users, max_partners, features, sort) VALUES (?,?,?,?,?,?,?,?,?)',
-    p.code, p.name, p.price_month, p.price_year, p.max_regions, p.max_users, p.max_partners, JSON.stringify(p.features), p.sort);
+  for (const p of DEFAULT_PLANS) db.run('INSERT OR IGNORE INTO plans(code, name, price_month, price_year, max_regions, max_users, max_partners, max_kiosk_code_kb, features, sort) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    p.code, p.name, p.price_month, p.price_year, p.max_regions, p.max_users, p.max_partners, p.max_kiosk_code_kb ?? null, JSON.stringify(p.features), p.sort);
   for (const m of FEATURE_MIGRATIONS) {
     if (db.get('SELECT 1 FROM platform_meta WHERE key = ?', m.key)) continue;
     if (!fresh) for (const code of m.plans) {
@@ -152,7 +161,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     const p = planOf(row.plan_code) || { features: [], name: row.plan_code };
     const lim = (base, extra) => (base == null ? null : base + (extra || 0));
     return { code: row.code, name: row.name, status: row.status, plan_code: row.plan_code, plan_name: p.name, features: p.features,
-      limits: { regions: lim(p.max_regions, row.extra_regions), users: lim(p.max_users, row.extra_users), partners: lim(p.max_partners, row.extra_partners) },
+      limits: { regions: lim(p.max_regions, row.extra_regions), users: lim(p.max_users, row.extra_users), partners: lim(p.max_partners, row.extra_partners), kiosk_code_kb: lim(p.max_kiosk_code_kb, row.extra_kiosk_code_kb) },
       trial_ends_at: row.trial_ends_at, period_end: row.period_end,
       // Đã chấp nhận Thỏa thuận xử lý dữ liệu chưa (mô-đun billing đăng ký tenants.dpaAccepted); không có mô-đun thì coi như đã chấp nhận.
       dpaAccepted: () => (typeof tenants?.dpaAccepted === 'function' ? tenants.dpaAccepted(row.code) : true) };
@@ -351,7 +360,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
       if (b[k] == null || String(b[k]).trim() === '') fail(400, 'Nhập giá (gõ 0 nếu miễn phí)', { field: k });
       const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giá phải là số nguyên không âm', { field: k }); sets[k] = n;
     }
-    for (const k of ['max_regions', 'max_users', 'max_partners']) if (b[k] !== undefined) { if (b[k] === null || b[k] === '') sets[k] = null; else { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giới hạn phải là số nguyên không âm', { field: k }); sets[k] = n; } }
+    for (const k of ['max_regions', 'max_users', 'max_partners', 'max_kiosk_code_kb']) if (b[k] !== undefined) { if (b[k] === null || b[k] === '') sets[k] = null; else { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Giới hạn phải là số nguyên không âm', { field: k }); sets[k] = n; } }
     const feats = b.features !== undefined ? b.features : create ? ['einvoice'] : undefined;
     if (feats !== undefined) { const f = [...new Set([].concat(feats))]; if (f.some(x => !FEATURES[x])) fail(400, 'Tính năng không hợp lệ'); if (!f.includes('einvoice')) fail(400, 'Mọi gói phải có hóa đơn điện tử (bắt buộc theo quy định)'); sets.features = JSON.stringify(f); }
     if (b.active !== undefined) sets.active = b.active ? 1 : 0;
@@ -457,7 +466,7 @@ function createPlatform({ dataDir, publicDir = path.join(__dirname, '..', 'publi
     if (b.name !== undefined) sets.name = String(b.name).trim() || fail(400, 'Thiếu tên', { field: 'name' });
     if (b.plan_code !== undefined) { const p = planOf(b.plan_code); if (!p || !p.active) fail(400, 'Gói không hợp lệ', { field: 'plan_code' }); sets.plan_code = p.code; }
     if (b.status !== undefined) { if (!STATUSES[b.status]) fail(400, 'Trạng thái không hợp lệ', { field: 'status' }); sets.status = b.status; if (b.status === 'closed') sets.closed_at = new Date().toISOString(); }
-    for (const k of ['extra_regions', 'extra_users', 'extra_partners']) if (b[k] !== undefined) { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Số mua thêm không hợp lệ', { field: k }); sets[k] = n; }
+    for (const k of ['extra_regions', 'extra_users', 'extra_partners', 'extra_kiosk_code_kb']) if (b[k] !== undefined) { const n = Number(b[k]); if (!Number.isInteger(n) || n < 0) fail(400, 'Số mua thêm không hợp lệ', { field: k }); sets[k] = n; }
     for (const k of ['tax_code', 'address', 'contact_name', 'contact_phone', 'contact_email', 'trial_ends_at', 'period_end', 'note']) if (b[k] !== undefined) sets[k] = b[k] || null;
     const ks = Object.keys(sets); if (ks.length) pdb.run(`UPDATE tenants SET ${ks.map(k => k + ' = ?').join(', ')} WHERE code = ?`, ...ks.map(k => sets[k]), t.code);
     refresh(t.code); paudit(q.admin, q.ip, 'update_tenant', t.code, b); return { ok: true, info: infoOf(rowOf(t.code)) };

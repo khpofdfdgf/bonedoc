@@ -7,9 +7,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { detectToolchain } = require('./firmware/builder');
 const { createSandboxShell } = require('./ide/shell');
+const { getKioskCodeLimits, kioskCodeLimitError } = require('../core/kiosk-limits');
 
 const PERM = ['perm:ide.access'];
-const MAX_FILE_BYTES = 512 * 1024; // 512 KB / tệp văn bản
+const MAX_FILE_BYTES = 1024 * 1024; // 1 MB mặc định / tệp văn bản (theo gói cước)
+const MAX_BODY_BYTES = 24e6; // ~16 MB JSON cho phép lưu tệp mã nguồn lớn theo gói
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024; // 20 MB / sandbox phòng khám
 const MAX_FILES = 500;
 const MAX_DEPTH = 10;
@@ -286,6 +288,7 @@ module.exports = {
       const root = ensureSandbox();
       const stats = measureSandbox(root);
       const tc = detectToolchain();
+      const kioskLim = getKioskCodeLimits(q.tenant);
       return {
         clinic_code: q.tenant?.code || 'LOCAL',
         clinic_name: q.tenant?.name || 'Phòng khám',
@@ -296,7 +299,8 @@ module.exports = {
           roles: q.user.roles,
         },
         limits: {
-          max_file_bytes: MAX_FILE_BYTES,
+          max_file_bytes: kioskLim.bytes,
+          max_kiosk_code_kb: kioskLim.kb,
           max_total_bytes: MAX_TOTAL_BYTES,
           max_files: MAX_FILES,
           cmd_timeout_ms: CMD_TIMEOUT_MS,
@@ -341,7 +345,8 @@ module.exports = {
       if (!full) fail(404, 'Không tìm thấy tệp trong sandbox');
       const st = fs.lstatSync(full);
       if (!st.isFile()) fail(400, 'Đường dẫn này là thư mục, không phải tệp');
-      if (st.size > MAX_FILE_BYTES) fail(413, `Tệp vượt quá giới hạn chỉnh sửa (${Math.round(MAX_FILE_BYTES / 1024)} KB)`);
+      const kioskLim = getKioskCodeLimits(q.tenant);
+      if (st.size > kioskLim.bytes) fail(413, kioskCodeLimitError('Tệp mã nguồn', st.size, kioskLim));
       if (!isTextFile(rel)) fail(400, 'Chỉ hỗ trợ mở và chỉnh sửa tệp văn bản/mã nguồn');
       const content = fs.readFileSync(full, 'utf8');
       return { path: rel, content, size: st.size, mtime: st.mtime.toISOString() };
@@ -367,14 +372,15 @@ module.exports = {
       if (!isTextFile(rel)) fail(400, 'Phần mở rộng tệp không nằm trong danh sách mã nguồn được phép tạo');
       const content = String(q.body.content ?? '');
       const buf = Buffer.from(content, 'utf8');
-      if (buf.length > MAX_FILE_BYTES) fail(413, `Tệp vượt quá giới hạn ${Math.round(MAX_FILE_BYTES / 1024)} KB`);
-      if (stats.totalBytes + buf.length > MAX_TOTAL_BYTES) fail(413, 'Sandbox đã vượt giới hạn dung lượng (20 MB)');
+      const kioskLim = getKioskCodeLimits(q.tenant);
+      if (buf.length > kioskLim.bytes) fail(413, kioskCodeLimitError('Tệp mã nguồn', buf.length, kioskLim));
+      if (stats.totalBytes + buf.length > Math.max(MAX_TOTAL_BYTES, kioskLim.bytes)) fail(413, 'Sandbox đã vượt giới hạn dung lượng (20 MB)');
 
       fs.mkdirSync(path.dirname(full), { recursive: true, mode: 0o700 });
       fs.writeFileSync(full, buf, 'utf8');
       q.audit('ide_create', 'sandbox', rel, { size: buf.length });
       return { ok: true, path: rel, type: 'file', size: buf.length };
-    });
+    }, { maxBody: MAX_BODY_BYTES });
 
     r.put('/api/ide/file', PERM, (q) => {
       const root = ensureSandbox();
@@ -388,14 +394,15 @@ module.exports = {
 
       const content = String(q.body.content ?? '');
       const buf = Buffer.from(content, 'utf8');
-      if (buf.length > MAX_FILE_BYTES) fail(413, `Tệp vượt quá giới hạn ${Math.round(MAX_FILE_BYTES / 1024)} KB`);
+      const kioskLim = getKioskCodeLimits(q.tenant);
+      if (buf.length > kioskLim.bytes) fail(413, kioskCodeLimitError('Tệp mã nguồn', buf.length, kioskLim));
       const stats = measureSandbox(root);
-      if (stats.totalBytes - st.size + buf.length > MAX_TOTAL_BYTES) fail(413, 'Sandbox đã vượt giới hạn dung lượng (20 MB)');
+      if (stats.totalBytes - st.size + buf.length > Math.max(MAX_TOTAL_BYTES, kioskLim.bytes)) fail(413, 'Sandbox đã vượt giới hạn dung lượng (20 MB)');
 
       fs.writeFileSync(full, buf, 'utf8');
       q.audit('ide_save', 'sandbox', rel, { size: buf.length });
       return { ok: true, path: rel, size: buf.length, mtime: new Date().toISOString() };
-    });
+    }, { maxBody: MAX_BODY_BYTES });
 
     r.post('/api/ide/rename', PERM, (q) => {
       const root = ensureSandbox();

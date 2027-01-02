@@ -6,7 +6,7 @@ import { useAction, useApi } from '../../lib/hooks.js';
 import { Async, Button, FormGrid, Field, Icon, Muted, Tag } from '../../ui/index.js';
 import { usePlatform } from '../ctx.js';
 
-const BLANK = { code: '', name: '', price_month: null, price_year: null, max_regions: null, max_users: null, max_partners: null, features: ['einvoice'], active: 1 };
+const BLANK = { code: '', name: '', price_month: null, price_year: null, max_regions: null, max_users: null, max_partners: null, max_kiosk_code_kb: 1024, features: ['einvoice'], active: 1 };
 
 export default function Plans() {
   const plans = useApi('/api/platform/plans');
@@ -29,7 +29,7 @@ function PlanForm({ p, isNew = false, onDone }) {
   const [save, busy] = useAction(async (e) => {
     const o = formData(e.currentTarget);
     const body = { features: ['einvoice'] };
-    for (const k of ['name', 'price_month', 'price_year', 'max_regions', 'max_users', 'max_partners', 'active']) body[k] = o[k];
+    for (const k of ['name', 'price_month', 'price_year', 'max_regions', 'max_users', 'max_partners', 'max_kiosk_code_kb', 'active']) body[k] = o[k];
     for (const k of Object.keys(F)) if (k !== 'einvoice' && o['f_' + k]) body.features.push(k);
     if (isNew) return api('/api/platform/plans', 'POST', { ...body, code: String(o.code || '').trim().toLowerCase() });
     return api('/api/platform/plans/' + encodeURIComponent(p.code), 'PUT', body);
@@ -50,6 +50,7 @@ function PlanForm({ p, isNew = false, onDone }) {
         <Field label="Số khu vực tối đa">{num('max_regions', p.max_regions, 'Không giới hạn')}</Field>
         <Field label="Số tài khoản nhân viên tối đa">{num('max_users', p.max_users, 'Không giới hạn')}</Field>
         <Field label="Số tài khoản đối tác tối đa">{num('max_partners', p.max_partners, 'Không giới hạn')}</Field>
+        <Field label="Dung lượng mã nguồn Kiosk tối đa (KB)" hint="Để trống = không giới hạn (trần an toàn 16.384 KB).">{num('max_kiosk_code_kb', p.max_kiosk_code_kb, 'Không giới hạn')}</Field>
       </FormGrid>
       <div className="chips" role="group" aria-label={`Tính năng của ${label}`}>
         {Object.entries(F).map(([k, l]) => (
