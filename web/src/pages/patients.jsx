@@ -10,6 +10,7 @@ import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Select, Table, Tag, Toolbar, confirmBox, promptBox, toast } from '../ui/index.js';
 import QrScan from './reception/QrScan.jsx';
 import AppLinkPanel from './reception/AppLinkPanel.jsx';
+import KioskLinkPopup from './reception/KioskLinkPopup.jsx';
 import { Capture, ServerSvg, canWriteReception, sizeSvg } from './reception/common.jsx';
 
 const DRAFT = 'reception.patient_draft';
@@ -69,6 +70,7 @@ export default function Patients() {
       {view.mode === 'detail' && <PatientDetail key={view.id} id={view.id} canWrite={canWrite} onOpen={(id) => setView({ mode: 'detail', id })} onRegister={goRegister} />}
       {view.mode === 'new' && <NewPatient onCreated={(id) => { setView({ mode: 'detail', id }); search(q); }} onCancel={() => setView({ mode: 'none' })} />}
       {view.mode === 'dups' && <Duplicates onMerged={(id) => setView({ mode: 'detail', id })} />}
+      <KioskLinkPopup />
     </div>
   );
 }

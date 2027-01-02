@@ -41,7 +41,10 @@ export function generateConfigHeader(cfg) {
   const is8266 = b.chip === 'esp8266';
   const isColorTft = d.driver === 'ST7789' || d.driver === 'ST7735' || d.driver === 'ILI9341';
   const rot = Number(cfg.display_rotation) || 0;
+  const isAizawaPortrait = b.id === 'esp32s3_aizawa' && rot === 0 && t.id === 'xpt2046';
   const touchSwap = cfg.touch_swap_xy !== undefined ? (cfg.touch_swap_xy ? 1 : 0) : (rot % 2 === 1 ? 1 : 0);
+  const touchInvX = cfg.touch_invert_x !== undefined ? (cfg.touch_invert_x ? 1 : 0) : 0;
+  const touchInvY = cfg.touch_invert_y !== undefined ? (cfg.touch_invert_y ? 1 : 0) : (isAizawaPortrait ? 1 : 0);
 
   return `// Tự động sinh bởi BoneDoc Kiosk Studio
 // Board: ${b.label} | Màn hình: ${d.label} | Cảm ứng: ${t.label}
@@ -96,10 +99,10 @@ export function generateConfigHeader(cfg) {
 #define TOUCH_I2C_ADDR       ${touchAddr}
 #define TOUCH_ROTATION       ${Number(cfg.touch_rotation) || 0}
 #define TOUCH_SPI_HZ         1500000
-#define TOUCH_Z_MIN          ${Number(cfg.touch_z_min) || 220}
+#define TOUCH_Z_MIN          ${Number(cfg.touch_z_min) || 280}
 #define TOUCH_SWAP_XY        ${touchSwap}
-#define TOUCH_INVERT_X       ${cfg.touch_invert_x ? 1 : 0}
-#define TOUCH_INVERT_Y       ${cfg.touch_invert_y ? 1 : 0}
+#define TOUCH_INVERT_X       ${touchInvX}
+#define TOUCH_INVERT_Y       ${touchInvY}
 #define TOUCH_CAL_MIN_X      240
 #define TOUCH_CAL_MAX_X      3850
 #define TOUCH_CAL_MIN_Y      240
@@ -210,7 +213,7 @@ ${t.id === 'cst816s' ? '#include <CST816S.h>' : ''}
 #define TOUCH_SPI_HZ     1500000
 #endif
 #ifndef TOUCH_Z_MIN
-#define TOUCH_Z_MIN      220
+#define TOUCH_Z_MIN      280
 #endif
 #ifndef TOUCH_SWAP_XY
 #define TOUCH_SWAP_XY    0
@@ -413,20 +416,27 @@ unsigned long gLastPaperCheckMs = 0;
 int gLastPaperState = -1;
 String gSerialLine = "";
 
-// Trạng thái chạm (bắt sườn nhấn, tránh lặp phím)
+// Trạng thái chạm (máy trạng thái xác nhận nhấn/nhả chống rung và xuyên màn hình)
 bool gTouchWasDown = false;
+int gTouchDownCount = 0;
+int gTouchUpCount = 0;
 unsigned long gTouchDownMs = 0;
 unsigned long gLastTouchPollMs = 0;
 unsigned long gLastTouchTapMs = 0;
+unsigned long gTouchLockoutUntilMs = 0;
+bool gWaitTouchRelease = false;
 unsigned long gLastTestPrintMs = 0;
 int gTouchDownX = 0, gTouchDownY = 0;
+int gTouchStableX = 0, gTouchStableY = 0;
 bool gTechLongPressFired = false;
 
-// Trạng thái hiệu chỉnh cảm ứng 3 điểm
+// Trạng thái hiệu chỉnh cảm ứng 2 điểm
 int gCalStep = 0;
 int gCalRawX[2] = {0, 0};
 int gCalRawY[2] = {0, 0};
 bool gCalWaitingRelease = false;
+int gCalStableCount = 0;
+int gCalUpCount = 0;
 
 // Trạng thái nút vật lý trước đó (chống lặp)
 bool gPrevPhysBtn[7] = {false};
@@ -698,6 +708,11 @@ bool readTouchRawDirect(int &rx, int &ry, int &z1, int &z2, int &z, int &irqLeve
     rx = ry = z1 = z2 = z = 0;
     return false;
   }
+  // Khi phần cứng có chân PENIRQ (active LOW) đang ở HIGH -> chắc chắn không ai chạm, tránh nhiễu SPI gây bấm ảo
+  if (PIN_TOUCH_IRQ >= 0 && irqLevel == HIGH && gScreen != SCR_CALIBRATE) {
+    rx = ry = z1 = z2 = z = 0;
+    return false;
+  }
 
   // Đảm bảo TFT không giữ CS khi dùng chung SPI
   if (gTouchSpi == &SPI && PIN_TFT_CS >= 0) {
@@ -713,7 +728,7 @@ bool readTouchRawDirect(int &rx, int &ry, int &z1, int &z2, int &z, int &irqLeve
 
   // Đọc bỏ 1 mẫu đầu cho tụ điện màng cảm ứng ổn định
   xptTransfer12(0xD1);
-  delayMicroseconds(10);
+  delayMicroseconds(15);
 
   int sx[5], sy[5];
   for (int i = 0; i < 5; i++) {
@@ -746,8 +761,8 @@ bool readTouchRawDirect(int &rx, int &ry, int &z1, int &z2, int &z, int &irqLeve
   if ((z1 >= 4090 && z2 >= 4090) || (z1 == 0 && z2 == 0)) return false;
   if (z1 < gCfg.touchZMin || z1 >= 4050) return false;
   if (rx <= 10 || rx >= 4090 || ry <= 10 || ry >= 4090) return false;
-  // Loại bỏ gai nhiễu khi vừa nhấc tay (độ lệch 5 mẫu quá lớn)
-  if ((sx[4] - sx[0]) > 500 || (sy[4] - sy[0]) > 500) return false;
+  // Loại bỏ gai nhiễu quá lớn khi vừa nhấc tay (nới ngưỡng 900 để không bị liệt ở mép)
+  if ((sx[4] - sx[0]) > 900 || (sy[4] - sy[0]) > 900) return false;
   return true;
 }
 
@@ -1501,6 +1516,11 @@ void resetSession() {
   gScreen = SCR_HOME;
   gFocusIdx = 0;
   gLastActivityMs = millis();
+  gWaitTouchRelease = true;
+  gTouchLockoutUntilMs = millis() + 300;
+  gTouchDownCount = 0;
+  gTouchUpCount = 0;
+  gTouchWasDown = false;
   renderUi();
 }
 
@@ -1508,6 +1528,11 @@ void goScreen(ScreenId s) {
   gScreen = s;
   gFocusIdx = 0;
   gLastActivityMs = millis();
+  gWaitTouchRelease = true;
+  gTouchLockoutUntilMs = millis() + 300;
+  gTouchDownCount = 0;
+  gTouchUpCount = 0;
+  gTouchWasDown = false;
   renderUi();
 }
 
@@ -1853,6 +1878,8 @@ static void onNavButton(const char *cmd) {
 static void startCalibration() {
   gCalStep = 0;
   gCalWaitingRelease = true;
+  gCalStableCount = 0;
+  gCalUpCount = 0;
   gScreen = SCR_CALIBRATE;
   renderUi();
   Serial.println("[CAL] Bat dau hieu chinh cam ung. Cham giu tam TREN-TRAI, sau do DUOI-PHAI.");
@@ -1945,58 +1972,124 @@ ${isColorTft ? '      tft.fillCircle(sx, sy, 3, 0xFFE0);' : ''}
 
   if (gScreen == SCR_CALIBRATE) {
     if (gCalWaitingRelease) {
-      if (!down) gCalWaitingRelease = false;
+      if (!down) {
+        gCalUpCount++;
+        if (gCalUpCount >= 3) {
+          gCalWaitingRelease = false;
+          gCalUpCount = 0;
+          gCalStableCount = 0;
+          gTouchWasDown = false;
+        }
+      } else {
+        gCalUpCount = 0;
+      }
       return;
     }
-    if (down && !gTouchWasDown) {
-      gTouchWasDown = true;
-      gCalRawX[gCalStep] = rx;
-      gCalRawY[gCalStep] = ry;
-      Serial.printf("[CAL] Diem %d: RAW(%d,%d) Z1=%d Z2=%d\\n", gCalStep + 1, rx, ry, z1, z2);
-      beep(40);
-      gCalStep++;
-      gCalWaitingRelease = true;
-      if (gCalStep >= 2) finishCalibration();
-      else renderUi();
-    } else if (!down) {
+    if (down) {
+      gCalStableCount++;
+      if (gCalStableCount >= 2 && !gTouchWasDown) {
+        gTouchWasDown = true;
+        gCalRawX[gCalStep] = rx;
+        gCalRawY[gCalStep] = ry;
+        Serial.printf("[CAL] Diem %d: RAW(%d,%d) Z1=%d Z2=%d\\n", gCalStep + 1, rx, ry, z1, z2);
+        beep(40);
+        gCalStep++;
+        gCalWaitingRelease = true;
+        gCalUpCount = 0;
+        gCalStableCount = 0;
+        if (gCalStep >= 2) finishCalibration();
+        else renderUi();
+      }
+    } else {
+      gCalStableCount = 0;
       gTouchWasDown = false;
+    }
+    return;
+  }
+
+  // Bắt buộc nhả tay hoàn toàn sau khi chuyển màn hình (chặn tuyệt đối bấm 1 lần ăn 2 màn)
+  if (gWaitTouchRelease || (long)(now - gTouchLockoutUntilMs) < 0) {
+    if (!down) {
+      gTouchUpCount++;
+      if (gTouchUpCount >= 4 && (long)(now - gTouchLockoutUntilMs) >= 0) {
+        gWaitTouchRelease = false;
+        gTouchUpCount = 0;
+        gTouchDownCount = 0;
+        gTouchWasDown = false;
+      }
+    } else {
+      gTouchUpCount = 0;
     }
     return;
   }
 
   // Giữ góc phải trên (biểu tượng WiFi) 3 giây -> mở chế độ kiểm tra cảm ứng
   if (down) {
+    gTouchUpCount = 0;
+    gTouchDownCount++;
     if (!gTouchWasDown) {
-      gTouchWasDown = true;
-      gTouchDownMs = now;
-      gTouchDownX = sx; gTouchDownY = sy;
-      gTechLongPressFired = false;
-    } else if (!gTechLongPressFired && gTouchDownX > dispW() - 60 && gTouchDownY < 38 && (now - gTouchDownMs >= 3000)) {
-      gTechLongPressFired = true;
-      beep(120);
-      gScreen = SCR_TOUCH_TEST;
-      gLastActivityMs = now;
-      renderUi();
-      Serial.println("[TOUCH] Vao che do TEST_TOUCH (giu goc phai tren 3s)");
+      // Cần ít nhất 2 lần đọc liên tiếp (~40ms) mới xác nhận chạm thật (lọc nhiễu gai)
+      if (gTouchDownCount >= 2) {
+        gTouchWasDown = true;
+        gTouchDownMs = now;
+        gTouchDownX = sx; gTouchDownY = sy;
+        gTouchStableX = sx; gTouchStableY = sy;
+        gTechLongPressFired = false;
+      }
+    } else {
+      // Làm mượt tọa độ khi giữ tay (tránh lấy mẫu gai đầu tiên)
+      gTouchStableX = (gTouchStableX * 2 + sx) / 3;
+      gTouchStableY = (gTouchStableY * 2 + sy) / 3;
+      if (!gTechLongPressFired && gTouchDownX > dispW() - 60 && gTouchDownY < 38 && (now - gTouchDownMs >= 3000)) {
+        gTechLongPressFired = true;
+        gTouchLockoutUntilMs = now + 500;
+        beep(120);
+        gScreen = SCR_TOUCH_TEST;
+        gLastActivityMs = now;
+        renderUi();
+        Serial.println("[TOUCH] Vao che do TEST_TOUCH (giu goc phai tren 3s)");
+      }
     }
   } else {
-    if (gTouchWasDown && !gTechLongPressFired && (now - gLastTouchTapMs >= 120)) {
-      gLastTouchTapMs = now;
-      int tx = gTouchDownX, ty = gTouchDownY;
-      // Nới nhẹ vùng bấm ±4px giúp bấm dễ trên màn điện trở nhỏ
-      for (int i = 0; i < gBtnCount; i++) {
-        UiBtn &b = gBtns[i];
-        if (tx >= b.x - 4 && tx <= b.x + b.w + 4 && ty >= b.y - 4 && ty <= b.y + b.h + 4) {
-          gFocusIdx = i;
-${isColorTft ? '          drawButton(i, true);' : ''}
-          beep(25);
-          delay(45);
-          executeAction(b.act, b.val);
-          break;
+    gTouchDownCount = 0;
+    if (gTouchWasDown) {
+      gTouchUpCount++;
+      // Cần ít nhất 3 lần đọc liên tiếp không chạm (~60ms) mới xác nhận nhả tay (chống nảy tiếp điểm)
+      if (gTouchUpCount < 3) return;
+      gTouchUpCount = 0;
+      gTouchWasDown = false;
+      if (!gTechLongPressFired && (now - gLastTouchTapMs >= 260)) {
+        int tx = gTouchStableX, ty = gTouchStableY;
+        bool matched = false;
+        // Nới nhẹ vùng bấm ±4px giúp bấm dễ trên màn điện trở nhỏ
+        for (int i = 0; i < gBtnCount; i++) {
+          UiBtn &b = gBtns[i];
+          if (tx >= b.x - 4 && tx <= b.x + b.w + 4 && ty >= b.y - 4 && ty <= b.y + b.h + 4) {
+            matched = true;
+            gLastTouchTapMs = now;
+            gTouchLockoutUntilMs = now + 450;
+            gFocusIdx = i;
+            Serial.printf("[TOUCH] TAP RAW(%d,%d) Z1=%d Z2=%d -> SCR(%d,%d) BTN='%s' act=%d\\n",
+              gLastRawX, gLastRawY, gLastZ1, gLastZ2, tx, ty, b.label.c_str(), (int)b.act);
+${isColorTft ? '            drawButton(i, true);' : ''}
+            beep(25);
+            delay(45);
+            executeAction(b.act, b.val);
+            gTouchDownCount = 0;
+            gTouchUpCount = 0;
+            gTouchWasDown = false;
+            gTouchLockoutUntilMs = millis() + 450;
+            break;
+          }
+        }
+        if (!matched) {
+          Serial.printf("[TOUCH] MISS RAW(%d,%d) Z1=%d Z2=%d -> SCR(%d,%d) (swap=%d invX=%d invY=%d X=[%d..%d] Y=[%d..%d])\\n",
+            gLastRawX, gLastRawY, gLastZ1, gLastZ2, tx, ty,
+            gCfg.touchSwapXY, gCfg.touchInvX, gCfg.touchInvY,
+            gCfg.touchMinX, gCfg.touchMaxX, gCfg.touchMinY, gCfg.touchMaxY);
         }
       }
     }
-    gTouchWasDown = false;
   }
 #endif
 }
@@ -2246,12 +2339,14 @@ void loop() {
   pollButtons();
 
   // Tự về trang chủ sau IDLE_SECONDS (hoặc TICKET_SECONDS khi đang hiện phiếu)
+  // Dùng millis() mới nhất để tránh tràn số âm (unsigned underflow) khi pollTouch/pollSerial vừa cập nhật gLastActivityMs
+  now = millis();
   if (gScreen != SCR_HOME && gScreen != SCR_CALIBRATE) {
     unsigned long limit = (gScreen == SCR_TICKET ? (unsigned long)TICKET_SECONDS : (unsigned long)IDLE_SECONDS) * 1000UL;
-    if (now - gLastActivityMs >= limit) {
+    if ((long)(now - gLastActivityMs) >= (long)limit) {
       resetSession();
     }
-${isColorTft ? `    else if (now - gLastBarMs >= 500) {
+${isColorTft ? `    else if ((long)(now - gLastBarMs) >= 500L) {
       gLastBarMs = now;
       drawIdleProgressBar();
     }` : ''}

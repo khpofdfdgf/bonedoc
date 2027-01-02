@@ -17,7 +17,7 @@ const KIND = { new: 'Kỳ đầu', renewal: 'Gia hạn', upgrade: 'Nâng gói/mu
 const TERM = { requested: 'Nền tảng đã bắt đầu chấm dứt hợp đồng: hãy xuất dữ liệu', export_ready: 'Đã xuất dữ liệu: xác nhận đã nhận để hoàn tất', confirmed: 'Bạn đã xác nhận nhận dữ liệu' };
 
 const invTag = (i) => (i.status === 'paid' ? <Tag tone="ok">Đã thanh toán</Tag> : i.status === 'void' ? <Tag>Đã hủy</Tag> : i.overdue ? <Tag tone="bad">Quá hạn</Tag> : <Tag tone="warn">Chờ thanh toán</Tag>);
-const reqLabel = (p) => [p.plan_code && 'Gói ' + p.plan_code, p.extra_regions != null && `Khu vực mua thêm: ${p.extra_regions}`, p.extra_users != null && `Tài khoản mua thêm: ${p.extra_users}`, p.extra_partners != null && `Đối tác mua thêm: ${p.extra_partners}`].filter(Boolean).join(', ');
+const reqLabel = (p) => [p.plan_code && 'Gói ' + p.plan_code, p.extra_regions != null && `Khu vực mua thêm: ${p.extra_regions}`, p.extra_users != null && `Tài khoản mua thêm: ${p.extra_users}`, p.extra_partners != null && `Đối tác mua thêm: ${p.extra_partners}`, p.voucher_code && `Voucher: ${p.voucher_code}`].filter(Boolean).join(', ');
 
 export default function SubBilling() {
   const st = useApi('/api/sub/overview');
@@ -53,7 +53,7 @@ function Body({ ov, reload }) {
         ]} />
         <p className="muted">Tính năng của gói: {(plan.features || []).join(', ') || '-'}</p>
       </Card>
-      <Invoices invoices={ov.invoices} />
+      <Invoices invoices={ov.invoices} reload={reload} />
       <UpgradeRequest ov={ov} reload={reload} />
       <Dpa compliance={ov.compliance} />
       <ExportTerm tm={ov.termination} retention={ov.retention_contract} reload={reload} />
@@ -62,9 +62,13 @@ function Body({ ov, reload }) {
   );
 }
 
-function Invoices({ invoices }) {
+function Invoices({ invoices, reload }) {
   const [det, setDet] = useState(null);
   const [open] = useAction(async (id) => setDet(await api('/api/sub/invoices/' + id)));
+  const refreshInv = async (id) => {
+    setDet(await api('/api/sub/invoices/' + id));
+    if (reload) reload();
+  };
   return (
     <Card title="Hóa đơn thuê bao">
       <Table rows={invoices} empty={<Empty text="Chưa có hóa đơn" icon="receipt" />} columns={[
@@ -73,15 +77,35 @@ function Invoices({ invoices }) {
         { key: 'period', label: 'Kỳ', render: (i) => `${i.period_start || ''} → ${i.period_end || ''}` },
         { key: 'total', label: 'Tổng', num: true, render: (i) => money(i.total) },
         { key: 'due_date', label: 'Hạn' },
-        { key: 'st', label: 'Trạng thái', render: invTag },
+        { key: 'st', label: 'Trạng thái', render: (i) => (
+          <>
+            {invTag(i)}
+            {i.voucher_code && <> <Tag tone="ok">{i.voucher_code}</Tag></>}
+            {i.status === 'unpaid' && i.owner_confirmed_at && <> <Tag tone="warn">Đã gửi xác nhận CK</Tag></>}
+          </>
+        ) },
         { key: 'act', label: '', render: (i) => <Button variant="ghost" icon={i.status === 'unpaid' ? 'qr' : 'eye'} onClick={() => open(i.id)}>{i.status === 'unpaid' ? 'Thanh toán' : 'Xem'}</Button> },
       ]} />
-      {det && <InvoiceDetail i={det} />}
+      {det && <InvoiceDetail i={det} onRefresh={() => refreshInv(det.id)} />}
     </Card>
   );
 }
 
-function InvoiceDetail({ i }) {
+function InvoiceDetail({ i, onRefresh }) {
+  const [voucherCode, setVoucherCode] = useState('');
+  const [confirmRef, setConfirmRef] = useState('');
+  const [applyVoucher, applying] = useAction(async () => {
+    const r = await api(`/api/sub/invoices/${i.id}/apply-voucher`, 'POST', { voucher_code: voucherCode });
+    setVoucherCode('');
+    toast(r.auto_paid ? 'Đã áp mã giảm về 0 ₫ — gói đã được kích hoạt ngay!' : `Đã áp mã ${r.voucher_code}, giảm ${money(r.discount_amount)}`);
+    return r;
+  }, { after: onRefresh });
+  const [confirmTransfer, confirming] = useAction(async () => {
+    const r = await api(`/api/sub/invoices/${i.id}/confirm-transfer`, 'POST', { reference: confirmRef });
+    setConfirmRef('');
+    toast('Đã gửi xác nhận chuyển khoản tới quản trị nền tảng.');
+    return r;
+  }, { after: onRefresh });
   return (
     <>
       <hr />
@@ -93,19 +117,34 @@ function InvoiceDetail({ i }) {
               {i.lines.map((l, n) => <tr key={n}><td>{l.desc}{l.vat_rate ? ` (VAT ${l.vat_rate}%)` : ''}</td><td className="num">{money(l.amount)}</td></tr>)}
               <tr><td>Cộng</td><td className="num">{money(i.subtotal)}</td></tr>
               <tr><td>Thuế GTGT{i.vat_label ? ' - ' + i.vat_label : ''}</td><td className="num">{money(i.vat_amount)}</td></tr>
+              {i.voucher_code && <tr><td>Voucher <b>{i.voucher_code}</b></td><td className="num">-{money(i.discount_amount || 0)}</td></tr>}
               <tr><td><b>Tổng thanh toán</b></td><td className="num"><b>{money(i.total)}</b></td></tr>
             </tbody>
           </table>
           {i.vat_note && <p className="muted">{i.vat_note}</p>}
           {i.status === 'unpaid' && (
             <>
+              {!i.voucher_code && (
+                <div className="toolbar" style={{ marginTop: 8 }}>
+                  <input value={voucherCode} onChange={(e) => setVoucherCode(e.target.value)} placeholder="Nhập mã giảm giá (voucher)" />
+                  <Button icon="tag" busy={applying} disabled={!voucherCode.trim()} onClick={() => applyVoucher()}>Áp mã</Button>
+                </div>
+              )}
               <dl className="kv">
                 <dt>Chuyển khoản tới</dt><dd>{i.bank.name}</dd>
                 <dt>Số tài khoản</dt><dd>{i.bank.account} (BIN {i.bank.bin})</dd>
                 <dt>Nội dung</dt><dd><b>{i.bank.content}</b></dd>
                 <dt>Số tiền</dt><dd><b>{money(i.total)}</b></dd>
               </dl>
-              <p className="muted"><Icon name="info" size={14} /> Chế độ thử: mã VietQR dưới đây và tài khoản nhận chưa nối ngân hàng thật. Sau khi chuyển khoản, nền tảng đối chiếu và ghi nhận thanh toán.</p>
+              {i.owner_confirmed_at ? (
+                <p className="warn"><Icon name="check" size={16} /> Bạn đã xác nhận chuyển khoản lúc {date(i.owner_confirmed_at)} ({i.owner_confirm_ref || ''}). Nền tảng sẽ đối chiếu và kích hoạt.</p>
+              ) : (
+                <div className="toolbar" style={{ marginTop: 8 }}>
+                  <input value={confirmRef} onChange={(e) => setConfirmRef(e.target.value)} placeholder="Mã giao dịch (tùy chọn)" />
+                  <Button variant="pri" icon="check" busy={confirming} onClick={() => confirmTransfer()}>Xác nhận đã chuyển khoản trực tiếp</Button>
+                </div>
+              )}
+              <p className="muted"><Icon name="info" size={14} /> Quét mã VietQR bằng ứng dụng ngân hàng hoặc bấm xác nhận trực tiếp sau khi chuyển khoản.</p>
             </>
           )}
         </div>
@@ -122,7 +161,7 @@ function UpgradeRequest({ ov, reload }) {
   const submit = async (e) => {
     e.preventDefault();
     const f = e.currentTarget, o = formData(f), body = { kind: 'upgrade', note: o.note };
-    for (const k of ['plan_code', 'cycle']) if (o[k]) body[k] = o[k];
+    for (const k of ['plan_code', 'cycle', 'voucher_code']) if (o[k]) body[k] = o[k];
     for (const k of ['extra_regions', 'extra_users', 'extra_partners']) if (o[k] != null) body[k] = o[k];
     if (!o.plan_code && body.extra_regions == null && body.extra_users == null && body.extra_partners == null) { toast('Chọn gói hoặc số lượng mua thêm', true); return; }
     if (await send(body)) f.reset();
@@ -135,7 +174,7 @@ function UpgradeRequest({ ov, reload }) {
           <Select name="plan_code" placeholder="Giữ gói hiện tại" options={ov.plans.filter((p) => p.code !== 'trial').map((p) => [p.code, `${p.name}: ${money(p.price_month)}/tháng`])} />
         </Field>
         <Field label="Chu kỳ"><Select name="cycle" placeholder="Giữ nguyên" options={[['month', 'Theo tháng'], ['year', 'Theo năm (giảm 2 tháng)']]} /></Field>
-        <span />
+        <Field label="Mã giảm giá (voucher)"><input name="voucher_code" maxLength={30} placeholder="Tùy chọn, VD: GIAM50" /></Field>
         <Field label="Tổng khu vực mua thêm"><input name="extra_regions" type="number" min="0" placeholder={t.extra_regions} /></Field>
         <Field label="Tổng tài khoản mua thêm"><input name="extra_users" type="number" min="0" placeholder={t.extra_users} /></Field>
         <Field label="Tổng đối tác mua thêm"><input name="extra_partners" type="number" min="0" placeholder={t.extra_partners} /></Field>

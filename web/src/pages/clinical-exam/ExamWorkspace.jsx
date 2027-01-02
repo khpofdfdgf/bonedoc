@@ -11,6 +11,7 @@ import { AttachCard, DocsCard, OrdersCard } from './OrdersDocsFiles.jsx';
 import ExternalSummary from './ExternalSummary.jsx';
 import PatientCard from './PatientCard.jsx';
 import PrescriptionCard from './Prescription.jsx';
+import VoiceScribe from './VoiceScribe.jsx';
 import { ConclusionCard, HistoryCard, VitalsCard } from './VitalsHistory.jsx';
 import s from './exam.module.css';
 
@@ -138,6 +139,7 @@ function Exam({ d, lists, reload, onChanged }) {
         onAllergy={(allergy) => setPatient((p) => ({ ...p, allergy }))} />
       <ExternalSummary visitId={e.visit_id} lock={lock} onImported={refresh} />
       <VitalsCard lock={lock} vit={vit} setVit={setVit} saved={savedVit} female={female} pregnancy={doc.pregnancy} setPregnancy={(v) => patch({ pregnancy: v })} onSave={saveVitals} busy={vbusy} />
+      <VoiceScribe lock={lock} patient={patient} doc={doc} vit={vit} sys={lists.sys} patch={patch} />
       <HistoryCard lock={lock} doc={doc} patch={patch} />
       <SystemsCard lock={lock} sys={lists.sys} exam={doc.exam} setExam={(exam) => patch({ exam })} />
       <TemplateCard lock={lock} tpls={lists.tpls} tpl={doc.tpl} setTpl={(tpl) => patch({ tpl })} form={doc.form} setForm={(form) => patch({ form })}

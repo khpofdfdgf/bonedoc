@@ -21,6 +21,14 @@ function maskName(name) {
   return [w[0], ...w.slice(1).map(x => x.slice(0, 1).toLocaleUpperCase('vi') + '.')].join(' ');
 }
 
+function maskPhone(phone) {
+  const d = String(phone ?? '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.length <= 4) return '*'.repeat(d.length);
+  if (d.length <= 7) return d.slice(0, 2) + '*'.repeat(d.length - 4) + d.slice(-2);
+  return d.slice(0, 3) + '*'.repeat(d.length - 6) + d.slice(-3);
+}
+
 function migrate(db) {
   db.exec(`
   CREATE TABLE IF NOT EXISTS reception_visit_meta(      -- nguồn đăng ký và người tạo (báo cáo TD-27)
@@ -251,6 +259,130 @@ function routes(r, ctx, h) {
     q.audit('resolve', 'kiosk_alert', a.id); return { ok: true };
   });
 
+  function parseAlertDetail(note) {
+    try { const d = JSON.parse(note || '{}'); return d && typeof d === 'object' ? d : {}; } catch { return {}; }
+  }
+  function ensureLinkRequiredAlert(k, appt) {
+    if (!appt?.id) return null;
+    const open = db.all("SELECT id, note FROM reception_kiosk_alerts WHERE kind = 'link_required' AND resolved_at IS NULL");
+    for (const row of open) {
+      if (Number(parseAlertDetail(row.note).appointment_id) === Number(appt.id)) return row.id;
+    }
+    const at = h.nowLocal();
+    const detail = {
+      appointment_id: appt.id,
+      appointment_code: appt.code,
+      guest_name: appt.guest_name || '',
+      guest_dob: appt.guest_dob || null,
+      guest_phone_masked: maskPhone(appt.guest_phone),
+      kiosk_id: k.id,
+      kiosk_name: k.name,
+      at,
+    };
+    const { id } = db.run(
+      "INSERT INTO reception_kiosk_alerts(kiosk_id, kind, note, at) VALUES (?, 'link_required', ?, ?)",
+      k.id, JSON.stringify(detail), at
+    );
+    return id;
+  }
+  function resolveLinkAlertsForAppt(apptId, userId, fallbackAlertId = null) {
+    const now = h.nowLocal();
+    const open = db.all("SELECT id, note FROM reception_kiosk_alerts WHERE kind = 'link_required' AND resolved_at IS NULL");
+    for (const row of open) {
+      if (row.id === fallbackAlertId || Number(parseAlertDetail(row.note).appointment_id) === Number(apptId)) {
+        db.run('UPDATE reception_kiosk_alerts SET resolved_at = ?, resolved_by = ? WHERE id = ? AND resolved_at IS NULL', now, userId, row.id);
+      }
+    }
+  }
+  function suggestPatientsForAppt(q, appt) {
+    const seen = new Map();
+    const push = (row, reason) => {
+      if (!row || seen.has(row.id) || !h.inScope(q, row.branch_id)) return;
+      seen.set(row.id, {
+        id: row.id,
+        code: row.code,
+        full_name: row.full_name,
+        dob: row.dob,
+        gender: row.gender,
+        phone: row.phone,
+        match_reason: reason,
+      });
+    };
+    const ph = h.normPhone(appt.guest_phone);
+    if (ph) {
+      for (const p of db.all('SELECT id, code, full_name, dob, gender, phone, branch_id FROM patients WHERE phone_hash = ph_hash(?) AND merged_into IS NULL AND deleted_at IS NULL LIMIT 5', ph)) {
+        push(p, 'phone');
+      }
+    }
+    const nn = h.norm(appt.guest_name);
+    if (nn) {
+      for (const p of db.all('SELECT p.id, p.code, p.full_name, p.dob, p.gender, p.phone, p.branch_id FROM patients p JOIN patient_ext e ON e.patient_id = p.id WHERE e.name_norm = ? AND p.merged_into IS NULL AND p.deleted_at IS NULL LIMIT 5', nn)) {
+        push(p, 'name');
+      }
+    }
+    return [...seen.values()];
+  }
+
+  r.get('/api/reception/kiosk-link-alerts', h.RW, (q) => {
+    const rows = db.all(`SELECT a.id, a.kiosk_id, a.note, a.at, k.name AS kiosk_name, k.branch_id AS kiosk_branch_id
+      FROM reception_kiosk_alerts a
+      JOIN reception_kiosks k ON k.id = a.kiosk_id
+      WHERE a.kind = 'link_required' AND a.resolved_at IS NULL
+      ORDER BY a.id DESC LIMIT 50`);
+    const out = [];
+    for (const row of rows) {
+      const detail = parseAlertDetail(row.note);
+      const apptId = Number(detail.appointment_id);
+      if (!apptId) continue;
+      const appt = db.get('SELECT id, code, branch_id, patient_id, guest_name, guest_phone, guest_dob, start_at, room, status FROM appointments WHERE id = ?', apptId);
+      if (!appt || appt.patient_id) continue;
+      if (!h.inScope(q, appt.branch_id ?? row.kiosk_branch_id)) continue;
+      out.push({
+        id: row.id,
+        kiosk_id: row.kiosk_id,
+        kiosk_name: row.kiosk_name,
+        appointment_id: appt.id,
+        appointment_code: appt.code,
+        guest_name: appt.guest_name,
+        guest_phone: appt.guest_phone,
+        guest_phone_masked: detail.guest_phone_masked ?? maskPhone(appt.guest_phone),
+        guest_dob: appt.guest_dob,
+        start_at: appt.start_at,
+        room: appt.room,
+        status: appt.status,
+        created_at: row.at,
+        suggested_patients: suggestPatientsForAppt(q, appt),
+      });
+    }
+    return out;
+  });
+  r.post('/api/reception/kiosk-link-alerts/:id/link', h.RW, (q) => {
+    const a = db.get("SELECT a.*, k.branch_id AS kiosk_branch_id FROM reception_kiosk_alerts a JOIN reception_kiosks k ON k.id = a.kiosk_id WHERE a.id = ? AND a.kind = 'link_required'", Number(q.params.id));
+    if (!a) fail(404, 'Không thấy cảnh báo liên kết');
+    const detail = parseAlertDetail(a.note);
+    const apptId = Number(detail.appointment_id);
+    const appt = apptId ? db.get('SELECT * FROM appointments WHERE id = ?', apptId) : null;
+    if (!appt) fail(404, 'Không thấy lịch hẹn');
+    if (!h.inScope(q, appt.branch_id ?? a.kiosk_branch_id)) fail(403, 'Lịch hẹn thuộc khu vực ngoài phạm vi của bạn');
+    const pid = Number(q.body?.patient_id);
+    if (!pid || !Number.isInteger(pid)) fail(400, 'Thiếu patient_id hợp lệ', { field: 'patient_id' });
+    const p = db.get('SELECT id, code, branch_id, merged_into, deleted_at FROM patients WHERE id = ?', pid);
+    if (!p || p.deleted_at || p.merged_into) fail(404, 'Không thấy hồ sơ bệnh nhân hợp lệ');
+    if (!h.inScope(q, p.branch_id)) fail(403, 'Hồ sơ bệnh nhân thuộc khu vực ngoài phạm vi của bạn');
+    db.run('UPDATE appointments SET patient_id = ? WHERE id = ?', p.id, appt.id);
+    resolveLinkAlertsForAppt(appt.id, q.user.id, a.id);
+    q.audit('link_appointment', 'appointment', appt.id, { alert_id: a.id, patient_id: p.id, patient_code: p.code });
+    return { ok: true, appointment_id: appt.id, patient_id: p.id, patient_code: p.code };
+  });
+  r.post('/api/reception/kiosk-link-alerts/:id/dismiss', h.RW, (q) => {
+    const a = db.get("SELECT a.*, k.branch_id AS kiosk_branch_id FROM reception_kiosk_alerts a JOIN reception_kiosks k ON k.id = a.kiosk_id WHERE a.id = ? AND a.kind = 'link_required'", Number(q.params.id));
+    if (!a) fail(404, 'Không thấy cảnh báo liên kết');
+    if (!h.inScope(q, a.kiosk_branch_id)) fail(403, 'Cảnh báo thuộc khu vực ngoài phạm vi của bạn');
+    db.run('UPDATE reception_kiosk_alerts SET resolved_at = ?, resolved_by = ? WHERE id = ? AND resolved_at IS NULL', h.nowLocal(), q.user.id, a.id);
+    q.audit('dismiss', 'kiosk_link_alert', a.id);
+    return { ok: true, id: a.id };
+  });
+
   function kioskOf(q) {
     const k = String(q.body?.k ?? q.query?.k ?? '').slice(0, 60);
     if (!/^K[A-Za-z0-9_-]{20,40}$/.test(k)) fail(403, 'Kiosk chưa được cấp phép');
@@ -355,6 +487,7 @@ function routes(r, ctx, h) {
 
     if (mode === 'appointment' && appt) {
       const p = appt.patient_id ? db.get('SELECT * FROM patients WHERE id = ? AND merged_into IS NULL AND deleted_at IS NULL', appt.patient_id) : null;
+      if (!p) ensureLinkRequiredAlert(k, appt);
       const session = crypto.randomBytes(16).toString('hex');
       sessions.set(session, { kiosk_id: k.id, patient_ids: [p ? p.id : null], appointment_ids: [appt.id], exp: Date.now() + KIOSK_SESSION_MS });
       db.run("INSERT INTO audit_log(action, entity, ip, detail) VALUES ('kiosk_identify','kiosk',?,?)", h.clientIp(q), JSON.stringify({ kiosk: k.id, by: 'appointment', matches: 1 }));
@@ -380,7 +513,11 @@ function routes(r, ctx, h) {
     const pid = s.patient_ids?.[idx] ?? null;
     const apptId = s.appointment_ids?.[idx] ?? null;
     if (!pid && !apptId) fail(400, 'Chưa chọn bệnh nhân');
-    if (apptId && !pid) fail(409, 'Lịch hẹn chưa liên kết hồ sơ bệnh nhân. Vui lòng đến quầy tiếp đón để đối chiếu giấy tờ và check-in.', { desk: true });
+    if (apptId && !pid) {
+      const unlinked = db.get('SELECT * FROM appointments WHERE id = ?', apptId);
+      if (unlinked) ensureLinkRequiredAlert(k, unlinked);
+      fail(409, 'Lịch hẹn chưa liên kết hồ sơ bệnh nhân. Vui lòng đến quầy tiếp đón để đối chiếu giấy tờ và check-in.', { desk: true });
+    }
     const p = db.get('SELECT id, code FROM patients WHERE id = ?', pid);
     const room = String(q.body.room ?? '').trim();
     const payer = q.body.payer === 'bhyt' ? 'bhyt' : 'self';

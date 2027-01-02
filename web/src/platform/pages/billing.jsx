@@ -11,7 +11,8 @@ import { INVOICE_KIND as KIND0, InvoiceTag, upperCode } from '../common.jsx';
 const INVOICE_KIND = { ...KIND0, service: 'Dịch vụ', sms: 'Dịch vụ SMS' };
 
 const TABS = [
-  { key: 'invoices', label: 'Hóa đơn', icon: 'receipt' }, { key: 'requests', label: 'Yêu cầu của chủ', icon: 'message' },
+  { key: 'invoices', label: 'Hóa đơn', icon: 'receipt' }, { key: 'vouchers', label: 'Mã giảm giá', icon: 'tag' },
+  { key: 'requests', label: 'Yêu cầu của chủ', icon: 'message' },
   { key: 'sms', label: 'Hóa đơn SMS', icon: 'message' }, { key: 'reminders', label: 'Nhắc thanh toán', icon: 'bell' }, { key: 'config', label: 'Cấu hình', icon: 'settings' },
 ];
 
@@ -22,6 +23,7 @@ export default function Billing() {
       <Tabs className="sub-tabs" tabs={TABS} value={tab} onChange={setTab} />
       <div id="tb">
         {tab === 'invoices' && <Invoices />}
+        {tab === 'vouchers' && <Vouchers />}
         {tab === 'requests' && <Requests />}
         {tab === 'sms' && <SmsInvoices />}
         {tab === 'reminders' && <Reminders />}
@@ -44,7 +46,13 @@ function Invoices() {
     { key: 'period', label: 'Kỳ', render: (i) => `${i.period_start || ''} → ${i.period_end || ''}` },
     { key: 'total', label: 'Tổng', num: true, render: (i) => money(i.total) },
     { key: 'due_date', label: 'Hạn' },
-    { key: 'st', label: 'Trạng thái', render: (i) => <InvoiceTag inv={i} /> },
+    { key: 'st', label: 'Trạng thái', render: (i) => (
+      <>
+        <InvoiceTag inv={i} />
+        {i.voucher_code && <> <Tag tone="ok">{i.voucher_code}</Tag></>}
+        {i.status === 'unpaid' && i.owner_confirmed_at && <> <Tag tone="warn">Chủ PK đã xác nhận CK</Tag></>}
+      </>
+    ) },
     { key: 'act', label: '', render: (i) => <Button variant="ghost" icon="eye" data-id={i.id} onClick={() => setOpenId(i.id)}>Xem</Button> },
   ];
   return (
@@ -89,6 +97,8 @@ function InvoiceDetail({ id, onChange }) {
               <tr><td><b>Tổng thanh toán</b></td><td className="num"><b>{money(i.total)}</b></td></tr>
             </tbody></table>
             {i.vat_note && <p className="warn"><Icon name="alert-triangle" size={16} /> {i.vat_note}</p>}
+            {i.voucher_code && <p><Tag tone="ok">Voucher {i.voucher_code}</Tag> Giảm {money(i.discount_amount || 0)}</p>}
+            {i.status === 'unpaid' && i.owner_confirmed_at && <p className="warn"><Icon name="check" size={16} /> Chủ phòng khám đã xác nhận chuyển khoản lúc {date(i.owner_confirmed_at)} ({i.owner_confirm_ref || 'không kèm mã GD'}).</p>}
             {i.payments.length > 0 && <p className="muted">Đã thu {date(i.payments[0].paid_at)} ({i.payments[0].method}), tham chiếu {i.payments[0].reference}, ghi bởi {i.payments[0].recorded_by}.</p>}
           </div>
           {i.qr_svg && i.status === 'unpaid' && (
@@ -111,6 +121,69 @@ function InvoiceDetail({ id, onChange }) {
         )}
       </div>
     )}</Async></div>
+  );
+}
+
+function Vouchers() {
+  const rows = useApi('/api/platform/vouchers');
+  const [n, setN] = useState(0);
+  const [create, creating] = useAction(async (e) => {
+    const o = formData(e.currentTarget);
+    const body = {
+      code: String(o.code || '').trim().toUpperCase(),
+      name: o.name,
+      kind: o.kind,
+      value: Number(o.value),
+      max_discount: o.max_discount ? Number(o.max_discount) : null,
+      min_order: o.min_order ? Number(o.min_order) : 0,
+      max_uses: o.max_uses ? Number(o.max_uses) : null,
+      plan_codes: String(o.plan_codes || '').split(',').map((s) => s.trim()).filter(Boolean),
+      valid_from: o.valid_from || null,
+      valid_to: o.valid_to || null,
+      active: !!o.active,
+    };
+    return api('/api/platform/vouchers', 'POST', body);
+  }, { ok: 'Đã tạo mã giảm giá', after: () => { setN((x) => x + 1); rows.reload(); } });
+  const [toggle] = useAction((v) => api(`/api/platform/vouchers/${v.id}`, 'PUT', { active: !v.active }), { ok: 'Đã cập nhật voucher', after: rows.reload });
+  const [del] = useAction((v) => api(`/api/platform/vouchers/${v.id}`, 'DELETE'), { ok: 'Đã xóa voucher', after: rows.reload });
+  const cols = [
+    { key: 'code', label: 'Mã', render: (v) => <b>{v.code}</b> },
+    { key: 'name', label: 'Tên chương trình' },
+    { key: 'disc', label: 'Mức giảm', render: (v) => (v.kind === 'percent' ? `${v.value}%${v.max_discount ? ` (tối đa ${money(v.max_discount)})` : ''}` : money(v.value)) },
+    { key: 'uses', label: 'Lượt dùng', num: true, render: (v) => `${v.used_count} / ${v.max_uses == null ? '∞' : v.max_uses}` },
+    { key: 'valid', label: 'Hiệu lực', render: (v) => `${v.valid_from || '…'} → ${v.valid_to || '…'}` },
+    { key: 'active', label: 'Trạng thái', render: (v) => (v.active ? <Tag tone="ok">Đang bật</Tag> : <Tag>Tạm khóa</Tag>) },
+    { key: 'act', label: '', render: (v) => (
+      <>
+        <Button variant="ghost" onClick={() => toggle(v)}>{v.active ? 'Khóa' : 'Bật'}</Button>{' '}
+        {v.used_count === 0 && <Button variant="danger" icon="x" onClick={() => del(v)}>Xóa</Button>}
+      </>
+    ) },
+  ];
+  return (
+    <>
+      <form key={n} className="card" onSubmit={(e) => { e.preventDefault(); create(e); }}>
+        <h3>Tạo mã giảm giá (Voucher)</h3>
+        <FormGrid>
+          <Field label="Mã voucher" hint="Chữ in hoa, số, - hoặc _. VD: GIAM50, TET2027"><input name="code" required maxLength={30} placeholder="GIAM50" /></Field>
+          <Field label="Tên chương trình"><input name="name" required maxLength={100} placeholder="Khuyến mãi khai trương" /></Field>
+          <Field label="Loại giảm"><Select name="kind" defaultValue="percent" options={[['percent', 'Phần trăm (%)'], ['fixed', 'Số tiền cố định (₫)']]} /></Field>
+          <Field label="Giá trị giảm"><input name="value" type="number" min="1" required placeholder="20 hoặc 500000" /></Field>
+          <Field label="Giảm tối đa (₫, cho %)"><input name="max_discount" type="number" min="1" placeholder="Không giới hạn" /></Field>
+          <Field label="Đơn tối thiểu (₫)"><input name="min_order" type="number" min="0" defaultValue="0" /></Field>
+          <Field label="Số lượt tối đa"><input name="max_uses" type="number" min="1" placeholder="Không giới hạn" /></Field>
+          <Field label="Chỉ áp cho gói (phẩy)"><input name="plan_codes" placeholder="Để trống = mọi gói" /></Field>
+          <Field label="Từ ngày"><input name="valid_from" type="date" /></Field>
+          <Field label="Đến ngày"><input name="valid_to" type="date" /></Field>
+        </FormGrid>
+        <div className="chips"><label><input type="checkbox" name="active" defaultChecked /> Kích hoạt ngay</label></div>
+        <Muted>Nếu mã voucher giảm xuống 0 đồng hoặc vượt quá giá trị hóa đơn, hệ thống tự làm tròn về 0 đồng và kích hoạt gói ngay.</Muted>
+        <div className="gap-top"><Button variant="pri" type="submit" icon="plus" busy={creating}>Tạo mã giảm giá</Button></div>
+      </form>
+      <div className="card">
+        <Async state={rows}>{(list) => <Table rows={list} columns={cols} empty={<Empty text="Chưa có mã giảm giá nào" icon="tag" />} />}</Async>
+      </div>
+    </>
   );
 }
 

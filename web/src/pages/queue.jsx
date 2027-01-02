@@ -5,6 +5,7 @@ import { useAction, useApi, useInterval } from '../lib/hooks.js';
 import { qs } from '../lib/format.js';
 import { useSession } from '../lib/session.js';
 import { Async, Button, Card, Empty, Field, Select, Table, Tag, Toolbar, promptBox, toast } from '../ui/index.js';
+import KioskLinkPopup from './reception/KioskLinkPopup.jsx';
 
 const ST = { waiting: 'Chờ khám', called: 'Đã gọi', examining: 'Đang khám', lab_wait: 'Chờ CLS', done: 'Hoàn tất', left: 'Bỏ về' };
 
@@ -80,6 +81,7 @@ export default function Queue() {
       <Async state={st}>
         {(d) => <Card><Table rows={d.items} rowKey="visit_id" columns={columns} empty={<Empty text="Hàng chờ trống" icon="list-ordered" />} /></Card>}
       </Async>
+      <KioskLinkPopup onLinked={() => st.reload()} />
     </div>
   );
 }

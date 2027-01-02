@@ -5,6 +5,7 @@ import { date } from '../lib/format.js';
 import { formData } from '../lib/form.js';
 import { useAction, useApi } from '../lib/hooks.js';
 import { Async, Button, Card, Empty, Field, FormGrid, Select, Table, Tag, Toolbar, confirmBox } from '../ui/index.js';
+import KioskLinkPopup from './reception/KioskLinkPopup.jsx';
 
 const PAPER = { ok: ['ok', 'Bình thường'], out: ['bad', 'Hết giấy'], error: ['warn', 'Lỗi máy in'] };
 
@@ -106,6 +107,7 @@ export default function QueueKiosks() {
           </Card>
         )}
       </Async>
+      <KioskLinkPopup />
     </div>
   );
 }

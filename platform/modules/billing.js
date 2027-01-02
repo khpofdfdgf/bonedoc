@@ -4,6 +4,7 @@
 const runtime = require('../../core/runtime');
 const L = require('./billing/lib');
 const DPA = require('./billing/dpa');
+const V = require('./billing/voucher');
 const fs = require('node:fs');
 const path = require('node:path');
 const legalFile = require('../../core/legal');
@@ -66,7 +67,16 @@ function migrate(pdb) {
   CREATE TABLE IF NOT EXISTS bill_reminders(
     id INTEGER PRIMARY KEY, tenant_code TEXT NOT NULL, ref TEXT NOT NULL, days_before INTEGER NOT NULL, due_date TEXT NOT NULL, on_date TEXT,
     channel TEXT NOT NULL DEFAULT 'mock', recipient TEXT, message TEXT, sent_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_code, ref, days_before));
+  CREATE TABLE IF NOT EXISTS bill_vouchers(
+    id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'percent',
+    value INTEGER NOT NULL, max_discount INTEGER, min_order INTEGER NOT NULL DEFAULT 0, plan_codes TEXT NOT NULL DEFAULT '[]',
+    max_uses INTEGER, used_count INTEGER NOT NULL DEFAULT 0, valid_from TEXT, valid_to TEXT,
+    active INTEGER NOT NULL DEFAULT 1, created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   `);
+  if (!pdb.hasColumn('bill_invoices', 'voucher_code')) pdb.exec('ALTER TABLE bill_invoices ADD COLUMN voucher_code TEXT');
+  if (!pdb.hasColumn('bill_invoices', 'discount_amount')) pdb.exec('ALTER TABLE bill_invoices ADD COLUMN discount_amount INTEGER NOT NULL DEFAULT 0');
+  if (!pdb.hasColumn('bill_invoices', 'owner_confirmed_at')) pdb.exec('ALTER TABLE bill_invoices ADD COLUMN owner_confirmed_at TEXT');
+  if (!pdb.hasColumn('bill_invoices', 'owner_confirm_ref')) pdb.exec('ALTER TABLE bill_invoices ADD COLUMN owner_confirm_ref TEXT');
 }
 
 function routes(pr, pctx) {
@@ -134,19 +144,49 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
   }
 
   // ---------- Hóa đơn ----------
-  function issueInvoice(code, { kind, lines, apply, period_start, period_end, cycle, plan_code, by }) {
+  function issueInvoice(code, { kind, lines, apply, period_start, period_end, cycle, plan_code, by, voucher_code }) {
     const c = cfg(), t0 = L.today(), due = L.addDays(t0, Number(c.due_days) || 7);
     // Thuế theo từng dòng: phí phần mềm = không chịu thuế (hoặc vat_rate nếu cấu hình 'rate'); dòng taxable = 8% đến hết vat_reduction_end_date, sau đó vat_rate_after, theo NGÀY LẬP hóa đơn.
     const swRate = c.vat_software_status === 'rate' ? (Number(c.vat_rate) || 0) : null;
     const otherRate = t0 <= c.vat_reduction_end_date ? Number(c.vat_other_rate) : Number(c.vat_rate_after);
     lines = lines.map(x => { const rate = x.taxable ? otherRate : swRate; return { ...x, vat_rate: rate, vat: rate ? Math.round(x.amount * rate / 100) : 0 }; });
-    const subtotal = lines.reduce((a, x) => a + x.amount, 0), vatAmount = lines.reduce((a, x) => a + x.vat, 0), total = subtotal + vatAmount, vat = swRate ?? 0;
+    const rawSubtotal = lines.reduce((a, x) => a + x.amount, 0);
+    const rawVatAmount = lines.reduce((a, x) => a + x.vat, 0);
+    const rawTotal = rawSubtotal + rawVatAmount;
+
+    let appliedVoucher = null, discountAmount = 0;
+    if (voucher_code && String(voucher_code).trim()) {
+      const ev = V.evaluateVoucher(pdb, voucher_code, { subtotal: rawTotal, planCode: plan_code, today: t0 });
+      if (!ev.ok) fail(400, ev.error, { field: 'voucher_code' });
+      appliedVoucher = ev.code;
+      discountAmount = ev.discount;
+      lines = [...lines, { desc: `Giảm giá voucher ${ev.code}`, amount: -discountAmount, vat_rate: null, vat: 0, is_voucher: true }];
+    }
+    // Làm tròn về 0 đồng nếu voucher làm tổng <= 0
+    const total = Math.max(0, rawTotal - discountAmount);
+    const subtotal = Math.max(0, rawSubtotal - Math.min(rawSubtotal, discountAmount));
+    const vatAmount = total === 0 ? 0 : rawVatAmount;
+    const vat = swRate ?? 0;
     return pdb.tx(() => {
       const id = pdb.get('SELECT COALESCE(MAX(id), 0) + 1 n FROM bill_invoices').n, number = `TB${t0.slice(0, 4)}-${String(id).padStart(6, '0')}`;
-      let qr = null; try { qr = L.vietqr({ bin: c.bank_bin, account: c.bank_account, amount: total, info: `${code} ${number.replace(/-/g, '')}` }); } catch { /* cấu hình ngân hàng sai: hóa đơn vẫn lập, không có QR */ }
-      pdb.run(`INSERT INTO bill_invoices(id, number, tenant_code, kind, period_start, period_end, cycle, plan_code, lines, subtotal, vat_status, vat_rate, vat_amount, total, vat_note, issue_date, due_date, apply, qr_payload, created_by)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, number, code, kind, period_start ?? null, period_end ?? null, cycle ?? null, plan_code ?? null, JSON.stringify(lines),
-        subtotal, c.vat_software_status === 'rate' ? 'rate' : 'not_subject', vat, vatAmount, total, c.vat_note, t0, due, apply ? JSON.stringify(apply) : null, qr, by ?? 'system');
+      let qr = null;
+      if (total > 0) {
+        try { qr = L.vietqr({ bin: c.bank_bin, account: c.bank_account, amount: total, info: `${code} ${number.replace(/-/g, '')}` }); } catch { /* cấu hình ngân hàng sai: hóa đơn vẫn lập, không có QR */ }
+      }
+      if (appliedVoucher) {
+        pdb.run('UPDATE bill_vouchers SET used_count = used_count + 1 WHERE code = ?', appliedVoucher);
+      }
+      const isZeroPaid = total === 0 && appliedVoucher;
+      pdb.run(`INSERT INTO bill_invoices(id, number, tenant_code, kind, period_start, period_end, cycle, plan_code, lines, subtotal, vat_status, vat_rate, vat_amount, total, vat_note, status, issue_date, due_date, paid_at, apply, qr_payload, voucher_code, discount_amount, created_by)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, number, code, kind, period_start ?? null, period_end ?? null, cycle ?? null, plan_code ?? null, JSON.stringify(lines),
+        subtotal, c.vat_software_status === 'rate' ? 'rate' : 'not_subject', vat, vatAmount, total, c.vat_note, isZeroPaid ? 'paid' : 'unpaid', t0, due, isZeroPaid ? new Date().toISOString() : null, apply ? JSON.stringify(apply) : null, qr, appliedVoucher, discountAmount, by ?? 'system');
+      if (isZeroPaid) {
+        const inv = pdb.get('SELECT * FROM bill_invoices WHERE id = ?', id);
+        pdb.run('INSERT INTO bill_payments(invoice_id, tenant_code, amount, method, reference, note, paid_at, recorded_by) VALUES (?,?,?,?,?,?,?,?)',
+          id, code, 0, 'voucher', appliedVoucher, 'Áp mã giảm giá 100% / làm tròn về 0 đồng', new Date().toISOString(), by ?? 'system');
+        applyPaid(inv, t0);
+        clinicAudit(code, 'invoice_paid_voucher', { number, voucher_code: appliedVoucher, discount_amount: discountAmount, total: 0 });
+      }
       return id;
     });
   }
@@ -361,14 +401,30 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
   });
   pr.get('/api/platform/subscriptions/:code/quote', 'sysadmin', (q) => {
     const b = { ...q.query }; for (const k of ['extra_regions', 'extra_users', 'extra_partners']) if (b[k] !== undefined) b[k] = Number(b[k]);
-    return quote(q.params.code, b);
+    const qt = quote(q.params.code, b);
+    if (b.voucher_code && String(b.voucher_code).trim()) {
+      const ev = V.evaluateVoucher(pdb, b.voucher_code, { subtotal: qt.subtotal, planCode: qt.apply.plan_code, today: L.today() });
+      if (!ev.ok) return { ...qt, voucher_error: ev.error };
+      const finalTotal = Math.max(0, qt.subtotal - ev.discount);
+      return {
+        ...qt,
+        lines: [...qt.lines, { desc: `Giảm giá voucher ${ev.code}`, amount: -ev.discount }],
+        voucher_code: ev.code,
+        discount_amount: ev.discount,
+        total_after_voucher: finalTotal,
+        clamped_to_zero: ev.clamped_to_zero,
+      };
+    }
+    return qt;
   });
-  // Đổi gói/mua thêm/gia hạn. Có phí thì lập hóa đơn và áp khi thanh toán; không phí thì áp ngay.
+  // Đổi gói/mua thêm/gia hạn. Có phí thì lập hóa đơn và áp khi thanh toán; không phí (hoặc voucher giảm về 0đ) thì áp ngay.
   function change(code, b, by, admin, ip) {
     const qt = quote(code, b);
     if (qt.subtotal > 0) {
-      const id = issueInvoice(code, { kind: qt.mode === 'new' ? 'new' : 'upgrade', lines: qt.lines, apply: qt.apply, period_start: qt.period_start, period_end: qt.period_end, cycle: qt.cycle, plan_code: qt.apply.plan_code, by });
-      audit(admin, ip, 'subscription_change', code, { invoice: id, mode: qt.mode, subtotal: qt.subtotal, apply: qt.apply }); return { quote: qt, invoice: invOut(invOrFail(id), true) };
+      const id = issueInvoice(code, { kind: qt.mode === 'new' ? 'new' : 'upgrade', lines: qt.lines, apply: qt.apply, period_start: qt.period_start, period_end: qt.period_end, cycle: qt.cycle, plan_code: qt.apply.plan_code, by, voucher_code: b.voucher_code });
+      const inv = invOut(invOrFail(id), true);
+      audit(admin, ip, 'subscription_change', code, { invoice: id, mode: qt.mode, subtotal: qt.subtotal, voucher_code: inv.voucher_code || null, total: inv.total, apply: qt.apply });
+      return { quote: qt, invoice: inv };
     }
     const f = {}; for (const k of ['plan_code', 'extra_regions', 'extra_users', 'extra_partners']) f[k] = qt.apply[k];
     setTenant(code, f); audit(admin, ip, 'subscription_change', code, { mode: qt.mode, free: true, apply: qt.apply }); return { quote: qt, invoice: null };
@@ -381,8 +437,68 @@ const parseJson = (s, d) => { if (s == null || s === '') return d; try { const v
     if (pdb.get("SELECT 1 FROM bill_invoices WHERE tenant_code = ? AND kind = 'renewal' AND period_start = ? AND status <> 'void'", t.code, start)) fail(409, 'Đã có hóa đơn gia hạn kỳ này');
     const lines = Object.values(L.parts(plan, s.cycle, exOf(t), c)).filter(x => x.amount).map(x => ({ desc: x.desc, amount: x.amount }));
     if (!lines.length) fail(400, 'Gói miễn phí, không có hóa đơn');
-    const id = issueInvoice(t.code, { kind: 'renewal', lines, apply: { cycle: s.cycle, start, end }, period_start: start, period_end: end, cycle: s.cycle, plan_code: plan.code, by: q.admin.username });
+    const id = issueInvoice(t.code, { kind: 'renewal', lines, apply: { cycle: s.cycle, start, end }, period_start: start, period_end: end, cycle: s.cycle, plan_code: plan.code, by: q.admin.username, voucher_code: q.body.voucher_code });
     audit(q.admin, q.ip, 'invoice_issue', t.code, { invoice: id }); return invOut(invOrFail(id), true);
+  });
+
+  // ---------- Mã giảm giá (Voucher) của nền tảng ----------
+  const voucherFields = (b, create) => {
+    const sets = {};
+    if (b.name !== undefined || create) {
+      const n = String(b.name ?? '').trim();
+      if (!n || n.length > 100) fail(400, 'Tên voucher từ 1 đến 100 ký tự', { field: 'name' });
+      sets.name = n;
+    }
+    if (b.kind !== undefined || create) {
+      const k = b.kind === 'fixed' ? 'fixed' : 'percent';
+      sets.kind = k;
+    }
+    if (b.value !== undefined || create) {
+      const v = int(b.value, 'value', 1);
+      const kind = sets.kind ?? b.kind ?? 'percent';
+      if (kind === 'percent' && v > 100) fail(400, 'Voucher phần trăm tối đa 100%', { field: 'value' });
+      sets.value = v;
+    }
+    for (const k of ['max_discount', 'max_uses']) if (b[k] !== undefined) {
+      sets[k] = (b[k] === null || b[k] === '') ? null : int(b[k], k, 1);
+    }
+    if (b.min_order !== undefined) sets.min_order = (b.min_order === null || b.min_order === '') ? 0 : int(b.min_order, 'min_order', 0);
+    if (b.plan_codes !== undefined) {
+      const arr = Array.isArray(b.plan_codes) ? b.plan_codes.map(x => String(x).trim()).filter(Boolean) : String(b.plan_codes || '').split(',').map(x => x.trim()).filter(Boolean);
+      sets.plan_codes = JSON.stringify([...new Set(arr)]);
+    }
+    for (const k of ['valid_from', 'valid_to']) if (b[k] !== undefined) {
+      if (b[k] === null || b[k] === '') sets[k] = null;
+      else { if (!L.isDate(b[k])) fail(400, 'Ngày không hợp lệ (YYYY-MM-DD)', { field: k }); sets[k] = b[k]; }
+    }
+    if (b.active !== undefined) sets.active = b.active ? 1 : 0;
+    return sets;
+  };
+  pr.get('/api/platform/vouchers', 'sysadmin', () => pdb.all('SELECT * FROM bill_vouchers ORDER BY id DESC').map(V.shapeVoucher));
+  pr.post('/api/platform/vouchers', 'sysadmin', (q) => {
+    const code = V.normalizeCode(q.body.code);
+    if (!V.VOUCHER_CODE_RE.test(code)) fail(400, 'Mã voucher 2-30 ký tự: chữ in hoa, số, - hoặc _', { field: 'code' });
+    if (pdb.get('SELECT 1 FROM bill_vouchers WHERE code = ?', code)) fail(409, 'Mã voucher đã tồn tại', { field: 'code' });
+    const sets = voucherFields(q.body, true);
+    const cols = ['code', ...Object.keys(sets), 'created_by'];
+    const id = pdb.run(`INSERT INTO bill_vouchers(${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, code, ...Object.values(sets), q.admin.username).id;
+    audit(q.admin, q.ip, 'voucher_create', null, { code, ...sets });
+    return V.shapeVoucher(pdb.get('SELECT * FROM bill_vouchers WHERE id = ?', id));
+  });
+  pr.put('/api/platform/vouchers/:id', 'sysadmin', (q) => {
+    const row = pdb.get('SELECT * FROM bill_vouchers WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy voucher');
+    const sets = voucherFields(q.body, false);
+    const ks = Object.keys(sets);
+    if (ks.length) pdb.run(`UPDATE bill_vouchers SET ${ks.map(k => k + ' = ?').join(', ')} WHERE id = ?`, ...ks.map(k => sets[k]), row.id);
+    audit(q.admin, q.ip, 'voucher_update', null, { id: row.id, code: row.code, ...sets });
+    return V.shapeVoucher(pdb.get('SELECT * FROM bill_vouchers WHERE id = ?', row.id));
+  });
+  pr.del('/api/platform/vouchers/:id', 'sysadmin', (q) => {
+    const row = pdb.get('SELECT * FROM bill_vouchers WHERE id = ?', Number(q.params.id)) || fail(404, 'Không thấy voucher');
+    if (row.used_count > 0) fail(409, 'Voucher đã có lượt dùng — hãy tạm khóa thay vì xóa');
+    pdb.run('DELETE FROM bill_vouchers WHERE id = ?', row.id);
+    audit(q.admin, q.ip, 'voucher_delete', null, { id: row.id, code: row.code });
+    return { ok: true };
   });
 
   // ---------- Hóa đơn / thanh toán ----------

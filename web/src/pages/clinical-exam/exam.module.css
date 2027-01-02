@@ -20,6 +20,23 @@
 .rxCard { margin-bottom: 8px; background: var(--surface-2); }
 .addendum { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; align-items: end; }
 .sysName { width: 150px; }
+.voiceBox { border-left: 4px solid var(--brand); }
+.voiceActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.voiceLive { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--bad); background: var(--bad-bg); padding: 3px 10px; border-radius: 999px; }
+.voiceDot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: voicePulse 1.1s ease-in-out infinite; }
+@keyframes voicePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.82); } }
+.voiceNotice { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin-bottom: 10px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+.voiceInterim { margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-dark); font-size: 13px; font-style: italic; }
+.voiceErr { display: flex; gap: 6px; align-items: center; margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--bad-bg); color: var(--bad); font-size: 13px; }
+.voicePreview { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.voicePreviewHead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.voiceSummary { margin: 0 0 8px; font-size: 13px; color: var(--text); }
+.voiceWarnList { margin: 0 0 10px; padding: 8px 10px; border-left: 4px solid var(--bad); border-radius: 6px; background: var(--bad-bg); color: var(--bad); font-size: 13px; }
+.voiceWarnList ul { margin: 4px 0 0; padding-left: 18px; }
+.voiceGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.voiceField { padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--surface); }
+.voiceFieldLabel { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.voiceFieldVal { font-size: 13px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 700px) {
-  .dx, .addendum { grid-template-columns: 1fr; }
+  .dx, .addendum, .voiceGrid { grid-template-columns: 1fr; }
 }

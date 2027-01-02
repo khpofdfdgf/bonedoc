@@ -9,6 +9,7 @@ const D = require('./ext_data');
 const adapter = require('./adapter');
 const qr = require('./qr');
 const refill = require('./refill');   // KB-26 (Đợt 9b): nhắc người bệnh mạn tính sắp hết thuốc
+const voiceScribe = require('./voice_scribe');
 
 const MAX_ATTEMPTS = 5;
 const nationalInFlight = new Set();
@@ -860,5 +861,6 @@ ${rxs.length ? sec('Đơn thuốc', rxs.map(rx => `<div><b>${esc(rx.code)}</b>: 
     });
 
     refill.routes(r, ctx, h);
+    voiceScribe.routes(r, ctx, h);
   },
 };

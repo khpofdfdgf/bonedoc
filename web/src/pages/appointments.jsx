@@ -8,6 +8,7 @@ import { useSession } from '../lib/session.js';
 import { Button, Card, Empty, Field, FormGrid, Modal, Select, Table, Tag, Toolbar, confirmBox, promptBox, toast } from '../ui/index.js';
 import QrScan from './reception/QrScan.jsx';
 import { ServerSvg, canWriteReception } from './reception/common.jsx';
+import KioskLinkPopup from './reception/KioskLinkPopup.jsx';
 
 const ST = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', arrived: 'Đã đến', in_progress: 'Đang khám', done: 'Hoàn tất', cancelled: 'Đã huỷ', no_show: 'Vắng mặt' };
 const SRC = { app: 'App', zalo: 'Zalo' };   // nguồn đặt lịch của app bệnh nhân (nhóm DK)
@@ -131,6 +132,7 @@ export default function Appointments() {
       </Card>
 
       <CancelModal appt={cancelFor} onClose={() => setCancelFor(null)} onDone={() => { setCancelFor(null); list.reload(); }} />
+      <KioskLinkPopup onLinked={list.reload} />
     </div>
   );
 }

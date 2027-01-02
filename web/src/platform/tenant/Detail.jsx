@@ -136,7 +136,7 @@ function SubscriptionCard({ t, plans, sub, invs, code, refresh }) {
       <form id="qf" ref={qf} className="form-grid" onSubmit={(e) => e.preventDefault()}>
         <Field label="Gói mới"><Select name="plan_code" defaultValue={t.plan_code === 'trial' ? 'basic' : t.plan_code} options={plans.filter((p) => p.active && p.code !== 'trial').map((p) => [p.code, p.name])} /></Field>
         <Field label="Chu kỳ"><Select name="cycle" options={[['month', 'Theo tháng'], ['year', 'Theo năm']]} /></Field>
-        <span />
+        <Field label="Mã giảm giá (voucher)"><input name="voucher_code" placeholder="Tùy chọn, VD: GIAM50" /></Field>
         <Field label="Khu vực mua thêm">{numIn('extra_regions', t.extra_regions)}</Field>
         <Field label="Tài khoản nhân viên mua thêm">{numIn('extra_users', t.extra_users)}</Field>
         <Field label="Tài khoản đối tác mua thêm">{numIn('extra_partners', t.extra_partners)}</Field>
@@ -156,6 +156,8 @@ function QuoteBox({ qt, inv }) {
   return (
     <div className="card" id="qout">
       <h3>{inv ? 'Đã lập hóa đơn ' + inv.number : 'Báo giá'} ({qt.mode === 'prorate' ? 'nâng gói giữa kỳ theo ngày còn lại' : `kỳ mới ${qt.period_start} → ${qt.period_end}`})</h3>
+      {qt.voucher_error && <p className="warn"><Icon name="alert-triangle" size={16} /> {qt.voucher_error}</p>}
+      {qt.clamped_to_zero && <p className="muted"><Tag tone="ok">0 ₫</Tag> Voucher vượt/bằng giá trị đơn, tự động làm tròn về 0 đồng và kích hoạt ngay.</p>}
       {qt.lines.length ? (
         <table><tbody>
           {qt.lines.map((l, i) => <tr key={i}><td>{l.desc}</td><td className="num">{money(l.amount)}</td></tr>)}

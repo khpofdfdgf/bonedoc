@@ -3,6 +3,8 @@
 // Chế độ một phòng khám (ctx.platform = null): trang báo "Không chạy trên nền tảng".
 // Mọi route cho phép khi phòng khám ở chế độ chỉ đọc (allowReadOnly): chủ vẫn phải xem hóa đơn và thanh toán được.
 const QR = require('../core/qr');
+const BL = require('../platform/modules/billing/lib');
+const V = require('../platform/modules/billing/voucher');
 
 const OPEN = { allowReadOnly: true };
 const BASE = '/api/sub';
@@ -17,7 +19,7 @@ module.exports = {
     const json = (s, d) => safe(() => JSON.parse(s), d);
     const plansOf = () => P.db.all('SELECT code, name, price_month, price_year, max_regions, max_users, max_partners, features, sort FROM plans WHERE active = 1 ORDER BY sort')
       .map(p => ({ ...p, features: json(p.features, []) }));
-    const INV = 'id, number, kind, period_start, period_end, cycle, plan_code, subtotal, vat_rate, vat_amount, total, status, issue_date, due_date, paid_at';
+    const INV = 'id, number, kind, period_start, period_end, cycle, plan_code, subtotal, vat_rate, vat_amount, discount_amount, voucher_code, total, status, issue_date, due_date, paid_at, owner_confirmed_at, owner_confirm_ref';
     const grants = () => P.db.all('SELECT id, scope, reason, expires_at, revoked_at, used_at, created_at FROM support_grants WHERE tenant_code = ? ORDER BY id DESC LIMIT 20', P.code)
       .map(g => ({ ...g, active: !g.revoked_at && g.expires_at > new Date().toISOString() }));
     const usage = () => ({
@@ -53,6 +55,69 @@ module.exports = {
         bank: { bin: cfg.bank_bin, account: cfg.bank_account, name: cfg.bank_account_name, mode: cfg.bank_mode, content: `${P.code} ${i.number.replace(/-/g, '')}` } };
     }, OPEN);
 
+    // Áp mã giảm giá (voucher của nền tảng) trực tiếp vào hóa đơn chưa thanh toán.
+    // Nếu giảm xuống <= 0 đồng thì tự động làm tròn về 0 đồng và xác nhận đã thanh toán ngay.
+    r.post(`${BASE}/invoices/:id/apply-voucher`, ['owner'], (q) => {
+      if (!P) return standalone();
+      const inv = P.db.get('SELECT * FROM bill_invoices WHERE id = ? AND tenant_code = ?', Number(q.params.id), P.code);
+      if (!inv) fail(404, 'Không thấy hóa đơn');
+      if (inv.status !== 'unpaid') fail(409, 'Chỉ áp mã giảm giá được cho hóa đơn chưa thanh toán');
+      if (inv.voucher_code) fail(409, `Hóa đơn này đã áp mã ${inv.voucher_code}`);
+
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      const ev = V.evaluateVoucher(P.db, q.body.voucher_code, { subtotal: inv.total, planCode: inv.plan_code, today });
+      if (!ev.ok) fail(400, ev.error, { field: 'voucher_code' });
+
+      const newTotal = Math.max(0, inv.total - ev.discount);
+      const lines = [...json(inv.lines, []), { desc: `Giảm giá voucher ${ev.code}`, amount: -ev.discount, vat_rate: null, vat: 0, is_voucher: true }];
+      const bankCfg = Object.fromEntries(P.db.all("SELECT key, value FROM bill_config WHERE key IN ('bank_bin', 'bank_account')").map(x => [x.key, x.value]));
+      let qr = null;
+      if (newTotal > 0) {
+        qr = safe(() => BL.vietqr({ bin: bankCfg.bank_bin || '970436', account: bankCfg.bank_account || '0123456789', amount: newTotal, info: `${P.code} ${inv.number.replace(/-/g, '')}` }), null);
+      }
+
+      P.db.tx(() => {
+        P.db.run('UPDATE bill_vouchers SET used_count = used_count + 1 WHERE code = ?', ev.code);
+        if (newTotal === 0) {
+          P.db.run("UPDATE bill_invoices SET lines = ?, voucher_code = ?, discount_amount = ?, total = 0, vat_amount = 0, qr_payload = NULL, status = 'paid', paid_at = ? WHERE id = ?",
+            JSON.stringify(lines), ev.code, ev.discount, new Date().toISOString(), inv.id);
+          P.db.run('INSERT INTO bill_payments(invoice_id, tenant_code, amount, method, reference, note, paid_at, recorded_by) VALUES (?,?,?,?,?,?,?,?)',
+            inv.id, P.code, 0, 'voucher', ev.code, 'Chủ PK áp mã voucher giảm về 0 đồng', new Date().toISOString(), q.user.username);
+          const a = json(inv.apply, {});
+          const tf = {};
+          if (a.plan_code) tf.plan_code = a.plan_code;
+          for (const k of ['extra_regions', 'extra_users', 'extra_partners']) if (a[k] !== undefined) tf[k] = a[k];
+          if (a.cycle) P.db.run('UPDATE subscriptions SET cycle = ?, updated_at = CURRENT_TIMESTAMP WHERE tenant_code = ?', a.cycle, P.code);
+          if (a.start) {
+            P.db.run('UPDATE subscriptions SET start_date = ? WHERE tenant_code = ?', a.start, P.code);
+            tf.period_end = a.end;
+            tf.status = 'active';
+          }
+          const ks = Object.keys(tf);
+          if (ks.length) P.db.run(`UPDATE tenants SET ${ks.map(k => k + ' = ?').join(', ')} WHERE code = ?`, ...ks.map(k => tf[k]), P.code);
+        } else {
+          P.db.run('UPDATE bill_invoices SET lines = ?, voucher_code = ?, discount_amount = ?, total = ?, qr_payload = ? WHERE id = ?',
+            JSON.stringify(lines), ev.code, ev.discount, newTotal, qr, inv.id);
+        }
+      });
+
+      q.audit('invoice_apply_voucher', 'subscription_invoice', inv.id, { voucher_code: ev.code, discount: ev.discount, new_total: newTotal });
+      return { ok: true, auto_paid: newTotal === 0, clamped_to_zero: ev.clamped_to_zero, voucher_code: ev.code, discount_amount: ev.discount, total: newTotal };
+    }, OPEN);
+
+    // Chủ phòng khám xác nhận trực tiếp đã chuyển khoản (hoặc gửi mã giao dịch để nền tảng đối chiếu)
+    r.post(`${BASE}/invoices/:id/confirm-transfer`, ['owner'], (q) => {
+      if (!P) return standalone();
+      const inv = P.db.get('SELECT * FROM bill_invoices WHERE id = ? AND tenant_code = ?', Number(q.params.id), P.code);
+      if (!inv) fail(404, 'Không thấy hóa đơn');
+      if (inv.status !== 'unpaid') fail(409, 'Hóa đơn không ở trạng thái chờ thanh toán');
+      const ref = String(q.body.reference || '').trim().slice(0, 100) || `Chủ PK ${q.user.username} xác nhận`;
+      const now = new Date().toISOString();
+      P.db.run('UPDATE bill_invoices SET owner_confirmed_at = ?, owner_confirm_ref = ? WHERE id = ?', now, ref, inv.id);
+      q.audit('invoice_confirm_transfer', 'subscription_invoice', inv.id, { reference: ref });
+      return { ok: true, owner_confirmed_at: now, owner_confirm_ref: ref };
+    }, OPEN);
+
     // Yêu cầu nâng gói / mua thêm: nền tảng duyệt rồi lập hóa đơn (tính theo ngày còn lại của kỳ).
     r.post(`${BASE}/requests`, ['owner'], (q) => {
       if (!P) return standalone();
@@ -65,6 +130,7 @@ module.exports = {
         const n = Number(b[k]); if (!Number.isInteger(n) || n < 0 || n > 1000) fail(400, 'Số mua thêm không hợp lệ', { field: k }); payload[k] = n;
       }
       if (b.cycle) { if (!['month', 'year'].includes(b.cycle)) fail(400, 'Chu kỳ không hợp lệ', { field: 'cycle' }); payload.cycle = b.cycle; }
+      if (b.voucher_code && String(b.voucher_code).trim()) payload.voucher_code = V.normalizeCode(b.voucher_code);
       if (!Object.keys(payload).length) fail(400, 'Chọn gói hoặc số lượng mua thêm');
       if (P.db.get("SELECT COUNT(*) n FROM bill_requests WHERE tenant_code = ? AND status = 'open'", P.code).n >= 5) fail(429, 'Đang có 5 yêu cầu chờ xử lý');
       const id = P.db.run('INSERT INTO bill_requests(tenant_code, kind, payload, note, requested_by) VALUES (?,?,?,?,?)', P.code, kind, JSON.stringify(payload), String(b.note || '').slice(0, 300) || null, q.user.username).id;

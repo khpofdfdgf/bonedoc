@@ -441,7 +441,10 @@ module.exports = {
       if (!name || name.length > 100) fail(400, 'Tên hồ sơ phải từ 1 đến 100 ký tự', { field: 'name' });
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) fail(400, 'Cấu hình hồ sơ không hợp lệ');
       const json = JSON.stringify(cfg);
-      if (json.length > 64000) fail(413, 'Dữ liệu cấu hình quá lớn');
+      const jsonBytes = Buffer.byteLength(json, 'utf8');
+      const kioskLim = getKioskCodeLimits(q.tenant);
+      const maxProfileBytes = Math.max(256 * 1024, kioskLim.bytes);
+      if (jsonBytes > maxProfileBytes) fail(413, kioskCodeLimitError('Dữ liệu cấu hình hồ sơ Kiosk', jsonBytes, kioskLim));
 
       const id = db.run(`
         INSERT INTO adm_kiosk_profiles(name, board, display, touch, config_json, notes, created_by, updated_at)
@@ -450,7 +453,7 @@ module.exports = {
       q.audit('kiosk_profile_create', 'kiosk_profile', id, { name, board, display, touch });
       const row = db.get('SELECT p.*, u.full_name AS created_by_name FROM adm_kiosk_profiles p LEFT JOIN users u ON u.id = p.created_by WHERE p.id = ?', id);
       return { item: shapeProfile(row) };
-    });
+    }, { maxBody: MAX_BODY_BYTES });
 
     r.put('/api/adm/firmware/profiles/:id', ADM, (q) => {
       const id = Number(q.params.id);
@@ -464,7 +467,10 @@ module.exports = {
       if (q.body.config !== undefined) {
         if (!q.body.config || typeof q.body.config !== 'object' || Array.isArray(q.body.config)) fail(400, 'Cấu hình hồ sơ không hợp lệ');
         json = JSON.stringify(q.body.config);
-        if (json.length > 64000) fail(413, 'Dữ liệu cấu hình quá lớn');
+        const jsonBytes = Buffer.byteLength(json, 'utf8');
+        const kioskLim = getKioskCodeLimits(q.tenant);
+        const maxProfileBytes = Math.max(256 * 1024, kioskLim.bytes);
+        if (jsonBytes > maxProfileBytes) fail(413, kioskCodeLimitError('Dữ liệu cấu hình hồ sơ Kiosk', jsonBytes, kioskLim));
       }
       if (!name || name.length > 100) fail(400, 'Tên hồ sơ phải từ 1 đến 100 ký tự', { field: 'name' });
 
@@ -473,7 +479,7 @@ module.exports = {
       q.audit('kiosk_profile_update', 'kiosk_profile', id, { name, board, display, touch });
       const row = db.get('SELECT p.*, u.full_name AS created_by_name FROM adm_kiosk_profiles p LEFT JOIN users u ON u.id = p.created_by WHERE p.id = ?', id);
       return { item: shapeProfile(row) };
-    });
+    }, { maxBody: MAX_BODY_BYTES });
 
     r.del('/api/adm/firmware/profiles/:id', ADM, (q) => {
       const id = Number(q.params.id);

@@ -6,6 +6,7 @@ import { formData } from '../lib/form.js';
 import { useApi } from '../lib/hooks.js';
 import { Button, Card, Empty, Field, FormGrid, Select, Table, Toolbar, confirmBox, toast } from '../ui/index.js';
 import { Barcode } from './reception/common.jsx';
+import KioskLinkPopup from './reception/KioskLinkPopup.jsx';
 
 const PAYER = { self: 'Dịch vụ', bhyt: 'BHYT', private_insurance: 'Bảo hiểm tư nhân' };
 const PRIORITY = { emergency: 'Cấp cứu', pregnant: 'Phụ nữ có thai', disabled: 'Người khuyết tật', veteran: 'Người có công', vip: 'VIP' };
@@ -114,6 +115,7 @@ export default function Register() {
           </Toolbar>
         </Card>
       )}
+      <KioskLinkPopup />
     </div>
   );
 }
